@@ -417,13 +417,13 @@ export default function HomeView({
   const isAdmin = Boolean(currentUser && (currentUser.role?.toLowerCase() === 'admin' || currentUser.isAdmin || currentUser.is_admin));
 
   return (
-    <div className="w-full max-w-[1440px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-6 lg:px-8 py-3 sm:py-6 animate-fade-in">
+    <div className="w-full max-w-[1440px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-6 lg:px-8 py-3 sm:py-5">
       <div className="flex justify-center items-start gap-4 sm:gap-6 lg:gap-8 w-full">
 
         {/* ================= CỘT TRÁI: LỐI TẮT NHANH & PROFILE (HIỆN TRÊN MÀN HÌNH RỘNG XL) ================= */}
         <aside
           ref={leftSidebarRef}
-          className="hidden xl:block w-64 2xl:w-72 space-y-4 sticky top-20 shrink-0 max-h-[calc(100vh-5.5rem)] overflow-y-auto overscroll-contain sidebar-scrollbar pr-1 pb-4"
+          className="hidden xl:block w-64 2xl:w-72 space-y-4 sticky top-[4.75rem] shrink-0 max-h-[calc(100vh-5.5rem)] overflow-y-auto overscroll-contain sidebar-scrollbar pr-1 pb-4"
         >
 
           {/* Card Thông tin tài khoản người dùng hoặc Khách */}
@@ -454,30 +454,30 @@ export default function HomeView({
                   <p className="text-[10px] text-slate-400 font-medium">{isEn ? 'Posts' : 'Bài viết'}</p>
                 </div>
                 <div className="p-2 bg-slate-50 dark:bg-slate-800 rounded-xl">
-                  <p className="text-sm font-black text-slate-800 dark:text-slate-100">{friendsCount ?? 0}</p>
+                  <p className="text-sm font-black text-slate-800 dark:text-slate-100 tabular-nums">{friendsCount ?? 0}</p>
                   <p className="text-[10px] text-slate-400 font-medium">{isEn ? 'Friends' : 'Bạn bè'}</p>
                 </div>
               </div>
             </div>
           ) : (
-            <div className="bg-gradient-to-br from-blue-900 via-blue-800 to-slate-900 text-white rounded-2xl p-4 shadow-md space-y-3">
-              <div className="flex items-center gap-2 text-blue-200 font-bold text-xs uppercase tracking-wider">
-                <Sparkles className="w-4 h-4 text-blue-300" />
+            <div className="bg-slate-900 text-white rounded-2xl p-5 border border-slate-800 shadow-sm space-y-3">
+              <div className="flex items-center gap-2 text-blue-300 font-bold text-xs uppercase tracking-wider">
+                <Sparkles className="w-4 h-4 text-blue-400" />
                 <span>{isEn ? 'Welcome!' : 'Chào mừng bạn!'}</span>
               </div>
-              <p className="text-xs text-slate-200 leading-relaxed">
+              <p className="text-xs text-slate-300 leading-relaxed">
                 {isEn ? 'Log in to post, interact with friends, and experience smart AI moderation.' : 'Đăng nhập để đăng bài, tương tác với bạn bè và trải nghiệm tính năng kiểm duyệt AI thông minh.'}
               </p>
               <div className="pt-1 flex flex-col gap-2">
                 <button
                   onClick={() => onOpenAuthModal && onOpenAuthModal('login')}
-                  className="w-full py-2 bg-white text-blue-700 hover:bg-blue-50 rounded-xl text-xs font-bold transition shadow-sm cursor-pointer"
+                  className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer"
                 >
                   {isEn ? 'Log in now' : 'Đăng nhập ngay'}
                 </button>
                 <button
                   onClick={() => onOpenAuthModal && onOpenAuthModal('register')}
-                  className="w-full py-2 bg-white/10 hover:bg-white/20 text-white border border-white/20 rounded-xl text-xs font-bold transition cursor-pointer"
+                  className="w-full py-2.5 bg-white/10 hover:bg-white/15 text-white border border-white/15 rounded-xl text-xs font-bold transition cursor-pointer"
                 >
                   {isEn ? 'Create new account' : 'Tạo tài khoản mới'}
                 </button>
@@ -541,12 +541,12 @@ export default function HomeView({
           </div>
 
           {/* Card trạng thái AI Shield PhoBERT */}
-          <div className="bg-gradient-to-br from-slate-900 via-blue-950 to-slate-900 text-white rounded-2xl p-4 shadow-sm space-y-2 border border-blue-900/40">
+          <div className="bg-slate-900 text-white rounded-2xl p-4 space-y-2 border border-slate-800">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-blue-400" />
-              <span className="text-xs font-black text-blue-300 uppercase tracking-wider">AI Shield Active</span>
+              <span className="text-xs font-bold text-blue-300 uppercase tracking-wider">AI Shield Active</span>
             </div>
-            <p className="text-[11px] text-slate-300 leading-relaxed">
+            <p className="text-xs text-slate-300 leading-relaxed">
               {isEn
                 ? 'PhoBERT model is protecting the platform, automatically labeling and filtering harmful content in real time.'
                 : 'Mô hình PhoBERT đang bảo vệ nền tảng, tự động gắn nhãn và chặn lọc nội dung độc hại thời gian thực.'}
@@ -569,7 +569,7 @@ export default function HomeView({
 
           {/* Thanh danh sách các phòng Livestream đang phát sóng THỰC TẾ từ CSDL */}
           {activeStreams && activeStreams.length > 0 && (
-            <div className="bg-gradient-to-r from-rose-500/10 via-pink-500/10 to-indigo-500/10 border border-rose-200/70 dark:border-rose-900/40 rounded-2xl p-3.5 shadow-2xs">
+            <div className="bg-rose-50/70 dark:bg-rose-950/25 border border-rose-200/80 dark:border-rose-900/40 rounded-2xl p-3.5">
               <div className="flex items-center justify-between mb-2.5">
                 <div className="flex items-center gap-2">
                   <span className="relative flex h-2.5 w-2.5">
@@ -829,7 +829,7 @@ export default function HomeView({
         {/* ================= CỘT PHẢI (GỢI Ý KẾT BẠN, XU HƯỚNG, ONLINE) ================= */}
         <aside
           ref={rightSidebarRef}
-          className="hidden lg:block w-80 xl:w-88 space-y-5 sticky top-20 shrink-0 max-h-[calc(100vh-5.5rem)] overflow-y-auto overscroll-contain sidebar-scrollbar pr-1 pb-6"
+          className="hidden lg:block w-80 xl:w-88 space-y-5 sticky top-[4.75rem] shrink-0 max-h-[calc(100vh-5.5rem)] overflow-y-auto overscroll-contain sidebar-scrollbar pr-1 pb-6"
         >
 
           {/* Gợi ý kết bạn */}

@@ -93,7 +93,7 @@ export function createCommunityGroupsRepository({ pool }) {
                 p.ai_action AS "aiAction", p.ai_source AS "aiSource",
                 p.edited_at AS "editedAt", p.created_at AS "createdAt",
                 TRUE AS "isGroupPost",
-                ($1 IS NOT NULL AND EXISTS (
+                ($1::uuid IS NOT NULL AND EXISTS (
                   SELECT 1 FROM saved_group_posts sp
                   WHERE sp.post_id = p.id AND sp.user_id = $1
                 )) AS "isSaved",
@@ -112,9 +112,9 @@ export function createCommunityGroupsRepository({ pool }) {
          JOIN community_groups g ON g.id = p.group_id
          JOIN users u ON u.id = p.author_id
          WHERE p.review_status = 'approved'
-           AND (${NOT_HARD_HIDDEN_POST_SQL} OR ($1 IS NOT NULL AND p.author_id = $1))
+           AND ${NOT_HARD_HIDDEN_POST_SQL}
            AND (
-             ($1 IS NOT NULL AND EXISTS (
+             ($1::uuid IS NOT NULL AND EXISTS (
                SELECT 1 FROM community_group_members membership
                WHERE membership.group_id = p.group_id
                  AND membership.user_id = $1
@@ -349,8 +349,10 @@ export function createCommunityGroupsRepository({ pool }) {
          FROM community_group_posts p
          JOIN users u ON u.id = p.author_id
          WHERE p.group_id = $1
-           AND p.review_status = 'approved'
-           AND (${NOT_HARD_HIDDEN_POST_SQL} OR ($2::uuid IS NOT NULL AND p.author_id = $2))
+           AND (
+             (p.review_status = 'approved' AND (${NOT_HARD_HIDDEN_POST_SQL} OR ($2::uuid IS NOT NULL AND p.author_id = $2)))
+             OR (p.review_status = 'rejected' AND $2::uuid IS NOT NULL AND p.author_id = $2)
+           )
          ORDER BY COALESCE(p.is_pinned, FALSE) DESC, p.pinned_at DESC NULLS LAST, p.created_at DESC`,
         [groupId, viewerId]
       );
@@ -1243,7 +1245,24 @@ export function createCommunityGroupsRepository({ pool }) {
                    p.is_pinned AS "isPinned", p.pinned_at AS "pinnedAt"`,
         [groupId, postId, Boolean(isPinned), actorId]
       );
-      return result.rows[0] || null;
+      const updated = result.rows[0] || null;
+      if (updated && Boolean(isPinned)) {
+        await pool.query(
+          `UPDATE community_group_posts
+           SET is_pinned = FALSE,
+               pinned_at = NULL,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id IN (
+             SELECT id
+             FROM community_group_posts
+             WHERE group_id = $1 AND is_pinned = TRUE
+             ORDER BY pinned_at DESC NULLS LAST, id DESC
+             OFFSET 3
+           )`,
+          [groupId]
+        );
+      }
+      return updated;
     },
   };
 }

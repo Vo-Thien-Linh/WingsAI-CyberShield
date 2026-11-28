@@ -216,9 +216,9 @@ export default function ReportResolutionModal({
       return <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">Báo cáo: Chỉ phần văn bản</span>;
     }
     if (mod === 'image') {
-      return <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-purple-50 text-purple-700 border border-purple-200">Báo cáo: Chỉ phần hình ảnh</span>;
+      return <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-teal-50 text-teal-700 border border-teal-200">Báo cáo: Chỉ phần hình ảnh</span>;
     }
-    return <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">Báo cáo: Cả văn bản &amp; hình ảnh</span>;
+    return <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-blue-50 text-blue-700 border border-blue-200">Báo cáo: Cả văn bản &amp; hình ảnh</span>;
   };
 
   return (
@@ -514,7 +514,7 @@ export default function ReportResolutionModal({
                 <div className="p-3 bg-white rounded-lg border border-slate-200 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-800 flex items-center gap-1.5">
-                      <ImageIcon className="w-3.5 h-3.5 text-purple-600" />
+                      <ImageIcon className="w-3.5 h-3.5 text-teal-600" />
                       Khối Hình ảnh (Image)
                     </span>
                     <div className="flex items-center gap-1 text-[11px]">

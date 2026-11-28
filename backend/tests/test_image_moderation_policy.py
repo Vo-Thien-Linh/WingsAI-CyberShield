@@ -1,6 +1,9 @@
 import os
 import json
 import unittest
+import pytest
+
+pytestmark = pytest.mark.unit
 
 from app.image_moderation.config import DEFAULT_THRESHOLDS, MODEL_CONFIG_PATH, get_image_moderation_thresholds
 from app.image_moderation.policy import PENDING_REVIEW, REJECTED, SAFE, SENSITIVE, decide_content_moderation, decide_image_moderation, image_preview_payload
@@ -62,6 +65,25 @@ class ImageModerationPolicyTests(unittest.TestCase):
     def test_medium_violence_stays_in_review_even_with_low_safe_score(self):
         result = decide_image_moderation({"safe": 0.1128123, "nsfw": 0.0931805, "violence": 0.7940072})
         self.assertEqual(result["decision"], PENDING_REVIEW)
+
+    def test_non_numeric_env_threshold_falls_back_to_default(self):
+        os.environ["IMAGE_MOD_SAFE_MIN"] = "not-a-float"
+        try:
+            self.assertEqual(get_image_moderation_thresholds(), DEFAULT_THRESHOLDS)
+        finally:
+            os.environ.pop("IMAGE_MOD_SAFE_MIN", None)
+
+    def test_malformed_scores_empty_batch_and_pending_preview_label(self):
+        self.assertEqual(decide_image_moderation({"safe": 1.0})["decision"], PENDING_REVIEW)
+        empty_batch = decide_content_moderation([])
+        self.assertEqual(empty_batch["decision"], SAFE)
+        self.assertEqual(empty_batch["images"], [])
+
+        pending = decide_image_moderation({"safe": 0.45, "nsfw": 0.15, "violence": 0.40})
+        payload = image_preview_payload(pending)
+        self.assertEqual(payload["category"], "PENDING_REVIEW")
+        self.assertEqual(payload["confidenceLabel"], "Bạo lực")
+        self.assertEqual(payload["confidence"], 0.40)
 
 
 if __name__ == "__main__":

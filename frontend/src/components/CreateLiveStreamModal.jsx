@@ -252,7 +252,7 @@ export default function CreateLiveStreamModal({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={t('livestream.stream_title_placeholder')}
-              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+              className="w-full bg-slate-800 border border-slate-700 rounded-xl px-4 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
               required
             />
           </div>
@@ -264,7 +264,7 @@ export default function CreateLiveStreamModal({
                 id="select-livestream-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500"
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
               >
                 <option value="Giao lưu">{t('livestream.category_chat')}</option>
                 <option value="Học tập">{t('livestream.category_study')}</option>
@@ -280,7 +280,7 @@ export default function CreateLiveStreamModal({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder={t('livestream.description_placeholder')}
-                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                className="w-full bg-slate-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
               />
             </div>
           </div>

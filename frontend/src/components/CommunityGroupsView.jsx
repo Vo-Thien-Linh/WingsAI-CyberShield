@@ -97,7 +97,7 @@ function GroupCard({ group, onOpen, onJoin, isJoining }) {
           <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
             {isPrivate ? <LockKeyhole size={21} /> : <UsersRound size={22} />}
           </div>
-          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${isPrivate ? 'bg-violet-50 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'}`}>
+          <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${isPrivate ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'}`}>
             {isPrivate ? <LockKeyhole size={12} /> : <Globe2 size={12} />}
             {isPrivate ? 'Riêng tư' : 'Công khai'}
           </span>
@@ -436,11 +436,20 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
 
   useEffect(() => {
     if (!pendingPostScrollId || detailLoading || !selectedGroup) return;
+    if (activePanel !== 'posts') {
+      setActivePanel('posts');
+      return;
+    }
     const target = document.getElementById(`group-post-${pendingPostScrollId}`);
     if (!target) return;
     target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    target.classList.add('ring-2', 'ring-blue-500', 'ring-offset-2');
+    const clearTimer = setTimeout(() => {
+      target.classList.remove('ring-2', 'ring-blue-500', 'ring-offset-2');
+    }, 3000);
     setPendingPostScrollId('');
-  }, [detailLoading, pendingPostScrollId, posts, selectedGroup]);
+    return () => clearTimeout(clearTimer);
+  }, [activePanel, detailLoading, pendingPostScrollId, posts, selectedGroup]);
 
   useEffect(() => {
     const request = initialGroupRequest;
@@ -598,6 +607,9 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
           ? `AI đã từ chối bài viết do vi phạm tiêu chuẩn${trustPenalty ? `; điểm uy tín bị trừ ${trustPenalty} điểm` : ''}.`
           : `Bài viết đã được đăng lên nhóm thành công${trustPenalty ? `; điểm uy tín bị trừ ${trustPenalty} điểm` : ''}.`;
       await loadGroup(selectedGroup.id);
+      if (post?.status === 'rejected' || trustPenalty > 0) {
+        window.dispatchEvent(new CustomEvent('wings:sync-user-status'));
+      }
       setToast({
         id: Date.now(),
         type: post?.status === 'pending' ? 'warning' : post?.status === 'rejected' ? 'error' : 'success',
@@ -858,24 +870,43 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
   const cooldownDate = cooldownValue ? new Date(cooldownValue) : null;
   const isPostRestricted = currentUser?.status === 'banned'
     || (currentUser?.status === 'cooldown' && (!cooldownDate || cooldownDate > new Date()));
+  const isOwnedGroup = useCallback(
+    (g) => g.currentRole === 'owner' || (currentUser?.id && String(g.createdBy || '') === String(currentUser.id)),
+    [currentUser?.id]
+  );
+  const isManagedGroup = useCallback(
+    (g) => ['admin', 'moderator'].includes(g.currentRole) && !isOwnedGroup(g),
+    [isOwnedGroup]
+  );
+  const isMemberOnlyGroup = useCallback(
+    (g) => g.membershipStatus === 'active' && g.currentRole === 'member' && !isOwnedGroup(g),
+    [isOwnedGroup]
+  );
   const visibleGroups = useMemo(() => {
-    if (groupFilterTab === 'joined') {
-      return groups.filter((g) => g.membershipStatus === 'active');
+    if (groupFilterTab === 'owned') {
+      return groups.filter(isOwnedGroup);
     }
     if (groupFilterTab === 'managed') {
-      return groups.filter((g) => ['owner', 'admin', 'moderator'].includes(g.currentRole));
+      return groups.filter(isManagedGroup);
+    }
+    if (groupFilterTab === 'joined') {
+      return groups.filter(isMemberOnlyGroup);
     }
     return groups;
-  }, [groups, groupFilterTab]);
+  }, [groups, groupFilterTab, isOwnedGroup, isManagedGroup, isMemberOnlyGroup]);
   const approvedPosts = useMemo(() => posts.filter((p) => p.status === 'approved'), [posts]);
+  const visibleFeedPosts = useMemo(
+    () => posts.filter((p) => p.status === 'approved' || (p.status === 'rejected' && currentUser?.id && String(p.authorId) === String(currentUser.id))),
+    [posts, currentUser?.id]
+  );
   const pinnedPosts = useMemo(() => approvedPosts.filter((p) => Boolean(p.isPinned)), [approvedPosts]);
   const filteredApprovedPosts = useMemo(() => {
     const q = inGroupPostSearch.trim().toLocaleLowerCase();
-    if (!q) return approvedPosts;
-    return approvedPosts.filter((p) => (
+    if (!q) return visibleFeedPosts;
+    return visibleFeedPosts.filter((p) => (
       [p.content, p.authorName, p.username].some((val) => String(val || '').toLocaleLowerCase().includes(q))
     ));
-  }, [approvedPosts, inGroupPostSearch]);
+  }, [visibleFeedPosts, inGroupPostSearch]);
   const filteredMembers = useMemo(() => {
     const q = memberSearch.trim().toLocaleLowerCase();
     return members.filter((m) => {
@@ -1021,7 +1052,7 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
                   <div className="relative overflow-hidden rounded-xl bg-white dark:bg-slate-950">
                     <div ref={postHashtagHighlightRef} aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words rounded-xl border border-transparent px-3.5 py-3 text-sm leading-6 text-slate-800 dark:text-slate-100">
                       {getHashtagHighlightParts(postContent).map((part, index) => part.type === 'hashtag' ? (
-                        <span key={`${part.tag}-${index}`} className={part.className}>{part.value}</span>
+                        <span key={`${part.tag}-${index}`} className="text-blue-600 dark:text-blue-400">{part.value}</span>
                       ) : <span key={`text-${index}`}>{part.value}</span>)}
                     </div>
                     <textarea
@@ -1266,7 +1297,7 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
                     </p>
                     <div className="mt-5 grid gap-3 sm:grid-cols-2">
                       <div className="flex items-start gap-3 rounded-xl bg-slate-50 p-3.5 dark:bg-slate-800/60">
-                        {selectedGroup.privacy === 'private' ? <LockKeyhole size={18} className="mt-0.5 text-violet-600" /> : <Globe2 size={18} className="mt-0.5 text-emerald-600" />}
+                        {selectedGroup.privacy === 'private' ? <LockKeyhole size={18} className="mt-0.5 text-slate-600 dark:text-slate-300" /> : <Globe2 size={18} className="mt-0.5 text-emerald-600" />}
                         <div>
                           <p className="text-xs font-bold text-slate-900 dark:text-white">{selectedGroup.privacy === 'private' ? 'Nhóm Riêng tư' : 'Nhóm Công khai'}</p>
                           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
@@ -1514,8 +1545,9 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
           {[
             { id: 'all', label: `Khám phá (${groups.length})` },
             ...(currentUser ? [
-              { id: 'joined', label: `Nhóm của tôi (${groups.filter((g) => g.membershipStatus === 'active').length})` },
-              { id: 'managed', label: `Nhóm tôi quản lý (${groups.filter((g) => ['owner', 'admin', 'moderator'].includes(g.currentRole)).length})` },
+              { id: 'owned', label: `Nhóm của tôi (${groups.filter(isOwnedGroup).length})` },
+              { id: 'managed', label: `Nhóm tôi quản lý (${groups.filter(isManagedGroup).length})` },
+              { id: 'joined', label: `Đã tham gia (${groups.filter(isMemberOnlyGroup).length})` },
               { id: 'saved', label: 'Bài viết đã lưu', Icon: Bookmark },
             ] : []),
           ].map(({ id, label, Icon }) => (

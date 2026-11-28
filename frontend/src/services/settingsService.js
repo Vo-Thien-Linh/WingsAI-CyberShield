@@ -14,6 +14,7 @@ const getFastApiBaseUrl = () => {
 };
 
 const API_BASE_URL = `${getFastApiBaseUrl()}/api/v1/settings`;
+const canCallRemoteApi = () => typeof window !== 'undefined' || /^https?:\/\//i.test(API_BASE_URL);
 
 const STORAGE_KEYS = {
   TOKEN: 'nexussocial_token',
@@ -331,13 +332,15 @@ export const settingsService = {
    * Lấy danh sách người dùng bị chặn
    */
   async getBlockedUsers() {
-    try {
-      const res = await fetch(`${API_BASE_URL}/blocked-users`, {
-        headers: getAuthHeaders()
-      });
-      if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn('Lỗi gọi getBlockedUsers:', err.message);
+    if (canCallRemoteApi()) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/blocked-users`, {
+          headers: getAuthHeaders()
+        });
+        if (res.ok) return await res.json();
+      } catch (err) {
+        console.warn('Lỗi gọi getBlockedUsers:', err.message);
+      }
     }
     // Fallback local
     const local = safeStorage.getItem(STORAGE_KEYS.BLOCKED);
@@ -357,14 +360,16 @@ export const settingsService = {
    * Chặn người dùng
    */
   async blockUser(targetId, targetUser = null) {
-    try {
-      const res = await fetch(`${API_BASE_URL}/block/${targetId}`, {
-        method: 'POST',
-        headers: getAuthHeaders()
-      });
-      if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn('Lỗi blockUser API, fallback local:', err.message);
+    if (canCallRemoteApi()) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/block/${targetId}`, {
+          method: 'POST',
+          headers: getAuthHeaders()
+        });
+        if (res.ok) return await res.json();
+      } catch (err) {
+        console.warn('Lỗi blockUser API, fallback local:', err.message);
+      }
     }
     let blocked = await this.getBlockedUsers();
     if (!blocked.find(b => b.id === targetId)) {
@@ -384,14 +389,16 @@ export const settingsService = {
    * Bỏ chặn người dùng
    */
   async unblockUser(targetId) {
-    try {
-      const res = await fetch(`${API_BASE_URL}/block/${targetId}`, {
-        method: 'DELETE',
-        headers: getAuthHeaders()
-      });
-      if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn('Lỗi unblockUser API, fallback local:', err.message);
+    if (canCallRemoteApi()) {
+      try {
+        const res = await fetch(`${API_BASE_URL}/block/${targetId}`, {
+          method: 'DELETE',
+          headers: getAuthHeaders()
+        });
+        if (res.ok) return await res.json();
+      } catch (err) {
+        console.warn('Lỗi unblockUser API, fallback local:', err.message);
+      }
     }
     let blocked = await this.getBlockedUsers();
     blocked = blocked.filter(b => b.id !== targetId);
