@@ -1228,7 +1228,7 @@ export default function ProfileView({
                       }}
                       className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition text-left cursor-pointer"
                     >
-                      <Share2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+                      <Share2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                       <span>{isEn ? 'Copy profile link' : 'Sao chép liên kết'}</span>
                     </button>
 
@@ -2055,7 +2055,7 @@ export default function ProfileView({
                       </div>
 
                       <div className="flex items-start gap-3 p-3 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-100 dark:border-slate-800">
-                        <HomeIcon className="w-6 h-6 text-indigo-600 dark:text-indigo-400 mt-1" />
+                        <HomeIcon className="w-6 h-6 text-blue-600 dark:text-blue-400 mt-1" />
                         <div>
                           <h5 className="text-sm font-extrabold text-slate-900 dark:text-slate-100">{activeUser.hometown || (isEn ? 'Not specified' : 'Chưa cập nhật')}</h5>
                           <p className="text-xs text-slate-400 dark:text-slate-500">{isEn ? 'Hometown' : 'Quê quán'}</p>

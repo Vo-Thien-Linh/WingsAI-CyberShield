@@ -258,11 +258,11 @@ const STORY_GRADIENT_OPTIONS = [
             <button
               onClick={() => setActiveTab('story')}
               className={`flex items-center justify-center gap-1 sm:gap-1.5 py-2 px-1.5 rounded-xl transition cursor-pointer ${activeTab === 'story'
-                  ? 'bg-white dark:bg-slate-700 text-purple-600 dark:text-purple-400 shadow-sm font-bold'
+                  ? 'bg-white dark:bg-slate-700 text-blue-600 dark:text-blue-400 shadow-sm font-bold'
                   : 'hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-200/50 dark:hover:bg-slate-700/50'
                 }`}
             >
-              <Sparkles className="w-3.5 h-3.5 shrink-0 text-purple-500" />
+              <Sparkles className="w-3.5 h-3.5 shrink-0 text-blue-500" />
               <span className="truncate">Lên Tin</span>
             </button>
 
@@ -488,7 +488,7 @@ const STORY_GRADIENT_OPTIONS = [
                     onChange={(e) => setStoryNote(e.target.value)}
                     placeholder="Thêm cảm nghĩ vào tin (tùy chọn)..."
                     maxLength={100}
-                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-800 dark:text-slate-100 text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-purple-500/30 focus:border-purple-500 transition"
+                    className="w-full px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-800 dark:text-slate-100 text-xs placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition"
                   />
                 </div>
 
@@ -665,7 +665,7 @@ const STORY_GRADIENT_OPTIONS = [
             ) : activeTab === 'story' ? (
               <>
                 <span className="text-[11px] text-slate-400 flex items-center gap-1">
-                  <Clock className="w-3.5 h-3.5 text-purple-500" />
+                  <Clock className="w-3.5 h-3.5 text-blue-500" />
                   <span>Tin sẽ tồn tại trong vòng 24 giờ</span>
                 </span>
                 <div className="flex gap-2">
@@ -681,7 +681,7 @@ const STORY_GRADIENT_OPTIONS = [
                     type="button"
                     onClick={handleShareToStory}
                     disabled={isSharingToStory}
-                    className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-gradient-to-r from-purple-600 to-pink-600 text-white hover:opacity-95 active:scale-95 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-sm"
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 hover:bg-blue-700 text-white active:scale-95 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-xs"
                   >
                     {isSharingToStory ? (
                       <>

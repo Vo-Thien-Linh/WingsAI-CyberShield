@@ -737,6 +737,21 @@ export default function PostCard({
     }
 
     onSuccess?.();
+    const createdId = res?.data?.id || res?.comment?.id || res?.id || commentPayload.id;
+    if (createdId) {
+      const targetId = String(createdId);
+      setHighlightedCommentId(targetId);
+      setTimeout(() => {
+        const nodes = document.querySelectorAll(`[id="comment-${targetId}"]`);
+        const targetEl = nodes.length > 0 ? nodes[nodes.length - 1] : null;
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }, 120);
+      setTimeout(() => {
+        setHighlightedCommentId((curr) => (String(curr) === targetId ? null : curr));
+      }, 3200);
+    }
     commentSubmitLockRef.current = false;
   };
 
@@ -1666,7 +1681,7 @@ export default function PostCard({
                 return <p className="text-xs text-slate-400 text-center py-2">Chưa có bình luận nào. Hãy là người đầu tiên!</p>;
               }
 
-              const renderCommentNode = (comment, depth = 0) => {
+              const renderCommentNode = (comment, depth = 0, parentAuthorName = null) => {
                 if ((comment.imageModeration?.status || comment.image_moderation_status) === 'rejected_final') return null;
                 const isCommentAuthor = currentUser && (currentUser.id === comment.author?.id);
                 const canViewHiddenComment = isCommentAuthor || currentUser?.role?.toLowerCase() === 'admin' || currentUser?.role?.toLowerCase() === 'moderator' || Boolean(currentUser?.isAdmin);
@@ -1712,7 +1727,7 @@ export default function PostCard({
                     )}
                     {Array.isArray(comment.replies) && comment.replies.length > 0 && (
                       <div className={`${depth < 2 ? 'ml-6 sm:ml-9 pl-3 border-l-2 border-slate-200 dark:border-slate-700' : 'mt-2'} mt-2 space-y-2.5`}>
-                        {comment.replies.map((reply) => renderCommentNode(reply, depth + 1))}
+                        {comment.replies.map((reply) => renderCommentNode(reply, depth + 1, comment.author?.name || null))}
                       </div>
                     )}
                   </>
@@ -1880,6 +1895,12 @@ export default function PostCard({
                             </span>
                             {(comment.author?.isVerified || comment.author?.is_verified) && (
                               <VerifiedBadge size="xs" />
+                            )}
+                            {depth > 0 && parentAuthorName && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                <span>▸</span>
+                                <span className="font-semibold text-blue-600 dark:text-blue-400">@{parentAuthorName}</span>
+                              </span>
                             )}
                             {isThisCommentHighlighted && (
                               <span className="text-[10px] font-bold px-2 py-0.5 bg-blue-600 text-white rounded-full flex items-center gap-1 animate-pulse">

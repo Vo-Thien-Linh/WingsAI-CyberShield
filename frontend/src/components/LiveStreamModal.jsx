@@ -1011,14 +1011,14 @@ export default function LiveStreamModal({
               <div id="live-ended-overlay" className="relative w-full h-full flex items-center justify-center p-6 bg-gradient-to-b from-slate-950 via-slate-900 to-black overflow-hidden animate-fadeIn">
                 {/* Hiệu ứng ánh sáng hào quang ambient nền */}
                 <div className="absolute w-80 h-80 rounded-full bg-rose-500/10 filter blur-3xl -top-10 -left-10 pointer-events-none" />
-                <div className="absolute w-80 h-80 rounded-full bg-indigo-500/10 filter blur-3xl -bottom-10 -right-10 pointer-events-none" />
+                <div className="absolute w-80 h-80 rounded-full bg-blue-500/10 filter blur-3xl -bottom-10 -right-10 pointer-events-none" />
 
                 {/* Khung Card thông báo chính */}
                 <div className="relative z-10 max-w-md w-full bg-slate-900/90 border border-slate-700/70 rounded-3xl p-6 sm:p-8 flex flex-col items-center text-center shadow-2xl backdrop-blur-xl">
                   
                   {/* Avatar streamer kèm huy hiệu kết thúc */}
                   <div className="relative mb-4">
-                    <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full p-1 bg-gradient-to-tr from-slate-700 via-rose-500/50 to-indigo-500/50 shadow-xl">
+                    <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full p-1 bg-gradient-to-tr from-slate-700 via-rose-500/50 to-blue-500/50 shadow-xl">
                       <img
                         src={session?.streamer_avatar || DEFAULT_AVATAR}
                         alt={session?.streamer_name || 'Streamer'}
@@ -1038,14 +1038,14 @@ export default function LiveStreamModal({
                   </h3>
                   <p className="text-xs sm:text-sm text-slate-300 mb-5 max-w-xs leading-relaxed">
                     Cảm ơn bạn đã tham gia và theo dõi buổi phát trực tiếp của{' '}
-                    <span className="text-indigo-300 font-bold">{streamEndedInfo.streamerName || session?.streamer_name || 'Streamer'}</span>.
+                    <span className="text-blue-300 font-bold">{streamEndedInfo.streamerName || session?.streamer_name || 'Streamer'}</span>.
                   </p>
 
                   {/* Bảng thống kê tóm tắt buổi live */}
                   <div className="w-full grid grid-cols-2 gap-3 mb-6 bg-slate-800/70 border border-slate-700/50 rounded-2xl p-3.5">
                     <div className="flex flex-col items-center">
                       <span className="text-[11px] text-slate-400 flex items-center gap-1 mb-0.5">
-                        <Eye className="w-3.5 h-3.5 text-indigo-400" />
+                        <Eye className="w-3.5 h-3.5 text-blue-400" />
                         Lượt xem
                       </span>
                       <span className="text-base font-bold text-white">{viewerCount || 1}</span>
@@ -1064,7 +1064,7 @@ export default function LiveStreamModal({
                     type="button"
                     id="btn-leave-ended-livestream"
                     onClick={onClose}
-                    className="w-full py-3 px-6 rounded-2xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-rose-600 hover:from-indigo-500 hover:to-rose-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 transition transform hover:scale-[1.02] active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2"
+                    className="w-full py-3 px-6 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm transition active:scale-[0.98] cursor-pointer flex items-center justify-center gap-2"
                   >
                     <X className="w-4 h-4" />
                     <span>Rời phòng & Quay lại bảng tin</span>
@@ -1073,7 +1073,7 @@ export default function LiveStreamModal({
               </div>
             ) : isTerminated ? (
               <div className="flex flex-col items-center justify-center text-center p-8 bg-rose-950/80 border border-rose-500/50 rounded-2xl max-w-lg m-4 shadow-2xl backdrop-blur-lg">
-                <AlertTriangle className="w-16 h-16 text-rose-500 animate-bounce mb-4" />
+                <AlertTriangle className="w-16 h-16 text-rose-500 mb-4" />
                 <h3 className="text-xl font-bold text-white mb-2">PHÒNG LIVE ĐÃ BỊ CƯỠNG CHẾ DỪNG</h3>
                 <p className="text-sm text-rose-200 mb-4">{terminationReason || 'Nội dung vi phạm nghiêm trọng quy chuẩn phòng chống bạo lực mạng.'}</p>
                 <button
@@ -1137,7 +1137,7 @@ export default function LiveStreamModal({
                     setLocalStream(null);
                     setCameraError(null);
                   }}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-md shadow-indigo-600/30"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-md shadow-blue-600/30"
                 >
                   Thử kết nối lại Camera & Mic
                 </button>
@@ -1206,8 +1206,8 @@ export default function LiveStreamModal({
               /* ĐANG ĐỒNG BỘ TÍN HIỆU WEBRTC HOẶC CHỜ STREAMER */
               <div className="flex flex-col items-center justify-center text-center p-8 bg-gradient-to-b from-slate-950 via-slate-900 to-black text-slate-300 max-w-lg m-4">
                 <div className="relative mb-5">
-                  <div className="w-24 h-24 rounded-full bg-slate-800/90 border-2 border-indigo-500/40 flex items-center justify-center shadow-2xl shadow-indigo-500/20">
-                    <Radio className="w-10 h-10 text-indigo-400 animate-pulse" />
+                  <div className="w-24 h-24 rounded-full bg-slate-800/90 border-2 border-blue-500/40 flex items-center justify-center shadow-2xl shadow-blue-500/20">
+                    <Radio className="w-10 h-10 text-blue-400 animate-pulse" />
                   </div>
                   <span className="absolute -top-1 -right-1 flex h-4 w-4">
                     <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${streamerOnline ? 'bg-rose-400' : 'bg-amber-400'} opacity-75`}></span>
@@ -1218,7 +1218,7 @@ export default function LiveStreamModal({
                 <h4 className="text-white text-lg font-bold mb-1.5">
                   {session?.title || 'Phòng phát trực tiếp'}
                 </h4>
-                <p className="text-sm text-indigo-300 font-semibold mb-2">
+                <p className="text-sm text-blue-300 font-semibold mb-2">
                   {session?.streamer_name || 'Người dùng'} đang phát sóng
                 </p>
                 <p className="text-xs text-slate-400 max-w-sm mb-5 leading-relaxed">
@@ -1230,7 +1230,7 @@ export default function LiveStreamModal({
                 <button
                   type="button"
                   onClick={requestStreamFromStreamer}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-md shadow-indigo-600/30 flex items-center gap-1.5"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition cursor-pointer shadow-md shadow-blue-600/30 flex items-center gap-1.5"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   {streamerOnline ? 'Làm mới kết nối video' : 'Thử kết nối lại với Streamer'}
@@ -1238,8 +1238,8 @@ export default function LiveStreamModal({
               </div>
             ) : (
               <div className="flex flex-col items-center justify-center text-center p-6 text-slate-400">
-                <div className="w-24 h-24 rounded-full bg-slate-800/80 border-2 border-indigo-500/30 flex items-center justify-center mb-4 shadow-inner">
-                  <Video className="w-10 h-10 text-indigo-400 animate-pulse" />
+                <div className="w-24 h-24 rounded-full bg-slate-800/80 border-2 border-blue-500/30 flex items-center justify-center mb-4 shadow-inner">
+                  <Video className="w-10 h-10 text-blue-400 animate-pulse" />
                 </div>
                 <h4 className="text-white text-lg font-bold mb-1">
                   {session?.streamer_name || 'Người dùng'} đang phát sóng
@@ -1492,7 +1492,7 @@ export default function LiveStreamModal({
           {/* Header Chat */}
           <div className="p-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
             <div className="flex items-center gap-2">
-              <MessageSquare className="w-4 h-4 text-indigo-400" />
+              <MessageSquare className="w-4 h-4 text-blue-400" />
               <span className="text-white text-sm font-semibold">Trò chuyện trực tiếp</span>
             </div>
             <span className="text-[11px] text-slate-400 flex items-center gap-1">
@@ -1515,7 +1515,7 @@ export default function LiveStreamModal({
                     {c.user_name?.charAt(0) || 'U'}
                   </div>
                   <div className="flex-1 min-w-0 bg-slate-800/60 p-2.5 rounded-2xl rounded-tl-none border border-slate-700/50">
-                    <span className="font-semibold text-indigo-300 block mb-0.5">{c.user_name}</span>
+                    <span className="font-semibold text-blue-300 block mb-0.5">{c.user_name}</span>
                     <p className="text-slate-200 break-words leading-relaxed">{c.content}</p>
                   </div>
                 </div>
@@ -1548,14 +1548,14 @@ export default function LiveStreamModal({
               value={inputComment}
               onChange={(e) => setInputComment(e.target.value)}
               placeholder={isStreamEnded ? "Buổi phát trực tiếp đã kết thúc" : "Gửi bình luận văn minh..."}
-              className="flex-1 bg-slate-800/80 border border-slate-700 rounded-full px-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 transition disabled:opacity-60 disabled:cursor-not-allowed"
+              className="flex-1 bg-slate-800/80 border border-slate-700 rounded-full px-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition disabled:opacity-60 disabled:cursor-not-allowed"
               disabled={isTerminated || isStreamEnded}
             />
             <button
               id="live-chat-send-btn"
               type="submit"
               disabled={!inputComment.trim() || isTerminated || isStreamEnded}
-              className="w-9 h-9 rounded-full bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white flex items-center justify-center transition shrink-0 cursor-pointer disabled:cursor-not-allowed"
+              className="w-9 h-9 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white flex items-center justify-center transition shrink-0 cursor-pointer disabled:cursor-not-allowed"
             >
               <Send className="w-4 h-4" />
             </button>

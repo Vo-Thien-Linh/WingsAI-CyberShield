@@ -67,7 +67,7 @@ export default function AppealModal({ isOpen, onClose, contentItem, currentUser,
       <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
         
         {/* Header */}
-        <div className="p-5 bg-gradient-to-r from-amber-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between">
+        <div className="p-5 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-amber-500/20 flex items-center justify-center text-amber-300 border border-amber-500/30">
               <ShieldQuestion className="w-5 h-5" />
@@ -95,7 +95,7 @@ export default function AppealModal({ isOpen, onClose, contentItem, currentUser,
           
           {isSubmitted ? (
             <div className="py-10 text-center space-y-3">
-              <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto animate-bounce">
+              <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-8 h-8" />
               </div>
               <h3 className="text-lg font-bold text-slate-900">Đơn khiếu nại đã được gửi!</h3>
@@ -145,9 +145,9 @@ export default function AppealModal({ isOpen, onClose, contentItem, currentUser,
               </div>
 
               {/* Gợi ý lý do khiếu nại thường gặp */}
-              <div className="p-3 bg-indigo-50/60 rounded-xl border border-indigo-100 text-xs text-indigo-900 space-y-1.5">
-                <div className="font-bold flex items-center gap-1 text-indigo-800">
-                  <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+              <div className="p-3 bg-blue-50/60 rounded-xl border border-blue-100 text-xs text-blue-900 space-y-1.5">
+                <div className="font-bold flex items-center gap-1 text-blue-800">
+                  <Sparkles className="w-3.5 h-3.5 text-blue-600" />
                   Gợi ý giải trình lý do:
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -161,7 +161,7 @@ export default function AppealModal({ isOpen, onClose, contentItem, currentUser,
                       key={idx}
                       type="button"
                       onClick={() => setAppealReason(tip + ": ")}
-                      className="text-[11px] bg-white hover:bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-md border border-indigo-200 transition cursor-pointer"
+                      className="text-[11px] bg-white hover:bg-blue-100 text-blue-700 px-2 py-0.5 rounded-md border border-blue-200 transition cursor-pointer"
                     >
                       + {tip}
                     </button>

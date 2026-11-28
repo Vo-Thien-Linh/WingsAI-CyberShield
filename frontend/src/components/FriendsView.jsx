@@ -415,7 +415,7 @@ export default function FriendsView({ onOpenChat, onOpenProfile, initialTab = 'r
           {activeTab === 'suggestions' && (
             <div>
               {/* Header gợi ý thông minh */}
-              <div className="mb-5 p-4 bg-gradient-to-r from-blue-50/80 to-indigo-50/60 dark:from-blue-950/40 dark:to-indigo-950/40 rounded-2xl border border-blue-100 dark:border-blue-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="mb-5 p-4 bg-blue-50/70 dark:bg-blue-950/30 rounded-2xl border border-blue-100/90 dark:border-blue-900/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <div className="p-2.5 bg-blue-600 text-white rounded-xl shadow-xs shrink-0">
                     <UserPlus className="w-5 h-5" />

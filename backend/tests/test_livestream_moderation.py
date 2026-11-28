@@ -1,6 +1,8 @@
 import pytest
 from app.services.livestream_service import LiveStreamService
 
+pytestmark = pytest.mark.unit
+
 def test_livestream_moderation_normal_content():
     text = "Chào mọi người nhé, buổi live vui quá!"
     is_blocked, score, reason = LiveStreamService.analyze_content(text)

@@ -967,6 +967,23 @@ export function createPostRepository({ pool }) {
         return null;
       }
 
+      if (pinnedVal) {
+        await pool.query(
+          `UPDATE posts
+           SET is_pinned = FALSE,
+               pinned_at = NULL,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id IN (
+             SELECT id
+             FROM posts
+             WHERE author_id = $1 AND is_pinned = TRUE
+             ORDER BY pinned_at DESC NULLS LAST, id DESC
+             OFFSET 3
+           )`,
+          [authorId]
+        );
+      }
+
       return this.findById(result.rows[0].id, authorId);
     },
   };

@@ -88,7 +88,7 @@ export default function VideoCallModal({
 
           <h3 className="text-xl font-bold tracking-tight text-white mb-1">{partnerName}</h3>
           <p className="text-sm text-blue-400 font-medium mb-6 flex items-center gap-1.5">
-            <Volume2 className="w-4 h-4 animate-bounce" />
+            <Volume2 className="w-4 h-4 animate-pulse" />
             <span>Cuộc gọi {callType === 'video' ? 'video' : 'thoại'} đến...</span>
           </p>
 
@@ -109,7 +109,7 @@ export default function VideoCallModal({
               onClick={onAccept}
               className="flex flex-col items-center gap-2 group cursor-pointer"
             >
-              <div className="w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center transition shadow-lg shadow-emerald-600/30 group-hover:scale-105 animate-bounce">
+              <div className="w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center transition shadow-lg shadow-emerald-600/30 group-hover:scale-105">
                 {callType === 'video' ? <Video className="w-6 h-6" /> : <Phone className="w-6 h-6" />}
               </div>
               <span className="text-xs text-slate-300 font-medium">Trả lời</span>
