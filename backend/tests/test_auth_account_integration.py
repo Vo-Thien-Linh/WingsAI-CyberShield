@@ -4,6 +4,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from fastapi import HTTPException
 
+pytestmark = pytest.mark.integration
+
 from app.database import Base
 from app.models.user import User
 from app.models.user_settings import UserSettings
