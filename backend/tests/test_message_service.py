@@ -1,5 +1,7 @@
 import pytest
 from datetime import datetime
+
+pytestmark = pytest.mark.integration
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from fastapi import HTTPException

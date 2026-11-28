@@ -27,6 +27,8 @@ test('Real Database Moderation & Resolution Integration Test', async (t) => {
 
   let realReportId = null;
   let overrideLogId = null;
+  let createdPostId = null;
+  let originalPostState = null;
 
   try {
     // Lấy một admin và một user thật từ database
@@ -38,7 +40,7 @@ test('Real Database Moderation & Resolution Integration Test', async (t) => {
     const adminUser = userRes.rows.find(u => u.role === 'admin' || u.role === 'moderator') || userRes.rows[0];
     const regularUser = userRes.rows.find(u => u.id !== adminUser.id) || userRes.rows[1];
 
-    // Lấy hoặc tạo 1 post thật để test
+    // Lấy hoặc tạo 1 post thật để test (lưu lại trạng thái gốc để khôi phục trong finally)
     let postRes = await pool.query('SELECT id, content, ai_label, ai_status FROM posts ORDER BY id DESC LIMIT 1');
     let testPostId;
     if (postRes.rows.length === 0) {
@@ -47,8 +49,14 @@ test('Real Database Moderation & Resolution Integration Test', async (t) => {
         [regularUser.id, 'Bài viết kiểm thử tích hợp thực tế']
       );
       testPostId = newPost.rows[0].id;
+      createdPostId = testPostId;
     } else {
       testPostId = postRes.rows[0].id;
+      originalPostState = {
+        id: postRes.rows[0].id,
+        ai_label: postRes.rows[0].ai_label,
+        ai_status: postRes.rows[0].ai_status,
+      };
     }
 
     // 2. Tạo Báo cáo THẬT trong PostgreSQL
@@ -133,12 +141,24 @@ test('Real Database Moderation & Resolution Integration Test', async (t) => {
   } catch (err) {
     t.skip('Bỏ qua: Lỗi thao tác CSDL thật trong integration test (' + err.message + ')');
   } finally {
-    // Luôn dọn dẹp dữ liệu test an toàn
+    // Luôn dọn dẹp dữ liệu test an toàn và khôi phục trạng thái bài viết gốc
     if (realReportId) {
       await pool.query('DELETE FROM reports WHERE id = $1', [realReportId]).catch(() => {});
     }
     if (overrideLogId) {
       await pool.query('DELETE FROM ai_override_logs WHERE id = $1', [overrideLogId]).catch(() => {});
+    }
+    if (originalPostState) {
+      await pool
+        .query('UPDATE posts SET ai_label = $1, ai_status = $2 WHERE id = $3', [
+          originalPostState.ai_label,
+          originalPostState.ai_status,
+          originalPostState.id,
+        ])
+        .catch(() => {});
+    }
+    if (createdPostId) {
+      await pool.query('DELETE FROM posts WHERE id = $1', [createdPostId]).catch(() => {});
     }
     // LƯU Ý: Tuyệt đối không gọi pool.end() ở đây vì pool là singleton dùng chung cho toàn bộ các test khác
   }

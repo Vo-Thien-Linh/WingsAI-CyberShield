@@ -93,7 +93,7 @@ export function createCommunityGroupsRepository({ pool }) {
                 p.ai_action AS "aiAction", p.ai_source AS "aiSource",
                 p.edited_at AS "editedAt", p.created_at AS "createdAt",
                 TRUE AS "isGroupPost",
-                ($1 IS NOT NULL AND EXISTS (
+                ($1::uuid IS NOT NULL AND EXISTS (
                   SELECT 1 FROM saved_group_posts sp
                   WHERE sp.post_id = p.id AND sp.user_id = $1
                 )) AS "isSaved",
@@ -114,7 +114,7 @@ export function createCommunityGroupsRepository({ pool }) {
          WHERE p.review_status = 'approved'
            AND ${NOT_HARD_HIDDEN_POST_SQL}
            AND (
-             ($1 IS NOT NULL AND EXISTS (
+             ($1::uuid IS NOT NULL AND EXISTS (
                SELECT 1 FROM community_group_members membership
                WHERE membership.group_id = p.group_id
                  AND membership.user_id = $1

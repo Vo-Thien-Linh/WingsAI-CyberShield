@@ -9,7 +9,9 @@
     "test:unit": "node -e \"import('node:fs').then(({readdirSync})=>import('node:child_process').then(({execFileSync})=>{const files=readdirSync('tests').filter(f=>f.endsWith('.test.js')&&!f.includes('.integration.')&&!f.startsWith('real-db')&&f!=='trust-penalty-integration.test.js').map(f=>'tests/'+f);execFileSync(process.execPath,['--test',...files],{stdio:'inherit'});}))\"",
     "migrate": "node src/scripts/migrate.js",
     "seed:admin": "node src/scripts/seedAdmin.js",
-    "test:integration": "node --test tests/api-*.integration.test.js tests/trust-penalty-integration.test.js tests/real-db*.test.js"
+    "test:integration": "node --test --test-concurrency=1 tests/api-*.integration.test.js tests/trust-penalty-integration.test.js tests/real-db*.test.js",
+    "test:vitest:unit": "vitest run --exclude \"tests/*.integration.test.js\" --exclude \"tests/real-db*.test.js\" --exclude \"tests/trust-penalty-integration.test.js\" --coverage --coverage.reportsDirectory=coverage-unit",
+    "test:vitest:integration": "vitest run .integration.test.js real-db trust-penalty-integration.test.js --coverage --coverage.reportsDirectory=coverage-integration --coverage.thresholds.lines=0 --coverage.thresholds.statements=0 --coverage.thresholds.functions=0"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -22,5 +24,9 @@
     "multer-storage-cloudinary": "^4.0.0",
     "pg": "^8.23.1",
     "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "^5.1.2",
+    "vitest": "^5.1.2"
   }
 }

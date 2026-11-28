@@ -4,6 +4,7 @@ import { friendService } from '../services/friendService';
 import { messageService } from '../services/messageService';
 import { DEFAULT_AVATAR } from '../constants/defaults';
 import { useTranslation } from '../utils/i18n';
+import { validateGroupCreation } from '../utils/groupChatLogic';
 
 export default function CreateGroupModal({ isOpen, onClose, onGroupCreated, currentUser }) {
   const { t } = useTranslation();
@@ -65,17 +66,17 @@ export default function CreateGroupModal({ isOpen, onClose, onGroupCreated, curr
 
   const handleCreateGroup = async (e) => {
     e?.preventDefault();
-    const trimmedName = groupName.trim();
-    if (!trimmedName) {
-      setErrorMsg('Vui lòng nhập tên nhóm');
+    const validation = validateGroupCreation(groupName, selectedFriendIds);
+    if (!validation.valid) {
+      setErrorMsg(
+        selectedFriendIds.length < 2 && groupName.trim()
+          ? 'Vui lòng chọn ít nhất 2 bạn bè để tạo nhóm (tối thiểu 3 thành viên)'
+          : validation.error
+      );
       return;
     }
 
-    if (selectedFriendIds.length < 2) {
-      setErrorMsg('Vui lòng chọn ít nhất 2 bạn bè để tạo nhóm (tối thiểu 3 thành viên)');
-      return;
-    }
-
+    const trimmedName = validation.name;
     setIsSubmitting(true);
     setErrorMsg('');
 

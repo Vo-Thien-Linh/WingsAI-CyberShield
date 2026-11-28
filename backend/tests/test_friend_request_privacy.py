@@ -1,5 +1,7 @@
 import pytest
 from sqlalchemy import create_engine
+
+pytestmark = pytest.mark.integration
 from sqlalchemy.orm import sessionmaker
 from fastapi import HTTPException
 

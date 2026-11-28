@@ -1,5 +1,7 @@
 import pytest
 import json
+
+pytestmark = pytest.mark.unit
 from unittest.mock import AsyncMock, MagicMock
 from app.routes.message import ConnectionManager, websocket_endpoint
 from fastapi import WebSocketDisconnect
