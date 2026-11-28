@@ -144,7 +144,7 @@ export default function AiModerationModal({ isOpen, onClose }) {
               onChange={(e) => setComment(e.target.value)}
               placeholder={cooldown > 0 ? `Tài khoản đang bị tạm khóa. Vui lòng chờ ${cooldown}s...` : "Nhập câu cần phân loại kiểm duyệt nội dung độc hại..."}
               className={`w-full p-3 border rounded-2xl outline-none text-sm transition duration-200 text-slate-800 ${
-                cooldown > 0 ? 'bg-rose-50 border-rose-300 cursor-not-allowed' : 'border-slate-300 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100'
+                cooldown > 0 ? 'bg-rose-50 border-rose-300 cursor-not-allowed' : 'border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-100'
               }`}
             />
           </div>
@@ -156,7 +156,7 @@ export default function AiModerationModal({ isOpen, onClose }) {
             className={`w-full py-3 rounded-xl font-bold text-xs uppercase tracking-wider text-white transition duration-200 shadow-sm flex items-center justify-center gap-2 ${
               cooldown > 0
                 ? 'bg-rose-500 cursor-not-allowed'
-                : 'bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300'
+                : 'bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300'
             }`}
           >
             {loading ? (
@@ -208,7 +208,7 @@ export default function AiModerationModal({ isOpen, onClose }) {
 
                 <div className="bg-white p-2.5 rounded-xl border border-slate-200">
                   <span className="text-slate-400 block mb-1">Hành động:</span>
-                  <code className="text-xs bg-slate-100 px-2 py-0.5 rounded text-indigo-700 font-mono font-bold">
+                  <code className="text-xs bg-slate-100 px-2 py-0.5 rounded text-blue-700 font-mono font-bold">
                     {result.action}
                   </code>
                 </div>
