@@ -57,23 +57,26 @@ Tạo 2 **Environments**: `staging` và `production` (Settings → Environments)
 | `SERVER_DEPLOY_PATH` | Mặc định `/opt/wings` |
 | `DATABASE_URL` | Chỉ cần khi chạy migration thủ công |
 
-**Variables (tùy chọn):** `DEPLOY_STRATEGY`, `HEALTH_URL` (mặc định `http://127.0.0.1:5000/api/health`), `AI_MODELS_ROOT` (mặc định `/opt/wings/models`), `PUBLIC_API_URL`.
+**Variables (tùy chọn):** `DEPLOY_STRATEGY`, `HEALTH_URL` (mặc định `http://127.0.0.1:5000/api/health`), `AI_MODELS_ROOT` (mặc định `/opt/wings/models`), `AI_MODELS_RELEASE_TAG` (mặc định `models-v1`), `IMAGE_MODEL_URL`, `TEXT_MODEL_URL`, `PUBLIC_API_URL`.
 
 `PUBLIC_API_URL` để **trống** là đúng: frontend gọi cùng origin, nginx proxy `/api/` sang `api-gateway`. Chỉ đặt khi API ở domain khác (giá trị được build cứng vào bundle).
 
-## 4. Chuẩn bị máy chủ (một lần)
+## 4. Chuẩn bị máy chủ & Tự động tải Model AI
 
 ```text
 <SERVER_DEPLOY_PATH>/
 ├── backend/.env              # BẮT BUỘC, tạo tay từ backend/.env.example (secret thật)
-└── (CD tự upload compose + scripts/deploy.sh)
-<AI_MODELS_ROOT>/             # mặc định /opt/wings/models
+└── (CD tự upload compose + scripts/deploy.sh + config/tokenizer AI)
+<AI_MODELS_ROOT>/             # mặc định /opt/wings/models (tự động tạo & tải nếu thiếu)
 ├── image_moderation/         # config.json + efficientnet_b1_best.pt
-└── text_moderation/          # PhoBERT: config, tokenizer, weights
+└── text_moderation/          # PhoBERT: config, tokenizer, model.safetensors
 ```
 
 - Cài Docker + Docker Compose v2, mở cổng 80 (và 5000 nếu cần).
-- Trọng số model (`*.pt`, `*.bin`, `*.safetensors`) bị `.gitignore` nên **không có trong image**, phải copy sẵn lên máy chủ. `deploy.sh` sẽ báo lỗi rõ ràng nếu thiếu.
+- Trọng số model (`efficientnet_b1_best.pt` ~26.5MB và `model.safetensors` ~540MB) bị `.gitignore` nên không nằm trong Docker image. Thay vì phải chép tay, chỉ cần tạo **GitHub Release** tag `models-v1` (lưu ý: không đặt tiền tố `v*` để tránh kích hoạt nhầm trigger release) và đính kèm 2 file trên vào mục Assets:
+  - Lần deploy đầu tiên, `cd.yml` upload bộ `config.json`/tokenizer còn `scripts/deploy.sh` **tự động tải 2 file trọng số** vào `<AI_MODELS_ROOT>`; các lần deploy sau thấy đủ file sẽ bỏ qua ngay.
+  - Ở máy local, thành viên nhóm có thể chạy `python scripts/download_models.py` để tự kéo đủ 2 model về.
+- Kiểm tra nhanh trạng thái nạp 2 model sau khi deploy qua `GET /api/v1/moderate/status` (trả `all_models_loaded: true` khi cả `phobert` và `efficientnet-b1` đều nạp thành công).
 - `deploy.sh` không tự tạo `backend/.env` từ file mẫu để tránh chạy production bằng giá trị giả.
 
 ## 5. Healthcheck và rollback

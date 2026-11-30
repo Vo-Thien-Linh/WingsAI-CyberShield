@@ -1,11 +1,35 @@
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from pydantic import BaseModel
 import time
-from app.services.ai_services import predict_vi_content
-from app.image_moderation.inference import ImageModerationFailure, infer_image, infer_image_bytes
+from app.services.ai_services import get_text_model_status, predict_vi_content
+from app.image_moderation.inference import (
+    ImageModerationFailure,
+    get_image_model_status,
+    infer_image,
+    infer_image_bytes,
+)
 from app.image_moderation.policy import decide_image_moderation, image_preview_payload
 
 router = APIRouter(prefix="", tags=["Kiểm duyệt nội dung AI (Moderation)"])
+
+
+def get_ai_models_status() -> dict:
+    text_status = get_text_model_status()
+    image_status = get_image_model_status()
+    return {
+        "service": "ai-inference-service",
+        "status": "UP",
+        "all_models_loaded": bool(text_status["loaded"] and image_status["loaded"]),
+        "models": {
+            "text_moderation": text_status,
+            "image_moderation": image_status,
+        },
+    }
+
+
+@router.get("/moderate/status", summary="Kiểm tra trạng thái nạp 2 mô hình AI (PhoBERT & EfficientNet-B1)")
+def moderate_models_status():
+    return get_ai_models_status()
 
 class ModerateRequest(BaseModel):
     text: str
