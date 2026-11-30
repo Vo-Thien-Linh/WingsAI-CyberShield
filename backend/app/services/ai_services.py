@@ -123,3 +123,12 @@ def predict_vi_content(text: str) -> dict:
         "reason": reason,
         "model_source": MODEL_SOURCE,
     }
+
+
+def get_text_model_status() -> dict:
+    loaded = MODEL_SOURCE == "phobert" and model is not None and tokenizer is not None
+    return {
+        "name": "phobert",
+        "loaded": loaded,
+        "mode": MODEL_SOURCE,
+    }
