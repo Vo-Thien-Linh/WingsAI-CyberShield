@@ -36,21 +36,23 @@ export function createUserRepository({ pool }) {
       return user;
     },
 
-    async ensureUserExists({ id, username, fullName, avatarUrl }) {
+    async ensureUserExists({ id, username, email, fullName, avatarUrl }) {
       const existing = await this.findById(id);
       if (existing) return existing;
 
-      const cleanUsername = (username || `user_${id.replace(/-/g, '').slice(0, 8)}`).toLowerCase().replace(/[^a-z0-9_]/g, '_');
+      const compactId = String(id).replace(/-/g, '').toLowerCase();
+      const cleanUsername = (username || `user_${compactId}`).toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 50);
+      const cleanEmail = (email || `${cleanUsername}@dev.wings.local`).toLowerCase();
       const cleanFullName = fullName || 'Người dùng';
 
       const result = await pool.query(
-        `INSERT INTO users (id, username, full_name, avatar_url, role, status)
-         VALUES ($1, $2, $3, $4, 'USER', 'active')
+        `INSERT INTO users (id, username, email, password_hash, full_name, avatar_url, role, status)
+         VALUES ($1, $2, $3, $4, $5, $6, 'user', 'active')
          ON CONFLICT (id) DO UPDATE SET full_name = COALESCE(EXCLUDED.full_name, users.full_name)
          RETURNING id, username, full_name, avatar_url, cover_url, role, is_verified,
                    bio, workplace, job_title, location, hometown, education, high_school, relationship_status,
                    phone, status, cooldown_until, created_at`,
-        [id, cleanUsername, cleanFullName, avatarUrl || null]
+        [id, cleanUsername, cleanEmail, 'dev_placeholder_not_for_login', cleanFullName, avatarUrl || null]
       );
 
       return result.rows[0] || null;

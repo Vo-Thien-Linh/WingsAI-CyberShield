@@ -87,24 +87,26 @@ export function createAdminRepository({ pool }) {
             let authorId = null;
             if (validContentType === 'post') {
               const newStatus = correctedLabel === 'Normal' ? 'approved' : 'hidden';
+              const isNormal = correctedLabel === 'Normal';
               const p = await pool.query(
                 `UPDATE posts 
                  SET ai_label = $1, ai_status = $2,
-                     image_moderation_status = CASE WHEN $1 = 'Normal' THEN 'approved' ELSE image_moderation_status END,
-                     image_moderation_label = CASE WHEN $1 = 'Normal' THEN 'safe' ELSE image_moderation_label END
+                     image_moderation_status = CASE WHEN $4 THEN 'approved' ELSE image_moderation_status END,
+                     image_moderation_label = CASE WHEN $4 THEN 'safe' ELSE image_moderation_label END
                  WHERE id = $3 RETURNING author_id`,
-                [correctedLabel, newStatus, numContentId]
+                [correctedLabel, newStatus, numContentId, isNormal]
               );
               if (p.rows.length > 0) authorId = p.rows[0].author_id;
             } else if (validContentType === 'comment') {
               const isHidden = correctedLabel !== 'Normal';
+              const isNormal = correctedLabel === 'Normal';
               const c = await pool.query(
                 `UPDATE comments 
                  SET ai_label = $1, is_hidden = $2,
-                     image_moderation_status = CASE WHEN $1 = 'Normal' THEN 'approved' ELSE image_moderation_status END,
-                     image_moderation_label = CASE WHEN $1 = 'Normal' THEN 'safe' ELSE image_moderation_label END
+                     image_moderation_status = CASE WHEN $4 THEN 'approved' ELSE image_moderation_status END,
+                     image_moderation_label = CASE WHEN $4 THEN 'safe' ELSE image_moderation_label END
                  WHERE id = $3 RETURNING author_id`,
-                [correctedLabel, isHidden, numContentId]
+                [correctedLabel, isHidden, numContentId, isNormal]
               );
               if (c.rows.length > 0) authorId = c.rows[0].author_id;
             }

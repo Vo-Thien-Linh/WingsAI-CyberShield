@@ -17,6 +17,7 @@ build/
 coverage/
 coverage-unit/
 coverage-integration/
+coverage-combined/
 .DS_Store
 
 # Python

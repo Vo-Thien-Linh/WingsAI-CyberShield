@@ -1,0 +1,19 @@
+name: wings-test
+
+services:
+  postgres-test:
+    image: postgres:17.11
+    container_name: wings-integration-test
+    environment:
+      POSTGRES_DB: wings_integration_test
+      POSTGRES_USER: wings_test
+      POSTGRES_PASSWORD: wings_test_only_password
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wings_test -d wings_integration_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 15

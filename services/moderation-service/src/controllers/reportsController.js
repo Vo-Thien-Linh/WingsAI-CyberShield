@@ -109,6 +109,13 @@ export function createReportsController({ reportRepository, postRepository }) {
         } = req.body;
         const reviewerId = req.user?.id || null;
 
+        if (!['resolved_violation', 'dismissed'].includes(status)) {
+          return res.status(400).json({
+            success: false,
+            message: 'Trạng thái xử lý báo cáo không hợp lệ (chỉ chấp nhận resolved_violation hoặc dismissed).',
+          });
+        }
+
         const { report, overrideLog, overrideLogs, finalNewLabel } = await reportRepository.updateReportStatus({
           id,
           status,
