@@ -10,6 +10,10 @@ export function createStoriesController({ storyService }) {
           backgroundStyle: req.body?.backgroundStyle || null,
           privacy: req.body?.privacy || 'public',
           forcePost: Boolean(req.body?.forcePost),
+          videoDurationSeconds: req.body?.videoDurationSeconds ?? null,
+          videoWidth: req.body?.videoWidth ?? null,
+          videoHeight: req.body?.videoHeight ?? null,
+          videoThumbnailUrl: req.body?.videoThumbnailUrl || null,
         });
 
         if (result?.nudge) {

@@ -1,5 +1,6 @@
 const publishedImagePredicate = `(p.image_moderation_status IS NULL OR p.image_moderation_status IN ('safe', 'sensitive'))`;
 const authorReviewPredicate = `(p.author_id = $VIEWER AND p.image_moderation_status IN ('pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending'))`;
+const publishedVideoPredicate = `(p.video_url IS NULL OR p.video_moderation_status IN ('safe', 'sensitive'))`;
 
 export const POST_PRIVACY_VALUES = Object.freeze(['public', 'friends', 'only_me']);
 
@@ -16,14 +17,20 @@ export function canViewerSeePost({
   blocked = false,
   aiStatus = 'approved',
   imageModerationStatus = null,
+  videoModerationStatus = null,
 }) {
   const isAuthor = viewerId != null && authorId != null && String(viewerId) === String(authorId);
   if (imageModerationStatus === 'rejected_final') return false;
+  if (videoModerationStatus === 'rejected_final') return false;
 
   const imageAllowed = imageModerationStatus == null
     || ['safe', 'sensitive'].includes(imageModerationStatus)
     || (isAuthor && ['pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending'].includes(imageModerationStatus));
   if (!imageAllowed) return false;
+  const videoAllowed = videoModerationStatus == null
+    || ['safe', 'sensitive'].includes(videoModerationStatus)
+    || (isAuthor && ['pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending'].includes(videoModerationStatus));
+  if (!videoAllowed) return false;
 
   const moderationVisible = aiStatus === 'approved' || isAuthor;
   if (!moderationVisible) return false;
@@ -39,6 +46,7 @@ export function canViewerSeePost({
 export function buildPostVisibilityPredicate(viewerParam = null, { publicOnly = false, tableAlias = 'p' } = {}) {
   const column = (name) => `${tableAlias}.${name}`;
   const publishedImage = `(${column('image_moderation_status')} IS NULL OR ${column('image_moderation_status')} IN ('safe', 'sensitive'))`;
+  const publishedVideo = `(${column('video_url')} IS NULL OR ${column('video_moderation_status')} IN ('safe', 'sensitive'))`;
   const authorReview = viewerParam
     ? `(${column('author_id')} = ${viewerParam} AND ${column('image_moderation_status')} IN ('pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending'))`
     : null;
@@ -48,8 +56,11 @@ export function buildPostVisibilityPredicate(viewerParam = null, { publicOnly = 
   const imagePredicate = viewerParam
     ? `(${publishedImage} OR ${authorReview})`
     : publishedImage;
-  if (publicOnly) return `(${aiPredicate}) AND ${imagePredicate} AND COALESCE(${column('privacy')}, 'public') = 'public'`;
-  if (!viewerParam) return `(${aiPredicate}) AND ${imagePredicate} AND COALESCE(${column('privacy')}, 'public') = 'public'`;
+  const videoPredicate = viewerParam
+    ? `(${publishedVideo} OR (${column('author_id')} = ${viewerParam} AND ${column('video_moderation_status')} IN ('pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending')))`
+    : publishedVideo;
+  if (publicOnly) return `(${aiPredicate}) AND ${imagePredicate} AND ${videoPredicate} AND COALESCE(${column('privacy')}, 'public') = 'public'`;
+  if (!viewerParam) return `(${aiPredicate}) AND ${imagePredicate} AND ${videoPredicate} AND COALESCE(${column('privacy')}, 'public') = 'public'`;
 
   const friendshipPredicate = `EXISTS (
     SELECT 1 FROM friendships f
@@ -68,7 +79,7 @@ export function buildPostVisibilityPredicate(viewerParam = null, { publicOnly = 
       AND ((blocked_f."requester_id" = ${column('author_id')} AND blocked_f."addressee_id" = ${viewerParam})
         OR (blocked_f."addressee_id" = ${column('author_id')} AND blocked_f."requester_id" = ${viewerParam}))
   )`;
-  return `(${aiPredicate}) AND ${imagePredicate} AND (${column('author_id')} = ${viewerParam} OR (${blockedPredicate} AND ${privacyPredicate}))`;
+  return `(${aiPredicate}) AND ${imagePredicate} AND ${videoPredicate} AND (${column('author_id')} = ${viewerParam} OR (${blockedPredicate} AND ${privacyPredicate}))`;
 }
 
-export const publishedPostPredicate = `p.ai_status = 'approved' AND ${publishedImagePredicate}`;
+export const publishedPostPredicate = `p.ai_status = 'approved' AND ${publishedImagePredicate} AND ${publishedVideoPredicate}`;

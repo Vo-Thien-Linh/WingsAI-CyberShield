@@ -3,6 +3,7 @@ import { moderateTextContent } from '../utils/textModerator.js';
 import { harmonizeModeration } from '../utils/moderationHarmonizer.js';
 import { moderateStoryMedia } from './storyModerationService.js';
 import { realtimeService } from './realtimeService.js';
+import { VIDEO_LIMITS } from './videoModerationService.js';
 
 export function createStoryService({
   storyRepository,
@@ -31,6 +32,10 @@ export function createStoryService({
       backgroundStyle = null,
       privacy = 'public',
       forcePost = false,
+      videoDurationSeconds = null,
+      videoWidth = null,
+      videoHeight = null,
+      videoThumbnailUrl = null,
     }) {
       if (!user?.id) {
         const error = new Error('Bạn cần đăng nhập để đăng tin');
@@ -66,13 +71,29 @@ export function createStoryService({
         throw error;
       }
 
+      if (storyType === 'video' && videoDurationSeconds !== null && videoDurationSeconds !== undefined) {
+        const duration = Number(videoDurationSeconds);
+        if (!Number.isFinite(duration) || duration <= 0 || duration > VIDEO_LIMITS.story.maxDurationSeconds) {
+          const error = new Error(`Video Story duration must be between 0 and ${VIDEO_LIMITS.story.maxDurationSeconds} seconds.`);
+          error.statusCode = 400;
+          throw error;
+        }
+      }
+
       // 1. Kiểm duyệt ngôn từ văn bản bằng PhoBERT
       const textMod = normalizedText ? await moderateTextContent(normalizedText) : null;
 
       // 2. Kiểm duyệt hình ảnh hoặc trích xuất frame video bằng EfficientNet
       const mediaModeration = normalizedMedia
-        ? await moderateStoryMedia({ mediaUrl: normalizedMedia, storyType, imageModerationClient })
+        ? await moderateStoryMedia({ mediaUrl: normalizedMedia, storyType, imageModerationClient, durationSeconds: videoDurationSeconds })
         : null;
+
+      if (storyType === 'video' && mediaModeration?.decision === 'rejected_hold') {
+        const error = new Error('Tin của bạn vi phạm quy định cộng đồng');
+        error.statusCode = 422;
+        error.code = 'CONTENT_VIOLATION';
+        throw error;
+      }
 
       // 3. Kết hợp hài hòa kiểm duyệt (Harmonize Moderation)
       const harmonized = harmonizeModeration({
@@ -129,6 +150,11 @@ export function createStoryService({
           aiLabel: harmonized.finalLabel,
           aiConfidence: harmonized.confidence,
           mediaModeration,
+          videoDurationSeconds: storyType === 'video' ? Number(videoDurationSeconds) : null,
+          videoWidth: storyType === 'video' ? Number(videoWidth) : null,
+          videoHeight: storyType === 'video' ? Number(videoHeight) : null,
+          videoThumbnailUrl: storyType === 'video' ? (videoThumbnailUrl || null) : null,
+          mediaProcessingStatus: storyType === 'video' ? (mediaModeration?.decision || 'pending_review') : null,
           createdAt: clock(),
         });
 
@@ -187,7 +213,17 @@ export function createStoryService({
         createdAt: clock(),
       };
 
-      if (harmonized.aiStatus && harmonized.aiStatus !== 'approved') {
+      if (storyType === 'video') {
+        storyInput.videoDurationSeconds = videoDurationSeconds === null || videoDurationSeconds === undefined ? null : Number(videoDurationSeconds);
+        storyInput.videoWidth = videoWidth === null || videoWidth === undefined ? null : Number(videoWidth);
+        storyInput.videoHeight = videoHeight === null || videoHeight === undefined ? null : Number(videoHeight);
+        storyInput.videoThumbnailUrl = videoThumbnailUrl || null;
+        storyInput.mediaProcessingStatus = mediaModeration?.decision || 'pending_review';
+      }
+
+      if (mediaModeration?.decision === 'pending_review') {
+        storyInput.aiStatus = 'pending_review';
+      } else if (harmonized.aiStatus && harmonized.aiStatus !== 'approved') {
         storyInput.aiStatus = harmonized.aiStatus;
       } else if (harmonized.isSoftHidden) {
         storyInput.aiStatus = 'sensitive';
@@ -201,6 +237,9 @@ export function createStoryService({
       }
 
       const createdStory = await storyRepository.createStory(storyInput);
+      const createdMediaStatus = createdStory?.mediaProcessingStatus || createdStory?.media_processing_status || createdStory?.mediaModerationStatus || createdStory?.media_moderation_status;
+      const isStoryPublishable = createdStory?.ai_status !== 'hidden'
+        && !['pending_review', 'rejected_hold', 'rejected_admin'].includes(createdMediaStatus);
 
       // Trừ điểm nếu có vi phạm nhẹ (Toxic / Hate Speech / Sensitive)
       const deduction = calculateTrustDeduction(
@@ -250,7 +289,7 @@ export function createStoryService({
       }
 
       // Phát realtime SSE nếu tin không bị ẩn
-      if (createdStory.ai_status !== 'hidden') {
+      if (isStoryPublishable) {
         realtimeService.broadcast({
           type: 'STORY_CREATED',
           story: createdStory,
@@ -258,7 +297,7 @@ export function createStoryService({
       }
 
       // Gửi thông báo nhắc tên đến những người bạn được gắn thẻ trong tin
-      if (storyRepository.pool && createdStory.ai_status !== 'hidden') {
+      if (storyRepository.pool && isStoryPublishable) {
         const stickers = backgroundStyle?.stickers || [];
         const mentions = stickers.filter((s) => s.type === 'widget' && s.widgetType === 'mention' && s.userId);
         for (const m of mentions) {

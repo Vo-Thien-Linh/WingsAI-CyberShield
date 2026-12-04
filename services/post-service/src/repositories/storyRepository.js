@@ -19,6 +19,12 @@ export function createStoryRepository({ pool }) {
       s.author_id,
       s.story_type,
       s.media_url,
+      s.media_thumbnail_url,
+      s.media_duration_seconds,
+      s.media_width,
+      s.media_height,
+      s.media_processing_status,
+      s.media_moderation_summary,
       s.text_content,
       s.background_style,
       s.privacy,
@@ -62,6 +68,11 @@ export function createStoryRepository({ pool }) {
       aiLabel = 'Normal',
       aiConfidence = 0.99,
       mediaModeration = null,
+      videoDurationSeconds = null,
+      videoWidth = null,
+      videoHeight = null,
+      videoThumbnailUrl = null,
+      mediaProcessingStatus = null,
       createdAt = new Date(),
     }) {
       const expirationDate = expiresAt || new Date(createdAt.getTime() + 24 * 60 * 60 * 1000);
@@ -73,6 +84,12 @@ export function createStoryRepository({ pool }) {
           author_id,
           story_type,
           media_url,
+          media_thumbnail_url,
+          media_duration_seconds,
+          media_width,
+          media_height,
+          media_processing_status,
+          media_moderation_summary,
           text_content,
           background_style,
           privacy,
@@ -89,7 +106,7 @@ export function createStoryRepository({ pool }) {
           created_at,
           updated_at
         )
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $23)
         RETURNING id
       `;
 
@@ -97,6 +114,12 @@ export function createStoryRepository({ pool }) {
         authorId,
         storyType,
         mediaUrl,
+        videoThumbnailUrl,
+        videoDurationSeconds,
+        videoWidth,
+        videoHeight,
+        mediaProcessingStatus,
+        mediaModeration?.summary ? JSON.stringify(mediaModeration.summary) : null,
         textContent,
         backgroundStyle ? JSON.stringify(backgroundStyle) : null,
         privacy,
@@ -221,6 +244,14 @@ export function createStoryRepository({ pool }) {
         id: String(story.id),
         storyType: story.story_type,
         mediaUrl: story.media_url,
+        mediaThumbnailUrl: story.media_thumbnail_url,
+        videoDurationSeconds: story.media_duration_seconds,
+        videoWidth: story.media_width,
+        videoHeight: story.media_height,
+        mediaProcessingStatus: story.media_processing_status,
+        mediaModerationSummary: typeof story.media_moderation_summary === 'string'
+          ? (() => { try { return JSON.parse(story.media_moderation_summary); } catch { return null; } })()
+          : story.media_moderation_summary,
         textContent: story.text_content,
         backgroundStyle: parsedBackgroundStyle,
         expiresAt: story.expires_at,
@@ -265,6 +296,12 @@ export function createStoryRepository({ pool }) {
           s.author_id,
           s.story_type,
           s.media_url,
+          s.media_thumbnail_url,
+          s.media_duration_seconds,
+          s.media_width,
+          s.media_height,
+          s.media_processing_status,
+          s.media_moderation_summary,
           s.text_content,
           s.background_style,
           s.privacy,
@@ -303,6 +340,7 @@ export function createStoryRepository({ pool }) {
             OR (
               s.ai_status != 'hidden'
               AND (s.media_moderation_status IS NULL OR s.media_moderation_status IN ('safe', 'sensitive'))
+              AND (s.media_processing_status IS NULL OR s.media_processing_status IN ('safe', 'sensitive', 'approved'))
               AND s.privacy != 'private'
               AND $1 IS NOT NULL
               AND EXISTS (
@@ -353,6 +391,12 @@ export function createStoryRepository({ pool }) {
           id: String(row.id),
           storyType: row.story_type,
           mediaUrl: row.media_url,
+          mediaThumbnailUrl: row.media_thumbnail_url,
+          videoDurationSeconds: row.media_duration_seconds,
+          videoWidth: row.media_width,
+          videoHeight: row.media_height,
+          mediaProcessingStatus: row.media_processing_status,
+          mediaModerationSummary: row.media_moderation_summary,
           textContent: row.text_content,
           backgroundStyle: typeof row.background_style === 'string' ? JSON.parse(row.background_style) : row.background_style,
           privacy: row.privacy,
@@ -429,6 +473,12 @@ export function createStoryRepository({ pool }) {
           s.author_id,
           s.story_type,
           s.media_url,
+          s.media_thumbnail_url,
+          s.media_duration_seconds,
+          s.media_width,
+          s.media_height,
+          s.media_processing_status,
+          s.media_moderation_summary,
           s.text_content,
           s.background_style,
           s.privacy,
@@ -463,7 +513,7 @@ export function createStoryRepository({ pool }) {
           AND s.expires_at > CURRENT_TIMESTAMP
           AND s.is_deleted = FALSE
           AND s.is_archived = FALSE
-          ${isSelf ? "" : "AND s.ai_status != 'hidden' AND (s.media_moderation_status IS NULL OR s.media_moderation_status IN ('safe', 'sensitive'))"}
+          ${isSelf ? "" : "AND s.ai_status != 'hidden' AND (s.media_moderation_status IS NULL OR s.media_moderation_status IN ('safe', 'sensitive')) AND (s.media_processing_status IS NULL OR s.media_processing_status IN ('safe', 'sensitive', 'approved'))"}
           ${privacyCondition}
         ORDER BY s.created_at ASC
       `;
@@ -499,6 +549,12 @@ export function createStoryRepository({ pool }) {
           id: String(row.id),
           storyType: row.story_type,
           mediaUrl: row.media_url,
+          mediaThumbnailUrl: row.media_thumbnail_url,
+          videoDurationSeconds: row.media_duration_seconds,
+          videoWidth: row.media_width,
+          videoHeight: row.media_height,
+          mediaProcessingStatus: row.media_processing_status,
+          mediaModerationSummary: row.media_moderation_summary,
           textContent: row.text_content,
           backgroundStyle: typeof row.background_style === 'string' ? JSON.parse(row.background_style) : row.background_style,
           privacy: row.privacy,

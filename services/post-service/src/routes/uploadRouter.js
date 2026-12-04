@@ -1,5 +1,5 @@
 import express from 'express';
-import cloudinary, { upload, uploadStoryMedia } from '../../../../backend/src/config/cloudinary.js';
+import cloudinary, { upload, uploadStoryMedia, uploadVideo } from '../../../../backend/src/config/cloudinary.js';
 import { uploadController } from '../controllers/uploadController.js';
 import { createAuthMiddleware } from '../../../../backend/src/middleware/auth.js';
 import { createUserRepository } from '../../../../backend/src/repositories/userRepository.js';
@@ -14,6 +14,8 @@ export function createUploadRouter({ pool }) {
    * Tải ảnh bài viết lên Cloudinary
    */
   router.post('/', requireAuth, upload.single('image'), uploadController.uploadImage);
+
+  router.post('/video', requireAuth, uploadVideo.single('video'), uploadController.uploadVideo);
 
   router.post('/cleanup', requireAuth, async (req, res, next) => {
     try {

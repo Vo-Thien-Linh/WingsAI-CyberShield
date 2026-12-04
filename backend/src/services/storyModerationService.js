@@ -1,4 +1,5 @@
 import { moderateImageUrl } from './imageModerationClient.js';
+import { moderateVideoFrames } from './videoModerationService.js';
 
 /**
  * Trích xuất các snapshot frames từ Cloudinary video URL để quét kiểm duyệt
@@ -28,7 +29,7 @@ export function extractVideoFrames(videoUrl) {
  * @param {Function} [params.imageModerationClient] - Hàm gọi API kiểm duyệt ảnh
  * @returns {Promise<Object|null>} Kết quả kiểm duyệt hài hòa
  */
-export async function moderateStoryMedia({ mediaUrl, storyType, imageModerationClient = moderateImageUrl }) {
+export async function moderateStoryMedia({ mediaUrl, storyType, imageModerationClient = moderateImageUrl, durationSeconds }) {
   if (!mediaUrl || storyType === 'text') {
     return null;
   }
@@ -39,6 +40,13 @@ export async function moderateStoryMedia({ mediaUrl, storyType, imageModerationC
   }
 
   if (storyType === 'video') {
+    if (durationSeconds !== undefined && durationSeconds !== null) {
+      return moderateVideoFrames({
+        videoUrl: mediaUrl,
+        durationSeconds: Number(durationSeconds),
+        imageModerationClient,
+      });
+    }
     if (!imageModerationClient) {
       return { decision: 'safe', label: 'safe', scores: { safe: 1.0, nsfw: 0.0, violence: 0.0 } };
     }

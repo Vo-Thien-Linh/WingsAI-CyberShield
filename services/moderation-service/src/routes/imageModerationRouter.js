@@ -72,7 +72,7 @@ export async function broadcastPublishedItem(pool, { id, type }) {
     const result = await pool.query(
       `SELECT s.*, u.full_name, u.username, u.avatar_url, u.is_verified
        FROM stories s JOIN users u ON u.id = s.author_id
-       WHERE s.id = $1 AND (s.media_moderation_status IS NULL OR s.media_moderation_status IN ('safe', 'sensitive'))`,
+       WHERE s.id = $1 AND s.media_moderation_status IN ('safe', 'sensitive') OR s.id = $1 AND s.media_processing_status IN ('safe', 'sensitive')`,
       [id]
     );
     const story = result.rows[0];
@@ -83,14 +83,18 @@ export async function broadcastPublishedItem(pool, { id, type }) {
   }
   if (type === 'post') {
     const result = await pool.query(
-      `SELECT p.id, p.author_id, p.content, p.image_url, p.image_moderation_status,
+      `SELECT p.id, p.author_id, p.content, p.image_url, p.video_url, p.video_thumbnail_url,
+              p.media_type, p.video_duration_seconds, p.video_width, p.video_height,
+              p.image_moderation_status,
               p.image_moderation_label, p.image_moderation_safe, p.image_moderation_nsfw,
               p.image_moderation_violence, p.image_moderation_thresholds, p.image_moderation_appealed_at,
+              p.video_moderation_status, p.video_moderation_label, p.video_moderation_safe,
+              p.video_moderation_nsfw, p.video_moderation_violence, p.video_moderation_thresholds,
               p.created_at, p.edited_at, p.ai_label, p.ai_confidence,
               p.ai_status, p.likes_count, p.comments_count, p.shares_count,
               u.full_name, u.username, u.avatar_url, u.is_verified
        FROM posts p JOIN users u ON u.id = p.author_id
-       WHERE p.id = $1 AND p.image_moderation_status IN ('safe', 'sensitive')`,
+       WHERE p.id = $1 AND p.image_moderation_status IN ('safe', 'sensitive') OR p.id = $1 AND p.video_moderation_status IN ('safe', 'sensitive')`,
       [id]
     );
     const post = result.rows[0];
