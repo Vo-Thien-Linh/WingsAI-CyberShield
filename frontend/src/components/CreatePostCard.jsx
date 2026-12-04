@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect } from 'react';
 import { Image, Sparkles, Send, CheckCircle2, AlertTriangle, Lock, Timer, Globe, Users, ShieldAlert, ShieldCheck, Clock, Loader2, Radio } from 'lucide-react';
-import { createPost, previewPostImage, uploadPostImage } from '../api/client';
+import { createPost, previewPostImage, uploadPostImage, uploadPostVideo } from '../api/client';
 import { DEFAULT_AVATAR } from '../constants/defaults';
 import ImagePreview from './ImagePreview';
 import FriendlyNudgeModal from './FriendlyNudgeModal';
@@ -28,6 +28,9 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
   const [imageUrl, setImageUrl] = useState('');
   const [imagePreview, setImagePreview] = useState('');
   const [imageFile, setImageFile] = useState(null);
+  const [videoFile, setVideoFile] = useState(null);
+  const [videoPreview, setVideoPreview] = useState('');
+  const [videoMetadata, setVideoMetadata] = useState({ durationSeconds: null, width: null, height: null });
   const [privacy, setPrivacy] = useState(() => normalizePostPrivacy(currentUser?.settings?.post_default_privacy || getInitialDefaultPrivacy()));
   const [showImageInput, setShowImageInput] = useState(false);
   const [isAiChecking, setIsAiChecking] = useState(false);
@@ -155,6 +158,29 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
     if (!file) return;
 
     setErrorMessage('');
+    if (file.type.startsWith('video/')) {
+      setErrorMessage('');
+      const preview = URL.createObjectURL(file);
+      const probe = document.createElement('video');
+      probe.preload = 'metadata';
+      probe.onloadedmetadata = () => {
+        const durationSeconds = Number(probe.duration);
+        if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > 120) {
+          setErrorMessage('Video bài viết không được dài quá 120 giây');
+          URL.revokeObjectURL(preview);
+          return;
+        }
+        setVideoFile(file);
+        setVideoPreview(preview);
+        setVideoMetadata({ durationSeconds, width: probe.videoWidth || null, height: probe.videoHeight || null });
+        setImageFile(null);
+        setImageUrl('');
+        setImagePreview('');
+      };
+      probe.onerror = () => setErrorMessage('Không thể đọc metadata video');
+      probe.src = preview;
+      return;
+    }
     const validation = validateImageFile(file);
     if (!validation.valid) {
       setImageUrl('');
@@ -166,6 +192,9 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
 
     setImagePreview(URL.createObjectURL(file));
     setImageFile(file);
+    setVideoFile(null);
+    setVideoPreview('');
+    setVideoMetadata({ durationSeconds: null, width: null, height: null });
     setIsUploadingImage(true);
     setImageAiPreview(null);
 
@@ -216,6 +245,12 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
     setIsSubmitting(true);
     try {
       let finalImageUrl = imageUrl;
+      let finalVideoUrl = null;
+      let videoUpload = null;
+      if (videoFile) {
+        videoUpload = await uploadPostVideo(videoFile, videoMetadata);
+        finalVideoUrl = videoUpload.url;
+      }
       if (imageFile && !finalImageUrl) {
         setIsUploadingImage(true);
         finalImageUrl = await uploadPostImage(imageFile);
@@ -227,6 +262,11 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
         userId: currentUser.id,
         content: content.trim(),
         imageUrl: finalImageUrl || null,
+        videoUrl: finalVideoUrl,
+        videoThumbnailUrl: videoUpload?.thumbnailUrl || null,
+        videoDurationSeconds: videoMetadata.durationSeconds,
+        videoWidth: videoMetadata.width,
+        videoHeight: videoMetadata.height,
         privacy,
         forcePost,
       });
@@ -247,6 +287,9 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
       setImageUrl('');
       setImagePreview('');
       setImageFile(null);
+      setVideoFile(null);
+      setVideoPreview('');
+      setVideoMetadata({ durationSeconds: null, width: null, height: null });
       setImageAiPreview(null);
       setShowImageInput(false);
       setAiPreview(null);
@@ -382,7 +425,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
               <input
                 ref={imageInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
+                accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/x-m4v"
                 onChange={handleImageChange}
                 className="sr-only"
                 tabIndex={-1}
@@ -395,10 +438,19 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
                   setImageUrl('');
                   setImagePreview('');
                   setImageFile(null);
+                  setVideoFile(null);
+                  setVideoPreview('');
+                  setVideoMetadata({ durationSeconds: null, width: null, height: null });
                   setImageAiPreview(null);
                   if (imageInputRef.current) imageInputRef.current.value = '';
                 }}
               />
+              {videoPreview && (
+                <div className="relative mt-2 overflow-hidden rounded-lg border border-slate-200 bg-black">
+                  <video src={videoPreview} controls playsInline className="max-h-64 w-full object-contain" />
+                  <button type="button" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-xs text-white" onClick={() => { setVideoFile(null); setVideoPreview(''); setVideoMetadata({ durationSeconds: null, width: null, height: null }); if (imageInputRef.current) imageInputRef.current.value = ''; }}>Xóa</button>
+                </div>
+              )}
             </div>
           )}
 

@@ -291,11 +291,11 @@ export async function fetchPostById({ postId, userId } = {}) {
   });
 }
 
-export async function createPost({ userId, content, imageUrl, privacy = 'public', forcePost }) {
+export async function createPost({ userId, content, imageUrl, videoUrl = null, videoThumbnailUrl = null, videoDurationSeconds = null, videoWidth = null, videoHeight = null, privacy = 'public', forcePost }) {
   return request('/api/posts', {
     method: 'POST',
     headers: userId ? { 'x-user-id': userId } : {},
-    body: JSON.stringify({ content, imageUrl, privacy: privacy || 'public', forcePost: Boolean(forcePost) }),
+    body: JSON.stringify({ content, imageUrl, videoUrl, videoThumbnailUrl, videoDurationSeconds, videoWidth, videoHeight, privacy: privacy || 'public', forcePost: Boolean(forcePost) }),
   });
 }
 
@@ -411,6 +411,23 @@ async function uploadPostImageAsset(file) {
 
 export async function uploadPostImage(file) {
   return (await uploadPostImageAsset(file)).url;
+}
+
+export async function uploadPostVideo(file, { durationSeconds, width, height } = {}) {
+  const formData = new FormData();
+  formData.append('video', file);
+  if (durationSeconds != null) formData.append('durationSeconds', String(durationSeconds));
+  if (width != null) formData.append('width', String(width));
+  if (height != null) formData.append('height', String(height));
+  const token = localStorage.getItem('nexussocial_token');
+  const response = await fetch(`${API_URL}/api/upload/video`, {
+    method: 'POST',
+    headers: { ...(autoUserHeader()), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: formData,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) throw new Error(data.error || data.message || 'Tải video thất bại');
+  return data;
 }
 
 export async function uploadCommunityGroupPostImage(file) {
@@ -632,9 +649,12 @@ export async function fetchUserTrustHistory(userId) {
 // STORIES APIS (Chức năng đăng tin 24h chuẩn Facebook)
 // =====================================================
 
-export async function uploadStoryMedia(file) {
+export async function uploadStoryMedia(file, { durationSeconds, width, height } = {}) {
   const formData = new FormData();
   formData.append('media', file);
+  if (durationSeconds != null) formData.append('durationSeconds', String(durationSeconds));
+  if (width != null) formData.append('width', String(width));
+  if (height != null) formData.append('height', String(height));
 
   const token = localStorage.getItem('nexussocial_token');
   const isImage = file && typeof file.type === 'string' && file.type.startsWith('image/');
@@ -669,6 +689,10 @@ export async function uploadStoryMedia(file) {
     return {
       url: data.url,
       mediaType: data.mediaType || (file.type?.startsWith('video/') ? 'video' : 'image'),
+      thumbnailUrl: data.thumbnailUrl || null,
+      durationSeconds: data.durationSeconds ?? durationSeconds ?? null,
+      width: data.width ?? width ?? null,
+      height: data.height ?? height ?? null,
     };
   } catch (err) {
     // Dự phòng trên điện thoại khi mạng di động / Cloudflare tunnel ngắt kết nối multipart upload
@@ -699,6 +723,10 @@ export async function createStoryApi({
   backgroundStyle = null,
   privacy = 'public',
   forcePost = false,
+  videoDurationSeconds = null,
+  videoWidth = null,
+  videoHeight = null,
+  videoThumbnailUrl = null,
 }) {
   return request('/api/stories', {
     method: 'POST',
@@ -709,6 +737,10 @@ export async function createStoryApi({
       backgroundStyle,
       privacy,
       forcePost: Boolean(forcePost),
+      videoDurationSeconds,
+      videoWidth,
+      videoHeight,
+      videoThumbnailUrl,
     }),
   });
 }
