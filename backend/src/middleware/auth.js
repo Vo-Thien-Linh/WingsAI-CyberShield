@@ -86,16 +86,20 @@ export function createAuthMiddleware({ userRepository }) {
 
     let user = await userRepository.findById(userId);
     if (!user && process.env.NODE_ENV !== 'production' && uuidPattern.test(userId)) {
+      const safeDecodeHeader = (value) => {
+        if (!value) return null;
+        try {
+          return decodeURIComponent(value);
+        } catch {
+          return value;
+        }
+      };
       try {
-        const headerName = req.header('x-user-name')
-          ? decodeURIComponent(req.header('x-user-name'))
-          : null;
-        const headerAvatar = req.header('x-user-avatar')
-          ? decodeURIComponent(req.header('x-user-avatar'))
-          : null;
+        const headerName = safeDecodeHeader(req.header('x-user-name'));
+        const headerAvatar = safeDecodeHeader(req.header('x-user-avatar'));
         user = await userRepository.ensureUserExists({
           id: userId,
-          username: `user_${userId.replace(/-/g, '').slice(0, 8)}`,
+          username: `user_${userId.replace(/-/g, '')}`,
           fullName: headerName || 'Người dùng mới',
           avatarUrl: headerAvatar || null,
         });

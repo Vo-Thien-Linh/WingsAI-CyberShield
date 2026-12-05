@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { coverageExclude, coverageInclude, coverageThresholds } from './vitest.coverage-scope.js';
 
 export default defineConfig({
   resolve: {
@@ -12,30 +13,11 @@ export default defineConfig({
     include: ['tests/**/*.test.js'],
     coverage: {
       provider: 'v8',
-      reporter: ['text', 'html'],
-      include: [
-        'src/repositories/memoryStore.js',
-        'src/repositories/postVisibility.js',
-        'src/services/imageModerationRealtimeEvents.js',
-        'src/services/imageModerationResponse.js',
-        'src/services/imageModerationReviewService.js',
-        'src/services/imageModerationState.js',
-        'src/services/moderationNotificationText.js',
-        'src/services/reactionTypes.js',
-        'src/services/realtimeService.js',
-        'src/services/reportDismissal.js',
-        'src/services/sanctionService.js',
-        'src/utils/cloudinaryCleanupTicket.js',
-        'src/utils/friendshipStatus.js',
-        'src/utils/moderationHarmonizer.js',
-        'src/utils/privacyMask.js',
-        'src/utils/rbac.js',
-      ],
-      thresholds: {
-        lines: 90,
-        statements: 90,
-        functions: 90,
-      },
+      allowExternal: true,
+      reporter: ['text', 'html', 'json-summary'],
+      include: coverageInclude,
+      exclude: coverageExclude,
+      thresholds: coverageThresholds,
     },
   },
 });

@@ -319,11 +319,11 @@ export function createAppealRepository({ pool }) {
                 await client.query(
                   `UPDATE community_group_posts
                    SET review_status = $1, ai_label = $2,
-                       is_pinned = CASE WHEN $1 = 'rejected' THEN FALSE ELSE is_pinned END,
-                       pinned_at = CASE WHEN $1 = 'rejected' THEN NULL ELSE pinned_at END,
+                       is_pinned = CASE WHEN $4 THEN FALSE ELSE is_pinned END,
+                       pinned_at = CASE WHEN $4 THEN NULL ELSE pinned_at END,
                        updated_at = CURRENT_TIMESTAMP
                    WHERE id = $3`,
-                  [nextStatus, finalNewLabel, updatedRow.post_id]
+                  [nextStatus, finalNewLabel, updatedRow.post_id, nextStatus === 'rejected']
                 );
                 if (updatedRow.user_id) {
                   await client.query(
@@ -555,8 +555,8 @@ export function createAppealRepository({ pool }) {
               const postAiStatus = finalNewLabel === 'Hate Speech' ? 'hidden' : 'approved';
               if (updatedRow.content_type === 'post') {
                 await client.query(
-                  `UPDATE posts SET ai_status = $1, ai_label = $2, is_pinned = CASE WHEN $1 = 'hidden' THEN FALSE ELSE is_pinned END, pinned_at = CASE WHEN $1 = 'hidden' THEN NULL ELSE pinned_at END WHERE id = $3`,
-                  [postAiStatus, finalNewLabel, updatedRow.content_id]
+                  `UPDATE posts SET ai_status = $1, ai_label = $2, is_pinned = CASE WHEN $4 THEN FALSE ELSE is_pinned END, pinned_at = CASE WHEN $4 THEN NULL ELSE pinned_at END WHERE id = $3`,
+                  [postAiStatus, finalNewLabel, updatedRow.content_id, postAiStatus === 'hidden']
                 );
               } else if (updatedRow.content_type === 'comment') {
                 const isCommentHidden = finalNewLabel === 'Hate Speech';

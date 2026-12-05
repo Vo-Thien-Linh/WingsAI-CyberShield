@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { deriveFriendshipStatus } from '../src/utils/friendshipStatus.js';
 import { createReactionRepository } from '../src/repositories/reactionRepository.js';
 import { createCommunityGroupsRepository } from '../src/repositories/communityGroupsRepository.js';
+import { isValidReactionType, normalizeReactionType } from '../src/services/reactionTypes.js';
 
 const relationCases = [
   ['self', { viewerId: 'viewer', reactorId: 'viewer' }],
@@ -19,6 +20,25 @@ for (const [expected, input] of relationCases) {
     assert.equal(deriveFriendshipStatus(input), expected);
   });
 }
+
+test('friendship status is none when either participant is missing or pending direction is inconsistent', () => {
+  assert.equal(deriveFriendshipStatus({ viewerId: null, reactorId: 'reactor' }), 'none');
+  assert.equal(deriveFriendshipStatus({ viewerId: 'viewer', reactorId: null }), 'none');
+  assert.equal(deriveFriendshipStatus({
+    viewerId: 'viewer',
+    reactorId: 'reactor',
+    status: 'pending',
+    requesterId: 'someone-else',
+    addresseeId: 'reactor',
+  }), 'none');
+});
+
+test('reaction types normalize input and reject empty or unsupported values', () => {
+  assert.equal(normalizeReactionType('  LOVE '), 'love');
+  assert.equal(normalizeReactionType(null), null);
+  assert.equal(isValidReactionType('love'), true);
+  assert.equal(isValidReactionType('unknown'), false);
+});
 
 test('reaction list joins friendship rows without per-row queries', async () => {
   const queries = [];

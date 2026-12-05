@@ -377,13 +377,13 @@ export function createReportRepository({ pool }) {
                     const postAiStatus = isPostHardHidden ? 'hidden' : 'approved';
                     if (isImageChanged && finalNewImageLabel) {
                       await pool.query(
-                        `UPDATE posts SET ai_label = $1, ai_status = $2, image_moderation_label = $3, image_moderation_status = $4, is_pinned = CASE WHEN $2 = 'hidden' THEN FALSE ELSE is_pinned END, pinned_at = CASE WHEN $2 = 'hidden' THEN NULL ELSE pinned_at END WHERE id = $5`,
-                        [finalNewLabel, postAiStatus, dbImgLabel, dbImgStatus, dbRep.target_id]
+                        `UPDATE posts SET ai_label = $1, ai_status = $2, image_moderation_label = $3, image_moderation_status = $4, is_pinned = CASE WHEN $6 THEN FALSE ELSE is_pinned END, pinned_at = CASE WHEN $6 THEN NULL ELSE pinned_at END WHERE id = $5`,
+                        [finalNewLabel, postAiStatus, dbImgLabel, dbImgStatus, dbRep.target_id, postAiStatus === 'hidden']
                       );
                     } else {
                       await pool.query(
-                        `UPDATE posts SET ai_label = $1, ai_status = $2, is_pinned = CASE WHEN $2 = 'hidden' THEN FALSE ELSE is_pinned END, pinned_at = CASE WHEN $2 = 'hidden' THEN NULL ELSE pinned_at END WHERE id = $3`,
-                        [finalNewLabel, postAiStatus, dbRep.target_id]
+                        `UPDATE posts SET ai_label = $1, ai_status = $2, is_pinned = CASE WHEN $4 THEN FALSE ELSE is_pinned END, pinned_at = CASE WHEN $4 THEN NULL ELSE pinned_at END WHERE id = $3`,
+                        [finalNewLabel, postAiStatus, dbRep.target_id, postAiStatus === 'hidden']
                       );
                     }
                   } else if (dbRep.target_type === 'comment') {

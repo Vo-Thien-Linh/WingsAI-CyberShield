@@ -56,10 +56,37 @@ export function calculateTrustDeduction(textLabel, imageStatus) {
   return Math.max(textPenalty, imagePenalty);
 }
 
+const NON_POST_ACTION_TYPES = new Set([
+  'story_violation',
+  'comment_violation',
+  'comment_edit_violation',
+  'group_post_violation',
+  'group_comment_violation',
+  'message_violation',
+]);
+
+function parsePositivePostId(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const raw = String(value).trim().replace(/^post-/, '');
+  if (!/^\d+$/.test(raw)) return null;
+  const num = Number(raw);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
+function resolveNotificationTargetPostId({ actionType, contentId, targetPostId }) {
+  if (targetPostId !== undefined) {
+    return parsePositivePostId(targetPostId);
+  }
+  if (NON_POST_ACTION_TYPES.has(actionType)) {
+    return null;
+  }
+  return parsePositivePostId(contentId);
+}
+
 /**
  * Trừ điểm uy tín người dùng và ghi nhật ký
  */
-export async function applyTrustPenalty({ pool, userId, amount, reason, actionType = 'violation', contentId = null, notify = true, rethrow = false }) {
+export async function applyTrustPenalty({ pool, userId, amount, reason, actionType = 'violation', contentId = null, targetPostId, notify = true, rethrow = false }) {
   if (!pool || !userId || !amount || amount <= 0) return null;
 
   try {
@@ -100,14 +127,15 @@ export async function applyTrustPenalty({ pool, userId, amount, reason, actionTy
 
     if (notify) {
       try {
+        const notifPostId = resolveNotificationTargetPostId({ actionType, contentId, targetPostId });
         await pool.query(
           `INSERT INTO notifications (recipient_id, actor_id, type, content, target_post_id)
-           VALUES ($1, $2, 'ai_moderation', $3, $4)`,
+           VALUES ($1, $2, 'ai_moderation', $3, (SELECT id FROM posts WHERE id = $4::bigint))`,
           [
             userId,
             null,
             `Điểm uy tín của bạn bị trừ ${amount} điểm do: ${reason}. Điểm hiện tại: ${newScore}/100.`,
-            contentId ? Number(String(contentId).replace(/\D/g, '')) || null : null
+            notifPostId,
           ]
         );
       } catch (notifErr) {
@@ -131,7 +159,7 @@ export async function applyTrustPenalty({ pool, userId, amount, reason, actionTy
 /**
  * Hoàn lại điểm uy tín khi kháng cáo thành công (Appeal Approved)
  */
-export async function refundTrustPoints({ pool, userId, amount = 20, reason = 'Kháng cáo thành công, minh oan nội dung', contentId = null }) {
+export async function refundTrustPoints({ pool, userId, amount = 20, reason = 'Kháng cáo thành công, minh oan nội dung', contentId = null, targetPostId }) {
   if (!pool || !userId || !amount || amount <= 0) return null;
 
   try {
@@ -156,14 +184,15 @@ export async function refundTrustPoints({ pool, userId, amount = 20, reason = 'K
     );
 
     try {
+      const notifPostId = resolveNotificationTargetPostId({ actionType: 'appeal_refund', contentId, targetPostId });
       await pool.query(
         `INSERT INTO notifications (recipient_id, actor_id, type, content, target_post_id)
-         VALUES ($1, $2, 'ai_moderation', $3, $4)`,
+         VALUES ($1, $2, 'ai_moderation', $3, (SELECT id FROM posts WHERE id = $4::bigint))`,
         [
           userId,
           null,
           `Kháng cáo thành công! Bạn đã được hoàn lại ${amount} điểm uy tín. Điểm hiện tại: ${newScore}/100.`,
-          contentId ? Number(String(contentId).replace(/\D/g, '')) || null : null
+          notifPostId,
         ]
       );
     } catch (notifErr) {

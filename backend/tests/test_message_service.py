@@ -2,21 +2,17 @@ import pytest
 from datetime import datetime
 
 pytestmark = pytest.mark.integration
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
 from fastapi import HTTPException
 
-from app.database import Base
 from app.models.user import User
 from app.models.message import Conversation, Message
 from app.services.message_service import MessageService
-
-engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+from tests.pg_test_db import get_pg_session_local, reset_pg_test_db
 
 @pytest.fixture(scope="function")
 def db_session():
-    Base.metadata.create_all(bind=engine)
+    reset_pg_test_db()
+    TestingSessionLocal = get_pg_session_local()
     db = TestingSessionLocal()
     try:
         u1 = User(
@@ -38,7 +34,6 @@ def db_session():
         yield db
     finally:
         db.close()
-        Base.metadata.drop_all(bind=engine)
 
 def test_send_and_recall_message_success(db_session):
     u1_id = "11111111-1111-1111-1111-111111111111"
