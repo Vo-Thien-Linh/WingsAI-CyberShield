@@ -120,8 +120,8 @@ def test_image_moderation_config_policy_and_ai_fallbacks(monkeypatch):
             fake_torch_nn.functional = fake_torch_nn_f
             fake_torch_mod.nn = fake_torch_nn
             transformers = types.ModuleType("transformers")
-            transformers.AutoTokenizer = type("AutoTokenizer", (), {})
-            transformers.AutoModelForSequenceClassification = type("AutoModelForSequenceClassification", (), {})
+            transformers.AutoTokenizer = type("AutoTokenizer", (), {"from_pretrained": classmethod(lambda cls, *a, **kw: None)})
+            transformers.AutoModelForSequenceClassification = type("AutoModelForSequenceClassification", (), {"from_pretrained": classmethod(lambda cls, *a, **kw: None)})
             monkeypatch.setitem(sys.modules, "torch", fake_torch_mod)
             monkeypatch.setitem(sys.modules, "torch.nn", fake_torch_nn)
             monkeypatch.setitem(sys.modules, "torch.nn.functional", fake_torch_nn_f)
