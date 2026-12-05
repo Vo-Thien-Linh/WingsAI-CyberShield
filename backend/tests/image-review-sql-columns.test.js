@@ -6,6 +6,16 @@ import { reviewImageModeration, appealImageModeration } from '../src/services/im
 import { broadcastPublishedItem } from '../src/routes/imageModerationRouter.js';
 
 const schema = readFileSync(fileURLToPath(new URL('../../database/schema.sql', import.meta.url)), 'utf8');
+const originalReadModelMigration = readFileSync(fileURLToPath(new URL('../../database/migrations/023_update_video_moderation_read_model.sql', import.meta.url)), 'utf8');
+const videoReadModelMigration = readFileSync(fileURLToPath(new URL('../../database/migrations/026_add_video_fields_to_moderation_read_model.sql', import.meta.url)), 'utf8');
+assert.match(originalReadModelMigration, /COALESCE\(p\.image_moderation_status, p\.video_moderation_status\)::VARCHAR\(20\)/);
+assert.match(originalReadModelMigration, /COALESCE\(p\.image_moderation_label, p\.video_moderation_label\)::VARCHAR\(20\)/);
+assert.match(videoReadModelMigration, /p\.media_type::VARCHAR\(20\) AS media_type/);
+assert.match(videoReadModelMigration, /p\.video_url::TEXT AS video_url/);
+assert.match(videoReadModelMigration, /p\.video_thumbnail_url::TEXT AS video_thumbnail_url/);
+assert.match(videoReadModelMigration, /p\.video_duration_seconds::NUMERIC\(10, 3\) AS video_duration_seconds/);
+assert.match(videoReadModelMigration, /COALESCE\(p\.image_moderation_status, p\.video_moderation_status\)::VARCHAR\(20\)/);
+assert.match(videoReadModelMigration, /COALESCE\(p\.image_moderation_label, p\.video_moderation_label\)::VARCHAR\(20\)/);
 const tableColumns = new Map();
 for (const [, table, body] of schema.matchAll(/CREATE TABLE IF NOT EXISTS\s+(\w+)\s*\(([\s\S]*?)\n\);/gi)) {
   const columns = new Set();

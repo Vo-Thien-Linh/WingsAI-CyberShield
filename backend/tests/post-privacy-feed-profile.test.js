@@ -10,3 +10,12 @@ test('feed hides friends posts from strangers', () => {
   assert.match(sql, /f\."status" = 'accepted'/);
   assert.match(sql, /COALESCE\(p\.privacy, 'public'\)/);
 });
+
+test('hidden video is visible only to its author at the policy layer', () => {
+  assert.equal(canViewerSeePost({
+    viewerId: 'author', authorId: 'author', privacy: 'public', videoModerationStatus: 'hidden',
+  }), true);
+  assert.equal(canViewerSeePost({
+    viewerId: 'viewer', authorId: 'author', privacy: 'public', videoModerationStatus: 'hidden',
+  }), false);
+});

@@ -28,7 +28,7 @@ test('Cloudinary frame URL preserves the video asset and requested timestamp', (
   assert.throws(() => buildCloudinaryFrameUrl('https://example.com/video.mp4', 0), /Cloudinary/);
 });
 
-test('video moderation rejects when one frame crosses either violation threshold', async () => {
+test('video moderation rejects when one frame crosses the violence threshold', async () => {
   const seen = [];
   const result = await moderateVideoFrames({
     videoUrl: 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4',
@@ -36,30 +36,71 @@ test('video moderation rejects when one frame crosses either violation threshold
     imageModerationClient: async (url) => {
       seen.push(url);
       return url.includes('so_0.5')
-        ? { scores: { safe: 0.1, nsfw: 0.1, violence: 0.8 } }
+        ? { scores: { safe: 0.09, nsfw: 0.1, violence: 0.81 } }
         : { scores: { safe: 0.95, nsfw: 0.03, violence: 0.02 } };
     },
   });
   assert.equal(seen.length, 2);
   assert.equal(result.decision, 'rejected_hold');
-  assert.equal(result.summary.max_violence, 0.8);
+  assert.equal(result.summary.max_violence, 0.81);
   assert.equal(result.summary.total_frames, 2);
 });
 
-test('video moderation requires every frame to be safe before auto-approval', async () => {
-  const pending = await moderateVideoFrames({
+test('video moderation allows valid frames when violence and NSFW stay below their thresholds', async () => {
+  const lowSafe = await moderateVideoFrames({
     videoUrl: 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4',
     durationSeconds: 1,
-    imageModerationClient: async () => ({ scores: { safe: 0.6, nsfw: 0.2, violence: 0.2 } }),
+    imageModerationClient: async () => ({ scores: { safe: 0.4, nsfw: 0.3, violence: 0.3 } }),
   });
-  assert.equal(pending.decision, 'pending_review');
+  assert.equal(lowSafe.decision, 'pending_review');
 
   const safe = await moderateVideoFrames({
     videoUrl: 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4',
     durationSeconds: 1,
-    imageModerationClient: async () => ({ scores: { safe: 0.7, nsfw: 0.2, violence: 0.1 } }),
+    imageModerationClient: async () => ({ scores: { safe: 0.8, nsfw: 0.1, violence: 0.1 } }),
   });
   assert.equal(safe.decision, 'safe');
+});
+
+test('video NSFW above 0.70 is hidden while values at or below 0.70 are not hidden by NSFW alone', async () => {
+  const hidden = await moderateVideoFrames({
+    videoUrl: 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4',
+    durationSeconds: 1,
+    imageModerationClient: async () => ({ scores: { safe: 0.1, nsfw: 0.75, violence: 0.15 } }),
+  });
+  assert.equal(hidden.decision, 'hidden');
+  assert.equal(hidden.label, 'nsfw');
+
+  for (const nsfw of [0.70, 0.69]) {
+    const result = await moderateVideoFrames({
+      videoUrl: 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4',
+      durationSeconds: 1,
+      imageModerationClient: async () => ({ scores: { safe: 0.2, nsfw, violence: 0.1 + (0.7 - nsfw) } }),
+    });
+    assert.notEqual(result.decision, 'hidden');
+  }
+});
+
+test('video moderation uses the configured NSFW and violence thresholds', () => {
+  assert.equal(VIDEO_MODERATION_THRESHOLDS.nsfwHidden, 0.70);
+  assert.equal(VIDEO_MODERATION_THRESHOLDS.violenceReject, 0.80);
+  assert.equal(VIDEO_MODERATION_THRESHOLDS.safeMin, 0.70);
+});
+
+test('video violence must be above 0.80 and NSFW must be above 0.70 for automatic restrictions', async () => {
+  const violenceAtThreshold = await moderateVideoFrames({
+    videoUrl: 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4',
+    durationSeconds: 1,
+    imageModerationClient: async () => ({ scores: { safe: 0.1, nsfw: 0.1, violence: 0.8 } }),
+  });
+  assert.notEqual(violenceAtThreshold.decision, 'rejected_hold');
+
+  const lowSafe = await moderateVideoFrames({
+    videoUrl: 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4',
+    durationSeconds: 1,
+    imageModerationClient: async () => ({ scores: { safe: 0.01, nsfw: 0.49, violence: 0.50 } }),
+  });
+  assert.equal(lowSafe.decision, 'pending_review');
 });
 
 test('video moderation fails closed on timeout, malformed scores or missing frames', async () => {
