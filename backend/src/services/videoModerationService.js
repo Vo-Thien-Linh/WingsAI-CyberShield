@@ -12,11 +12,14 @@ export const VIDEO_MIME_TYPES = Object.freeze(new Set([
   'video/x-m4v',
 ]));
 
+export const VIDEO_NSFW_THRESHOLD = 0.70;
+export const VIDEO_SAFE_THRESHOLD = 0.70;
+
 export const VIDEO_MODERATION_THRESHOLDS = Object.freeze({
   samplingFps: 2,
-  nsfwReject: 0.50,
-  violenceReject: 0.50,
-  safeMin: 0.60,
+  nsfwHidden: VIDEO_NSFW_THRESHOLD,
+  violenceReject: 0.80,
+  safeMin: VIDEO_SAFE_THRESHOLD,
 });
 
 function finiteNumber(value) {
@@ -102,6 +105,15 @@ export async function moderateVideoFrames({
   fps = VIDEO_MODERATION_THRESHOLDS.samplingFps,
   thresholds = VIDEO_MODERATION_THRESHOLDS,
 } = {}) {
+  const nsfwThreshold = thresholds.nsfwHidden ?? thresholds.nsfwReject ?? VIDEO_NSFW_THRESHOLD;
+  const violenceThreshold = thresholds.violenceReject ?? VIDEO_MODERATION_THRESHOLDS.violenceReject;
+  const safeThreshold = thresholds.safeMin ?? VIDEO_SAFE_THRESHOLD;
+  const effectiveThresholds = {
+    ...thresholds,
+    nsfwHidden: nsfwThreshold,
+    violenceReject: violenceThreshold,
+    safeMin: safeThreshold,
+  };
   let frames;
   try {
     frames = extractVideoFrameUrls(videoUrl, durationSeconds, { fps });
@@ -111,7 +123,7 @@ export async function moderateVideoFrames({
       label: 'pending_review',
       failed: true,
       error,
-      thresholds: { ...thresholds },
+      thresholds: effectiveThresholds,
       summary: { sampling_fps: fps, total_frames: 0, processed_frames: 0, moderation_status: 'pending_review' },
     };
   }
@@ -123,7 +135,7 @@ export async function moderateVideoFrames({
       decision: 'pending_review',
       label: 'pending_review',
       failed: true,
-      thresholds: { ...thresholds },
+      thresholds: effectiveThresholds,
       summary: { sampling_fps: fps, total_frames: frames.length, processed_frames: 0, moderation_status: 'pending_review' },
     };
   }
@@ -135,7 +147,7 @@ export async function moderateVideoFrames({
       if (result?.failed || !validScores(scores)) throw new Error('Kết quả kiểm duyệt frame không hợp lệ.');
       const normalized = { timestamp: frame.timestamp, scores };
       processed.push(normalized);
-      if (scores.nsfw > thresholds.nsfwReject || scores.violence > thresholds.violenceReject || scores.safe <= thresholds.safeMin) {
+      if (scores.nsfw > nsfwThreshold || scores.violence > violenceThreshold || scores.safe <= safeThreshold) {
         notableFrames.push(normalized);
       }
     } catch (error) {
@@ -144,7 +156,7 @@ export async function moderateVideoFrames({
         label: 'pending_review',
         failed: true,
         error,
-        thresholds: { ...thresholds },
+        thresholds: effectiveThresholds,
         frames: processed,
         summary: {
           sampling_fps: fps,
@@ -162,18 +174,20 @@ export async function moderateVideoFrames({
   const maxNsfw = Math.max(...processed.map((item) => item.scores.nsfw));
   const maxViolence = Math.max(...processed.map((item) => item.scores.violence));
   const minSafe = Math.min(...processed.map((item) => item.scores.safe));
-  const decision = maxNsfw > thresholds.nsfwReject || maxViolence > thresholds.violenceReject
+  const decision = maxViolence > violenceThreshold
     ? 'rejected_hold'
-    : processed.every((item) => item.scores.safe > thresholds.safeMin)
-      ? 'safe'
-      : 'pending_review';
-  const label = maxViolence > thresholds.violenceReject ? 'violence' : maxNsfw > thresholds.nsfwReject ? 'nsfw' : decision;
+    : maxNsfw > nsfwThreshold
+      ? 'hidden'
+      : minSafe > safeThreshold
+        ? 'safe'
+        : 'pending_review';
+  const label = maxViolence > violenceThreshold ? 'violence' : maxNsfw > nsfwThreshold ? 'nsfw' : decision;
 
   return {
     decision,
     label,
     scores: { safe: minSafe, nsfw: maxNsfw, violence: maxViolence },
-    thresholds: { ...thresholds },
+    thresholds: effectiveThresholds,
     frames: processed,
     framesChecked: processed.length,
     summary: {

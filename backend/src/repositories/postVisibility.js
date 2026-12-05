@@ -29,7 +29,7 @@ export function canViewerSeePost({
   if (!imageAllowed) return false;
   const videoAllowed = videoModerationStatus == null
     || ['safe', 'sensitive'].includes(videoModerationStatus)
-    || (isAuthor && ['pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending'].includes(videoModerationStatus));
+    || (isAuthor && ['hidden', 'pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending'].includes(videoModerationStatus));
   if (!videoAllowed) return false;
 
   const moderationVisible = aiStatus === 'approved' || isAuthor;
@@ -57,7 +57,7 @@ export function buildPostVisibilityPredicate(viewerParam = null, { publicOnly = 
     ? `(${publishedImage} OR ${authorReview})`
     : publishedImage;
   const videoPredicate = viewerParam
-    ? `(${publishedVideo} OR (${column('author_id')} = ${viewerParam} AND ${column('video_moderation_status')} IN ('pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending')))`
+    ? `(${publishedVideo} OR (${column('author_id')} = ${viewerParam} AND ${column('video_moderation_status')} IN ('hidden', 'pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending')))`
     : publishedVideo;
   if (publicOnly) return `(${aiPredicate}) AND ${imagePredicate} AND ${videoPredicate} AND COALESCE(${column('privacy')}, 'public') = 'public'`;
   if (!viewerParam) return `(${aiPredicate}) AND ${imagePredicate} AND ${videoPredicate} AND COALESCE(${column('privacy')}, 'public') = 'public'`;

@@ -222,7 +222,9 @@ export function createStoryService({
         storyInput.mediaProcessingStatus = mediaModeration?.decision || 'pending_review';
       }
 
-      if (mediaModeration?.decision === 'pending_review') {
+      if (mediaModeration?.decision === 'hidden') {
+        storyInput.aiStatus = 'hidden';
+      } else if (mediaModeration?.decision === 'pending_review') {
         storyInput.aiStatus = 'pending_review';
       } else if (harmonized.aiStatus && harmonized.aiStatus !== 'approved') {
         storyInput.aiStatus = harmonized.aiStatus;
@@ -343,7 +345,9 @@ export function createStoryService({
     },
 
     async getStoryById({ user, storyId }) {
-      const story = await storyRepository.getStoryById(storyId, user?.id || null);
+      const role = String(user?.role || '').toLowerCase();
+      const canReviewHiddenMedia = role === 'admin' || role === 'moderator';
+      const story = await storyRepository.getStoryById(storyId, user?.id || null, canReviewHiddenMedia);
       if (!story) {
         const error = new Error('Tin không tồn tại hoặc đã bị xóa');
         error.statusCode = 404;
@@ -351,7 +355,8 @@ export function createStoryService({
       }
 
       // Nếu tin bị ẩn và không phải chính tác giả/admin xem
-      if (story.ai_status === 'hidden' && story.author_id !== user?.id && String(user?.role || '').toUpperCase() !== 'ADMIN') {
+      const normalizedRole = String(user?.role || '').toUpperCase();
+      if (story.ai_status === 'hidden' && story.author_id !== user?.id && !['ADMIN', 'MODERATOR'].includes(normalizedRole)) {
         const error = new Error('Tin này đã bị ẩn do vi phạm tiêu chuẩn cộng đồng');
         error.statusCode = 403;
         throw error;

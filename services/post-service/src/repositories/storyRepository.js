@@ -140,7 +140,7 @@ export function createStoryRepository({ pool }) {
       return this.getStoryById(rows[0].id, authorId);
     },
 
-    async getStoryById(storyId, viewerId = null) {
+    async getStoryById(storyId, viewerId = null, canReviewHiddenMedia = false) {
       const query = `
         ${storySelect}
         WHERE s.id = $1 AND s.is_deleted = FALSE
@@ -155,7 +155,7 @@ export function createStoryRepository({ pool }) {
       );
 
       // Kiểm tra quyền riêng tư (Privacy) & kiểm duyệt nếu người xem không phải tác giả
-      if (!isOwner) {
+      if (!isOwner && !canReviewHiddenMedia) {
         if (story.ai_status === 'hidden') {
           return null;
         }

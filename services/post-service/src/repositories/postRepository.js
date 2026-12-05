@@ -386,7 +386,7 @@ export function createPostRepository({ pool }) {
         likes_count: 0,
         comments_count: 0,
         shares_count: 0,
-        ai_status: 'approved',
+        ai_status: aiStatus,
       };
     },
 

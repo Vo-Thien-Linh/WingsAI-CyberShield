@@ -247,6 +247,9 @@ export function createPostService({ postRepository, moderationHook, imageModerat
           videoProcessingStatus: mediaModeration?.decision || 'pending_review',
         });
       }
+      if (videoModeration?.decision === 'hidden') {
+        postInput.aiStatus = 'hidden';
+      }
       if (harmonized.aiStatus && harmonized.aiStatus !== 'approved') {
         postInput.aiStatus = harmonized.aiStatus;
       }
@@ -306,13 +309,17 @@ export function createPostService({ postRepository, moderationHook, imageModerat
     },
 
     async getVisiblePost({ user, postId }) {
-      const post = await postRepository.findById(postId, user?.id || null);
+      const role = String(user?.role || '').toLowerCase();
+      const isPrivilegedViewer = role === 'admin' || role === 'moderator';
+      const post = isPrivilegedViewer && typeof postRepository.findByIdForOwnerAction === 'function'
+        ? await postRepository.findByIdForOwnerAction(postId)
+        : await postRepository.findById(postId, user?.id || null);
       if (!post) {
         const error = new Error('Bài viết không tồn tại');
         error.statusCode = 404;
         throw error;
       }
-      if (post.ai_status !== 'approved' && post.author_id !== user?.id && user?.role !== 'admin' && user?.role !== 'moderator') {
+      if (post.ai_status !== 'approved' && post.author_id !== user?.id && !isPrivilegedViewer) {
         return {
           id: post.id,
           author_id: post.author_id,
