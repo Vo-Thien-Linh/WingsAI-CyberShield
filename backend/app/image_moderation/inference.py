@@ -7,9 +7,16 @@ import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
-import torch
-from PIL import Image, ImageOps
-from torchvision import models, transforms
+try:
+    import torch
+    from PIL import Image, ImageOps
+    from torchvision import models, transforms
+except ImportError:
+    torch = None
+    Image = None
+    ImageOps = None
+    models = None
+    transforms = None
 
 MODEL_DIR = Path(__file__).resolve().parents[2] / "ml_models" / "image_moderation"
 CONFIG_PATH = MODEL_DIR / "config.json"
@@ -51,6 +58,8 @@ def _fetch_image(url, timeout=5, max_bytes=10 * 1024 * 1024):
 
 @lru_cache(maxsize=1)
 def _runtime():
+    if torch is None or models is None or transforms is None:
+        raise ImageModerationFailure("image moderation dependencies unavailable")
     config = _load_config()
     labels = config.get("labels")
     if not isinstance(labels, list) or len(labels) != 3 or set(labels) != {"safe", "nsfw", "violence"}:
@@ -121,6 +130,12 @@ def _resolve_weights_path():
 
 
 def get_image_model_status() -> dict:
+    if torch is None or models is None or transforms is None:
+        return {
+            "name": "efficientnet-b1",
+            "loaded": False,
+            "mode": "unavailable",
+        }
     if _runtime.cache_info().currsize > 0:
         return {
             "name": "efficientnet-b1",
