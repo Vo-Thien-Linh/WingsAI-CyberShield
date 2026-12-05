@@ -276,6 +276,9 @@ jobs:
       (needs.database-migration.result == 'success' || needs.database-migration.result == 'skipped') &&
       needs.prepare.outputs.strategy != 'build-only'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
     # Secrets SERVER_* được cấu hình RIÊNG cho từng environment (staging / production)
     environment: ${{ needs.prepare.outputs.deploy_env }}
     env:
@@ -315,6 +318,17 @@ jobs:
           target: ${{ env.DEPLOY_PATH }}/scripts
           strip_components: 1
 
+      - name: 📤 Upload cấu hình & tokenizer AI models
+        if: env.HAS_SSH == 'true'
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER || 'root' }}
+          key: ${{ secrets.SERVER_SSH_KEY }}
+          port: ${{ secrets.SERVER_PORT || 22 }}
+          source: "backend/ml_models/image_moderation/config.json,backend/app/ai_model/config.json,backend/app/ai_model/tokenizer_config.json,backend/app/ai_model/added_tokens.json,backend/app/ai_model/vocab.txt,backend/app/ai_model/bpe.codes"
+          target: ${{ env.DEPLOY_PATH }}
+
       - name: 🚀 Chạy deploy (pull image, healthcheck, rollback khi lỗi)
         if: env.HAS_SSH == 'true'
         uses: appleboy/ssh-action@v1.2.0
@@ -326,6 +340,10 @@ jobs:
           DEPLOY_MODE: ${{ needs.prepare.outputs.strategy }}
           HEALTH_URL: ${{ vars.HEALTH_URL }}
           AI_MODELS_ROOT: ${{ vars.AI_MODELS_ROOT }}
+          AI_MODELS_REPO: ${{ github.repository }}
+          AI_MODELS_RELEASE_TAG: ${{ vars.AI_MODELS_RELEASE_TAG }}
+          IMAGE_MODEL_URL: ${{ vars.IMAGE_MODEL_URL }}
+          TEXT_MODEL_URL: ${{ vars.TEXT_MODEL_URL }}
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER || 'root' }}
@@ -333,16 +351,12 @@ jobs:
           port: ${{ secrets.SERVER_PORT || 22 }}
           command_timeout: 30m
           script_stop: true
-          envs: GHCR_USER,GHCR_TOKEN,IMAGE_PREFIX,IMAGE_TAG,DEPLOY_MODE,HEALTH_URL,AI_MODELS_ROOT
+          envs: GHCR_USER,GHCR_TOKEN,IMAGE_PREFIX,IMAGE_TAG,DEPLOY_MODE,HEALTH_URL,AI_MODELS_ROOT,AI_MODELS_REPO,AI_MODELS_RELEASE_TAG,IMAGE_MODEL_URL,TEXT_MODEL_URL
           script: |
-            set -euo pipefail
             cd "${{ env.DEPLOY_PATH }}"
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             chmod +x scripts/deploy.sh
-            [ -n "${AI_MODELS_ROOT:-}" ] && export AI_MODELS_ROOT
-            ARGS=(--mode "$DEPLOY_MODE" --registry "$IMAGE_PREFIX" --tag "$IMAGE_TAG")
-            [ -n "${HEALTH_URL:-}" ] && ARGS+=(--health-url "$HEALTH_URL")
-            ./scripts/deploy.sh "${ARGS[@]}"
+            bash ./scripts/deploy.sh --mode "$DEPLOY_MODE" --registry "$IMAGE_PREFIX" --tag "$IMAGE_TAG" --health-url "${HEALTH_URL:-http://127.0.0.1:5000/api/health}"
 
   # ========================================================
   # JOB 5: BÁO CÁO TỔNG HỢP
