@@ -165,6 +165,7 @@ export async function listReviewQueue(pool, status, query = {}, withPreviousDeci
   const selectFrom = (source) =>
     `SELECT item.content_id AS id, item.content_type, item.author_id,
             item.author_name, item.content, item.image_url,
+            item.media_type, item.video_url, item.video_thumbnail_url, item.video_duration_seconds,
             item.image_moderation_status AS status, item.image_moderation_label AS model_label,
             item.image_moderation_safe AS safe, item.image_moderation_nsfw AS nsfw,
             item.image_moderation_violence AS violence, item.image_moderation_thresholds AS thresholds,
@@ -181,25 +182,58 @@ export async function listReviewQueue(pool, status, query = {}, withPreviousDeci
   try {
     result = await pool.query(selectFrom('moderation_content_read_model'), [status, type, fetchCount]);
   } catch (error) {
-    // Keep moderation usable on databases that have not applied migration 010 yet.
-    // Once the read model exists, it remains the primary query path.
-    if (error.code !== '42P01') throw error;
+    // Keep moderation usable while a database is between the legacy view and
+    // migration 026. The fallback reads the canonical base tables directly,
+    // so a missing media_type column on the old view cannot take the queue down.
+    if (!['42P01', '42703'].includes(error.code)) throw error;
     const legacySource = `(
-      SELECT 'post'::TEXT AS content_type, p.id::BIGINT AS content_id, NULL::BIGINT AS parent_post_id,
-             p.author_id, u.full_name AS author_name, p.content, p.image_url,
-             p.image_moderation_status, p.image_moderation_label, p.image_moderation_safe,
-             p.image_moderation_nsfw, p.image_moderation_violence, p.image_moderation_thresholds,
-             p.image_moderation_appealed_at, p.image_moderation_reviewed_by,
-             p.image_moderation_reviewed_at, p.created_at
+       SELECT 'post'::TEXT AS content_type, p.id::BIGINT AS content_id, NULL::BIGINT AS parent_post_id,
+              p.author_id, u.full_name AS author_name, p.content, COALESCE(p.image_url, p.video_thumbnail_url, p.video_url) AS image_url,
+              p.media_type AS media_type, p.video_url AS video_url,
+              p.video_thumbnail_url AS video_thumbnail_url, p.video_duration_seconds AS video_duration_seconds,
+              COALESCE(p.image_moderation_status, p.video_moderation_status) AS image_moderation_status,
+              COALESCE(p.image_moderation_label, p.video_moderation_label) AS image_moderation_label,
+              COALESCE(p.image_moderation_safe, p.video_moderation_safe) AS image_moderation_safe,
+              COALESCE(p.image_moderation_nsfw, p.video_moderation_nsfw) AS image_moderation_nsfw,
+              COALESCE(p.image_moderation_violence, p.video_moderation_violence) AS image_moderation_violence,
+              COALESCE(p.image_moderation_thresholds, p.video_moderation_thresholds) AS image_moderation_thresholds,
+              p.image_moderation_appealed_at AS image_moderation_appealed_at,
+              p.image_moderation_reviewed_by AS image_moderation_reviewed_by,
+              p.image_moderation_reviewed_at AS image_moderation_reviewed_at,
+              p.ai_label AS ai_label, p.ai_confidence AS ai_confidence, p.ai_status AS ai_status,
+              (p.ai_status = 'hidden') AS is_hidden, p.created_at AS created_at
       FROM posts p JOIN users u ON u.id = p.author_id
       UNION ALL
-      SELECT 'comment'::TEXT AS content_type, c.id::BIGINT AS content_id, c.post_id AS parent_post_id,
-             c.author_id, u.full_name AS author_name, c.content, c.image_url,
-             c.image_moderation_status, c.image_moderation_label, c.image_moderation_safe,
-             c.image_moderation_nsfw, c.image_moderation_violence, c.image_moderation_thresholds,
-             c.image_moderation_appealed_at, c.image_moderation_reviewed_by,
-             c.image_moderation_reviewed_at, c.created_at
+       SELECT 'comment'::TEXT AS content_type, c.id::BIGINT AS content_id, c.post_id AS parent_post_id,
+              c.author_id, u.full_name AS author_name, c.content, c.image_url,
+              NULL::VARCHAR(20) AS media_type, NULL::TEXT AS video_url, NULL::TEXT AS video_thumbnail_url, NULL::NUMERIC(10, 3) AS video_duration_seconds,
+              c.image_moderation_status AS image_moderation_status, c.image_moderation_label AS image_moderation_label,
+              c.image_moderation_safe AS image_moderation_safe, c.image_moderation_nsfw AS image_moderation_nsfw,
+              c.image_moderation_violence AS image_moderation_violence, c.image_moderation_thresholds AS image_moderation_thresholds,
+              c.image_moderation_appealed_at AS image_moderation_appealed_at,
+              c.image_moderation_reviewed_by AS image_moderation_reviewed_by,
+              c.image_moderation_reviewed_at AS image_moderation_reviewed_at,
+              c.ai_label AS ai_label, c.ai_confidence AS ai_confidence, c.ai_status AS ai_status,
+              c.is_hidden AS is_hidden, c.created_at AS created_at
       FROM comments c JOIN users u ON u.id = c.author_id
+       UNION ALL
+       SELECT 'story'::TEXT AS content_type, s.id::BIGINT AS content_id, NULL::BIGINT AS parent_post_id,
+              s.author_id, u.full_name AS author_name, COALESCE(s.text_content, '[Tin đa phương tiện]') AS content,
+              COALESCE(s.media_thumbnail_url, s.media_url) AS image_url,
+              s.story_type::VARCHAR(20) AS media_type,
+              CASE WHEN s.story_type = 'video' THEN s.media_url ELSE NULL END::TEXT AS video_url,
+              s.media_thumbnail_url::TEXT AS video_thumbnail_url,
+              s.media_duration_seconds::NUMERIC(10, 3) AS video_duration_seconds,
+              COALESCE(s.media_moderation_status, s.media_processing_status)::VARCHAR(20) AS image_moderation_status,
+              s.media_moderation_label::VARCHAR(20) AS image_moderation_label,
+              s.media_moderation_safe AS image_moderation_safe, s.media_moderation_nsfw AS image_moderation_nsfw,
+              s.media_moderation_violence AS image_moderation_violence, s.media_moderation_thresholds AS image_moderation_thresholds,
+              s.media_moderation_appealed_at AS image_moderation_appealed_at,
+              s.media_moderation_reviewed_by AS image_moderation_reviewed_by,
+              s.media_moderation_reviewed_at AS image_moderation_reviewed_at,
+              s.ai_label AS ai_label, s.ai_confidence AS ai_confidence, s.ai_status AS ai_status,
+              (s.ai_status = 'hidden' OR s.is_deleted = TRUE) AS is_hidden, s.created_at AS created_at
+       FROM stories s JOIN users u ON u.id = s.author_id
     )`;
     result = await pool.query(selectFrom(legacySource), [status, type, fetchCount]);
   }
@@ -216,6 +250,10 @@ export async function listReviewQueue(pool, status, query = {}, withPreviousDeci
       imageUrls: row.image_url ? [row.image_url] : [],
       imageUrl: row.image_url,
       image_url: row.image_url,
+      mediaType: row.media_type || (row.video_url ? 'video' : 'image'),
+      videoUrl: row.video_url || null,
+      videoThumbnailUrl: row.video_thumbnail_url || null,
+      videoDurationSeconds: row.video_duration_seconds == null ? null : Number(row.video_duration_seconds),
       modelLabel: row.model_label,
       modelScores: { safe: row.safe, nsfw: row.nsfw, violence: row.violence },
       thresholds: row.thresholds,
