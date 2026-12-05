@@ -494,6 +494,7 @@ export default function ModeratorView({
                 >
                   <option value="all">Tất cả loại nội dung</option>
                   <option value="post">Bài viết</option>
+                  <option value="group_post">Bài viết nhóm</option>
                   <option value="comment">Bình luận</option>
                 </select>
 
@@ -605,7 +606,11 @@ export default function ModeratorView({
                           </td>
                           <td className="py-3 px-3">
                             <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">
-                              {appeal.contentType === 'comment' ? 'Bình luận' : 'Bài viết'}
+                              {appeal.contentType === 'comment'
+                            ? 'Bình luận'
+                            : appeal.contentType === 'group_post'
+                              ? `Bài viết nhóm${appeal.groupName ? ` · ${appeal.groupName}` : ''}`
+                              : 'Bài viết'}
                             </span>
                           </td>
                           <td className="py-3 px-3">
@@ -1064,10 +1069,10 @@ export default function ModeratorView({
                 <button
                   type="button"
                   onClick={() => setIsExportCustomizerOpen(true)}
-                  className="h-9 px-3.5 rounded-md border border-indigo-300 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
+                  className="h-9 px-3.5 rounded-md border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
                   title="Mở cửa sổ lọc bỏ các mục không cần thiết, chọn cột và tinh chỉnh trước khi xuất"
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-indigo-700" />
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-blue-700" />
                   <span>Tùy chỉnh &amp; Xuất file</span>
                 </button>
 

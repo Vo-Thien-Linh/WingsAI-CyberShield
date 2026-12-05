@@ -43,7 +43,7 @@ export default function NotificationToast({ notification, onClose, onClick }) {
         className="bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-blue-200/80 dark:border-blue-900/50 shadow-xl shadow-blue-500/10 rounded-2xl p-4 flex items-start gap-3.5 cursor-pointer hover:shadow-2xl transition group relative overflow-hidden"
       >
         {/* Glow accent line */}
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500" />
+        <div className="absolute top-0 left-0 right-0 h-1 bg-blue-600" />
 
         {/* Avatar with type badge */}
         <div className="relative shrink-0">

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   X, ShieldAlert, AlertTriangle, Send, CheckCircle2, 
   MessageSquare, FileText, Image as ImageIcon, ShieldCheck, Lock 
@@ -93,7 +94,7 @@ export default function ReportModal({ isOpen, onClose, target, currentUser, onSu
       case 'post':
         return { label: 'Bài viết', color: 'bg-blue-100 text-blue-700 border-blue-200' };
       case 'comment':
-        return { label: 'Bình luận', color: 'bg-purple-100 text-purple-700 border-purple-200' };
+        return { label: 'Bình luận', color: 'bg-teal-100 text-teal-700 border-teal-200' };
       case 'message':
         return { label: 'Tin nhắn', color: 'bg-emerald-100 text-emerald-700 border-emerald-200' };
       default:
@@ -103,8 +104,8 @@ export default function ReportModal({ isOpen, onClose, target, currentUser, onSu
 
   const badge = getTargetTypeBadge(target.targetType);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
+  const modalContent = (
+    <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
       <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
         
         {/* Header */}
@@ -136,7 +137,7 @@ export default function ReportModal({ isOpen, onClose, target, currentUser, onSu
           
           {isSubmitted ? (
             <div className="py-10 text-center space-y-3">
-              <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto animate-bounce">
+              <div className="w-14 h-14 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-8 h-8" />
               </div>
               <h3 className="text-lg font-bold text-slate-900">Báo cáo đã được tiếp nhận!</h3>
@@ -330,4 +331,6 @@ export default function ReportModal({ isOpen, onClose, target, currentUser, onSu
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

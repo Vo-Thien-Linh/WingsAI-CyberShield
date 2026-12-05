@@ -31,20 +31,27 @@ export function isDeletedNoticePost(post) {
 export function isHardHiddenPost(post) {
   if (!post) return false;
 
-  // 1. Kiểm tra trạng thái AI (PhoBERT)
+  // 1. Kiểm tra trạng thái AI (PhoBERT) hoặc bị từ chối trong nhóm
   const aiStatus = post.ai_status || post.aiStatus?.status || post.moderationStatus;
   if (aiStatus === 'hidden') return true;
+  if (post.status === 'rejected' || post.review_status === 'rejected') return true;
 
   // 2. Kiểm tra cờ ẩn trực tiếp
   if (post.isHidden || post.is_hidden) return true;
 
-  // 3. Kiểm tra nhãn bạo lực / thù ghét khi không được duyệt
+  // 3. Kiểm tra nhãn bạo lực / thù ghét
   const aiLabel = post.ai_label || post.aiLabel || post.aiStatus?.label;
-  if ((aiLabel === 'Violence' || aiLabel === 'Hate Speech') && aiStatus !== 'approved') return true;
+  if (aiLabel === 'Violence' || aiLabel === 'Hate Speech') return true;
 
-  // 4. Kiểm tra trạng thái kiểm duyệt hình ảnh bị từ chối / giữ lại (Bạo lực)
+  // 4. Kiểm tra trạng thái kiểm duyệt hình ảnh bị từ chối / giữ lại (trang chủ & nhóm)
   const imageStatus = post.imageModeration?.status || post.image_moderation_status;
-  if (['rejected_hold', 'rejected_admin', 'appeal_pending', 'rejected_final'].includes(imageStatus)) {
+  if (['pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending', 'rejected_final'].includes(imageStatus)) {
+    return true;
+  }
+
+  const imageDecision = post.imageModeration?.decision;
+  const imageConfLabel = post.imageModeration?.confidenceLabel;
+  if (imageDecision === 'rejected' || (imageDecision === 'pending_review' && imageConfLabel === 'Bạo lực')) {
     return true;
   }
 

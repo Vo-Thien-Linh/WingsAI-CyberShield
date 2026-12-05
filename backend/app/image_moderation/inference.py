@@ -7,9 +7,16 @@ import urllib.request
 from functools import lru_cache
 from pathlib import Path
 
-import torch
-from PIL import Image, ImageOps
-from torchvision import models, transforms
+try:
+    import torch
+    from PIL import Image, ImageOps
+    from torchvision import models, transforms
+except ImportError:
+    torch = None
+    Image = None
+    ImageOps = None
+    models = None
+    transforms = None
 
 MODEL_DIR = Path(__file__).resolve().parents[2] / "ml_models" / "image_moderation"
 CONFIG_PATH = MODEL_DIR / "config.json"
@@ -51,6 +58,8 @@ def _fetch_image(url, timeout=5, max_bytes=10 * 1024 * 1024):
 
 @lru_cache(maxsize=1)
 def _runtime():
+    if torch is None or models is None or transforms is None:
+        raise ImageModerationFailure("image moderation dependencies unavailable")
     config = _load_config()
     labels = config.get("labels")
     if not isinstance(labels, list) or len(labels) != 3 or set(labels) != {"safe", "nsfw", "violence"}:
@@ -104,3 +113,51 @@ def infer_image(url):
         raise
     except Exception as exc:
         raise ImageModerationFailure("image moderation failed") from exc
+
+
+def _resolve_weights_path():
+    if not CONFIG_PATH.exists():
+        return None
+    config = _load_config()
+    weights_name = config.get("weights_file")
+    if not weights_name:
+        return None
+    primary = MODEL_DIR / weights_name
+    if primary.exists():
+        return primary
+    fallback = Path(__file__).resolve().parent / weights_name
+    return fallback if fallback.exists() else None
+
+
+def get_image_model_status() -> dict:
+    if torch is None or models is None or transforms is None:
+        return {
+            "name": "efficientnet-b1",
+            "loaded": False,
+            "mode": "unavailable",
+        }
+    if _runtime.cache_info().currsize > 0:
+        return {
+            "name": "efficientnet-b1",
+            "loaded": True,
+            "mode": "efficientnet-b1",
+        }
+    if _resolve_weights_path() is None:
+        return {
+            "name": "efficientnet-b1",
+            "loaded": False,
+            "mode": "unavailable",
+        }
+    try:
+        _runtime()
+        return {
+            "name": "efficientnet-b1",
+            "loaded": True,
+            "mode": "efficientnet-b1",
+        }
+    except Exception:
+        return {
+            "name": "efficientnet-b1",
+            "loaded": False,
+            "mode": "unavailable",
+        }

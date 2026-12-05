@@ -1,0 +1,60 @@
+name: wings-dev
+
+services:
+  postgres-dev:
+    image: postgres:17.11
+    container_name: wings-pg-dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: wings_dev
+      POSTGRES_USER: postgres
+      # Volume wings-pg-dev-data đã khởi tạo sẵn nên Postgres giữ nguyên mật khẩu/dữ liệu cũ
+      POSTGRES_PASSWORD: ${POSTGRES_DEV_PASSWORD:-postgres}
+    ports:
+      - "5433:5432"
+    volumes:
+      - wings-pg-dev-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d wings_dev"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  postgres-test:
+    image: postgres:17.11
+    container_name: wings-integration-test
+    environment:
+      POSTGRES_DB: wings_integration_test
+      POSTGRES_USER: wings_test
+      POSTGRES_PASSWORD: wings_test_only_password
+    ports:
+      - "127.0.0.1:55432:5432"
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wings_test -d wings_integration_test"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+  postgres-staging:
+    image: postgres:17.11
+    container_name: wings-pg-staging
+    environment:
+      POSTGRES_DB: wings_staging
+      POSTGRES_USER: wings_staging
+      POSTGRES_PASSWORD: wings_staging_only_password
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - wings-pg-staging-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wings_staging -d wings_staging"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
+volumes:
+  wings-pg-dev-data:
+    external: true
+  wings-pg-staging-data:

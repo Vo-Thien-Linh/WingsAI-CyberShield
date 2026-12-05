@@ -365,7 +365,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
               }`}
             >
               {getHashtagHighlightParts(content).map((part, index) => part.type === 'hashtag' ? (
-                <span key={`${part.tag}-${index}`} className={part.className}>{part.value}</span>
+                <span key={`${part.tag}-${index}`} className="text-blue-600 dark:text-blue-400">{part.value}</span>
               ) : <span key={`text-${index}`}>{part.value}</span>)}
             </div>
             <textarea
@@ -492,7 +492,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
                 ? 'bg-amber-50/80 border-amber-200 text-amber-800'
                 : imageAiPreview === 'VIOLATION'
                 ? 'bg-rose-50/80 border-rose-200 text-rose-800'
-                : 'bg-indigo-50/80 border-indigo-200 text-indigo-800'
+                : 'bg-blue-50/80 border-blue-200 text-blue-800'
             }`}>
               {imageAiPreview === 'SAFE' ? (
                 <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
@@ -501,7 +501,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
               ) : imageAiPreview === 'VIOLATION' ? (
                 <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               ) : (
-                <Clock className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                <Clock className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
               )}
               <div className="flex-1 text-[11.5px] leading-relaxed">
                 {imageAiPreview === 'SAFE' && (

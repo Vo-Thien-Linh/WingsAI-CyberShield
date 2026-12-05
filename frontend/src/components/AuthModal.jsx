@@ -410,7 +410,7 @@ export default function AuthModal({
                 onClick={() => { setTab('login'); setErrorMessage(''); setSuccessMessage(''); }}
                 className={`flex-1 py-2 text-xs sm:text-sm font-semibold rounded-lg transition duration-200 cursor-pointer ${
                   tab === 'login' 
-                    ? 'bg-white keep-white text-indigo-700 shadow-sm' 
+                    ? 'bg-white keep-white text-blue-700 shadow-sm' 
                     : 'text-white/80 hover:text-white'
                 }`}
               >
@@ -421,7 +421,7 @@ export default function AuthModal({
                 onClick={() => { setTab('register'); setErrorMessage(''); setSuccessMessage(''); }}
                 className={`flex-1 py-2 text-xs sm:text-sm font-semibold rounded-lg transition duration-200 cursor-pointer ${
                   tab === 'register' 
-                    ? 'bg-white keep-white text-indigo-700 shadow-sm' 
+                    ? 'bg-white keep-white text-blue-700 shadow-sm' 
                     : 'text-white/80 hover:text-white'
                 }`}
               >

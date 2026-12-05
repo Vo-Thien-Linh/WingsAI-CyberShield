@@ -1,20 +1,18 @@
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
+
+pytestmark = pytest.mark.integration
 from fastapi import HTTPException
 
-from app.database import Base
 from app.models.user import User
 from app.models.message import Conversation, Message, ConversationMember
 from app.services.message_service import MessageService
 from app.schemas.message import CreateGroupRequest, UpdateGroupRequest
-
-engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
-TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+from tests.pg_test_db import get_pg_session_local, reset_pg_test_db
 
 @pytest.fixture(scope="function")
 def db_session():
-    Base.metadata.create_all(bind=engine)
+    reset_pg_test_db()
+    TestingSessionLocal = get_pg_session_local()
     db = TestingSessionLocal()
     try:
         u1 = User(
@@ -50,7 +48,6 @@ def db_session():
         yield db
     finally:
         db.close()
-        Base.metadata.drop_all(bind=engine)
 
 def test_create_group_success(db_session):
     u1_id = "11111111-1111-1111-1111-111111111111"

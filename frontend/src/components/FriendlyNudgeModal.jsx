@@ -104,7 +104,7 @@ export default function FriendlyNudgeModal({
 
           <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-100 text-xs text-slate-600 space-y-1.5 leading-relaxed">
             <p className="font-bold text-slate-700">💡 Quyền lựa chọn của bạn:</p>
-            <p>• Bấm <strong className="text-indigo-600 font-semibold">Chỉnh sửa</strong>: Bạn có thể thay đổi từ ngữ cho phù hợp. Tài khoản hoàn toàn <strong>không bị phạt</strong>.</p>
+            <p>• Bấm <strong className="text-blue-600 font-semibold">Chỉnh sửa</strong>: Bạn có thể thay đổi từ ngữ cho phù hợp. Tài khoản hoàn toàn <strong>không bị phạt</strong>.</p>
             <p>• Bấm <strong className="text-rose-600 font-semibold">Vẫn tiếp tục đăng</strong>: {consequenceText}</p>
           </div>
         </div>
@@ -124,7 +124,7 @@ export default function FriendlyNudgeModal({
             type="button"
             onClick={onEdit}
             autoFocus
-            className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs hover:shadow transition flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs hover:shadow transition flex items-center gap-1.5 cursor-pointer"
           >
             <Edit3 className="w-3.5 h-3.5" />
             Chỉnh sửa lại

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canViewerSeePost } from '../src/repositories/postVisibility.js';
+import { canViewerSeePost, normalizePostPrivacy } from '../src/repositories/postVisibility.js';
 import { createHashtagRepository } from '../src/repositories/hashtagRepository.js';
 import { realtimeService } from '../src/services/realtimeService.js';
 import { createPostService } from '../src/services/postService.js';
@@ -18,6 +18,12 @@ test('null privacy is treated as public', () => {
   assert.equal(canViewerSeePost({
     viewerId: 'viewer', authorId: 'author', privacy: null, friendshipStatus: null,
   }), true);
+});
+
+test('legacy private privacy is normalized to only-me visibility', () => {
+  assert.equal(normalizePostPrivacy('private'), 'only_me');
+  assert.equal(canViewerSeePost({ viewerId: 'author', authorId: 'author', privacy: 'private' }), true);
+  assert.equal(canViewerSeePost({ viewerId: 'viewer', authorId: 'author', privacy: 'private' }), false);
 });
 
 test('friends post is visible to an accepted friend', () => {

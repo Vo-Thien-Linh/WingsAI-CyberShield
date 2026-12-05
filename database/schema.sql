@@ -39,6 +39,8 @@ CREATE TABLE IF NOT EXISTS users (
     cooldown_until TIMESTAMPTZ, -- Hạn xử phạt kiểm duyệt AI (NULL nếu không bị phạt)
     cooldown_reason TEXT,       -- Lý do xử phạt (Ví dụ: "Vi phạm ngôn từ thù địch / bạo lực")
     cooldown_violation_text TEXT, -- Trích dẫn câu nói / bài viết khiến tài khoản bị phạt
+    banned_until TIMESTAMPTZ,
+    ban_reason TEXT,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     edited_at TIMESTAMPTZ,
@@ -101,7 +103,9 @@ CREATE TABLE IF NOT EXISTS posts (
     reports_count INT DEFAULT 0, -- Số lượt bị người dùng báo cáo vi phạm
     
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+    is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+    pinned_at TIMESTAMPTZ DEFAULT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id, created_at DESC);
@@ -283,8 +287,9 @@ CREATE TABLE IF NOT EXISTS messages (
     sender_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     receiver_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     content TEXT NOT NULL,
-    status VARCHAR(20) DEFAULT 'sent', -- 'sent' (Đã gửi), 'delivered' (Đã nhận), 'read' (Đã xem)
+    status VARCHAR(20) DEFAULT 'sent', -- 'sent' (Đã gửi), 'delivered' (Đã nhận), 'read' (Đã xem), 'recalled' (Đã thu hồi)
     is_read BOOLEAN DEFAULT FALSE,
+    is_recalled BOOLEAN DEFAULT FALSE,
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
 
     CONSTRAINT chk_not_self_message CHECK (sender_id <> receiver_id)
@@ -686,6 +691,8 @@ CREATE TABLE IF NOT EXISTS community_group_posts (
     reviewed_by UUID REFERENCES users(id) ON DELETE SET NULL,
     reviewed_at TIMESTAMPTZ,
     review_note TEXT,
+    is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
+    pinned_at TIMESTAMPTZ DEFAULT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT community_group_posts_status_check CHECK (review_status IN ('pending', 'approved', 'rejected')),

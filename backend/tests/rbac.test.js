@@ -33,6 +33,12 @@ test('RBAC: normalizeRole handles case-insensitivity and defaults to user', () =
   assert.equal(normalizeRole(undefined), 'user');
 });
 
+test('RBAC: hasRole rejects missing user roles and treats unknown roles as user', () => {
+  assert.equal(hasRole(null, ROLES.USER), false);
+  assert.equal(hasRole({}, ROLES.USER), false);
+  assert.equal(hasRole({ role: 'unknown' }, ROLES.USER), true);
+});
+
 test('RBAC: prevent admin from demoting themselves', async () => {
   const mockPool = {
     async query() {

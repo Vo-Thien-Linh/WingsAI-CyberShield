@@ -100,6 +100,8 @@ export default function App() {
     }
   }); // Bộ đếm xoay vòng đề xuất bài viết bảng tin (lưu session để F5 giữ nguyên bài)
   const [hasVisitedMessages, setHasVisitedMessages] = useState(false);
+  const [hasVisitedGroups, setHasVisitedGroups] = useState(false);
+  const [previousProfileTab, setPreviousProfileTab] = useState('home');
   const createdPostIdsRef = useRef(new Set());
   const pendingCommentKeysRef = useRef(new Set());
   const [openPostMenuId, setOpenPostMenuId] = useState(null);
@@ -505,9 +507,8 @@ export default function App() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [currentUser]);
 
-  // Đồng bộ vai trò tươi từ database khi ứng dụng tải
-  // Đồng bộ vai trò và trạng thái xử phạt từ database khi ứng dụng tải
-  useEffect(() => {
+  // Đồng bộ vai trò và trạng thái xử phạt từ database
+  const syncCurrentUserStatus = useCallback(() => {
     if (!currentUser?.id) return;
     const API_URL = import.meta.env.VITE_API_URL || '';
     const token = authService.getToken();
@@ -520,37 +521,78 @@ export default function App() {
       .then(res => res.json())
       .then(data => {
         if (data.success && data.data) {
-          const freshRole = normalizeRole(data.data.role);
-          const syncUpdates = {};
-          if (normalizeRole(currentUser.role) !== freshRole) {
-            syncUpdates.role = freshRole;
-            syncUpdates.isAdmin = freshRole === 'admin';
-          }
-          const cdVal = data.data.cooldown_until;
+          const fresh = data.data;
+          const freshRole = normalizeRole(fresh.role);
+          const cdVal = fresh.cooldown_until || null;
           const cdUntil = cdVal ? new Date(cdVal) : null;
           const isExpired = cdUntil && cdUntil <= new Date();
 
-          if (isExpired || data.data.status === 'active') {
-            if (currentUser.status === 'cooldown' || currentUser.cooldown_until) {
-              syncUpdates.status = 'active';
-              syncUpdates.cooldown_until = null;
-              syncUpdates.cooldownUntil = null;
-              syncUpdates.cooldown_reason = null;
+          setCurrentUser((prev) => {
+            if (!prev) return prev;
+            const syncUpdates = {};
+            if (normalizeRole(prev.role) !== freshRole) {
+              syncUpdates.role = freshRole;
+              syncUpdates.isAdmin = freshRole === 'admin';
             }
-          } else if (data.data.status && data.data.status !== currentUser.status) {
-            syncUpdates.status = data.data.status;
-            syncUpdates.cooldown_until = data.data.cooldown_until;
-            syncUpdates.cooldownUntil = data.data.cooldown_until;
-            syncUpdates.cooldown_reason = data.data.cooldown_reason;
-          }
-          if (Object.keys(syncUpdates).length > 0) {
+            if (fresh.trust_score != null && Number(prev.trust_score) !== Number(fresh.trust_score)) {
+              syncUpdates.trust_score = Number(fresh.trust_score);
+              syncUpdates.trustScore = Number(fresh.trust_score);
+            }
+
+            if (isExpired || fresh.status === 'active') {
+              if (prev.status === 'cooldown' || prev.cooldown_until || prev.cooldownUntil) {
+                syncUpdates.status = 'active';
+                syncUpdates.cooldown_until = null;
+                syncUpdates.cooldownUntil = null;
+                syncUpdates.cooldown_reason = null;
+              }
+            } else if (fresh.status) {
+              const prevCd = prev.cooldown_until || prev.cooldownUntil || null;
+              if (
+                fresh.status !== prev.status ||
+                cdVal !== prevCd ||
+                (fresh.cooldown_reason || null) !== (prev.cooldown_reason || null)
+              ) {
+                syncUpdates.status = fresh.status;
+                syncUpdates.cooldown_until = cdVal;
+                syncUpdates.cooldownUntil = cdVal;
+                syncUpdates.cooldown_reason = fresh.cooldown_reason || null;
+              }
+            }
+
+            if (Object.keys(syncUpdates).length === 0) return prev;
             authService.updateCurrentUser(syncUpdates);
-            setCurrentUser(prev => prev ? { ...prev, ...syncUpdates } : prev);
-          }
+            return { ...prev, ...syncUpdates };
+          });
         }
       })
       .catch(() => {});
   }, [currentUser?.id]);
+
+  // Đồng bộ trạng thái tài khoản (cooldown / ban / role / trust_score) ngay khi vào trang, chuyển tab, focus cửa sổ hoặc có sự kiện kiểm duyệt
+  useEffect(() => {
+    if (!currentUser?.id) return undefined;
+    syncCurrentUserStatus();
+    const handleFocus = () => syncCurrentUserStatus();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') syncCurrentUserStatus();
+    };
+    const handleForceSync = () => syncCurrentUserStatus();
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('wings:sync-user-status', handleForceSync);
+    return () => {
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('wings:sync-user-status', handleForceSync);
+    };
+  }, [currentUser?.id, syncCurrentUserStatus]);
+
+  useEffect(() => {
+    if (currentUser?.id && ['home', 'groups', 'profile'].includes(activeTab)) {
+      syncCurrentUserStatus();
+    }
+  }, [activeTab, currentUser?.id, syncCurrentUserStatus]);
 
   useEffect(() => {
     if (currentUser) {
@@ -559,6 +601,12 @@ export default function App() {
       setHasVisitedMessages(false);
     }
   }, [currentUser]);
+
+  useEffect(() => {
+    if (activeTab === 'groups') {
+      setHasVisitedGroups(true);
+    }
+  }, [activeTab]);
 
   // Xử lý Chuyển Tab có Auth Guard và Role Guard
   const handleTabChange = (tab, targetUser = null, replace = false, subTab = 'all') => {
@@ -595,8 +643,12 @@ export default function App() {
     }
 
     if (effectiveTab === 'profile') {
+      if (activeTab !== 'profile') {
+        setPreviousProfileTab(activeTab || 'home');
+      }
       setViewedProfileUser(targetUser || null);
       setProfileInitialTab(subTab || 'all');
+      window.scrollTo({ top: 0, behavior: 'instant' });
     } else {
       setViewedProfileUser(null);
       setProfileInitialTab('all');
@@ -1233,6 +1285,42 @@ export default function App() {
     }));
   };
 
+  // Ghim / Bỏ ghim bài viết trên trang cá nhân (tối đa 3 bài, bài ghim cũ nhất tự bỏ ghim)
+  const handleTogglePinPost = (postId, nextPinned, nextPinnedAt = null) => {
+    setPosts((previous) => {
+      const targetPost = previous.find((p) => String(p.id) === String(postId));
+      const targetAuthorId = targetPost?.author?.id ?? targetPost?.author_id ?? targetPost?.authorId ?? null;
+      const nowIso = nextPinnedAt || new Date().toISOString();
+
+      const updated = previous.map((post) => {
+        if (String(post.id) === String(postId)) {
+          return {
+            ...post,
+            isPinned: nextPinned,
+            is_pinned: nextPinned,
+            pinnedAt: nextPinned ? nowIso : null,
+          };
+        }
+        return post;
+      });
+
+      if (!nextPinned || !targetAuthorId) return updated;
+
+      const pinnedByAuthor = updated
+        .filter((p) => (p.isPinned || p.is_pinned) && String(p.author?.id ?? p.author_id ?? p.authorId ?? '') === String(targetAuthorId))
+        .sort((a, b) => new Date(b.pinnedAt || 0).getTime() - new Date(a.pinnedAt || 0).getTime());
+
+      if (pinnedByAuthor.length <= 3) return updated;
+
+      const overflowIds = new Set(pinnedByAuthor.slice(3).map((p) => String(p.id)));
+      return updated.map((post) => (
+        overflowIds.has(String(post.id))
+          ? { ...post, isPinned: false, is_pinned: false, pinnedAt: null }
+          : post
+      ));
+    });
+  };
+
   // Thêm bình luận vào bài viết (Lưu trực tiếp vào Supabase)
   const handleAddComment = async (postId, newComment, options = {}) => {
     if (!currentUser) {
@@ -1430,11 +1518,23 @@ export default function App() {
       if (isAllClean) {
         // Chuyển về trạng thái bình thường: Khôi phục hiển thị & bỏ ẩn
         if (report && report.targetType === 'post') {
-          setPosts(prev => prev.map(p => (String(p.id) === String(report.targetId) || `post-${p.id}` === String(report.targetId)) ? { ...p, isHidden: false, isSoftHidden: false, ai_status: 'approved', ai_label: 'Normal', image_moderation_status: 'approved', image_moderation_label: 'safe' } : p));
+          setPosts(prev => prev.map(p => (String(p.id) === String(report.targetId) || `post-${p.id}` === String(report.targetId)) ? {
+            ...p,
+            isHidden: false,
+            is_hidden: false,
+            isSoftHidden: false,
+            ai_status: 'approved',
+            moderationStatus: 'approved',
+            ai_label: 'Normal',
+            aiStatus: { label: 'Normal', confidence: 0.99, status: 'approved' },
+            image_moderation_status: (p.image || p.image_url) ? 'safe' : null,
+            image_moderation_label: (p.image || p.image_url) ? 'safe' : null,
+            imageModeration: (p.image || p.image_url) ? { ...(p.imageModeration || {}), status: 'safe', label: 'safe' } : null,
+          } : p));
         } else if (report && report.targetType === 'comment') {
           setPosts(prev => prev.map(p => ({
             ...p,
-            comments: (p.comments || []).map(c => (String(c.id) === String(report.targetId) || String(c._id) === String(report.targetId)) ? { ...c, isHidden: false, is_hidden: false, isSoftHidden: false, ai_status: 'approved', ai_label: 'Normal', image_moderation_status: 'approved', image_moderation_label: 'safe' } : c)
+            comments: (p.comments || []).map(c => (String(c.id) === String(report.targetId) || String(c._id) === String(report.targetId)) ? { ...c, isHidden: false, is_hidden: false, isSoftHidden: false, ai_status: 'approved', ai_label: 'Normal', image_moderation_status: (c.image || c.image_url) ? 'safe' : null, image_moderation_label: (c.image || c.image_url) ? 'safe' : null } : c)
           })));
         }
 
@@ -1458,12 +1558,23 @@ export default function App() {
         const dbImgLabel = newImageLabel === 'Clean' ? 'safe' : (newImageLabel ? newImageLabel.toLowerCase() : undefined);
 
         if (report && report.targetType === 'post') {
+          const isPostHardHidden = newLabel === 'Hate Speech' || isViolence;
+          const nextAiStatus = isPostHardHidden ? 'hidden' : 'approved';
           setPosts(prev => prev.map(p => (String(p.id) === String(report.targetId) || `post-${p.id}` === String(report.targetId)) ? {
             ...p,
-            isHidden: true,
-            ai_status: 'hidden',
+            isHidden: isPostHardHidden,
+            is_hidden: isPostHardHidden,
+            isSoftHidden: !isPostHardHidden && (newLabel === 'Toxic' || newImageLabel === 'NSFW'),
+            ...(isPostHardHidden ? { isPinned: false, is_pinned: false, pinnedAt: null } : {}),
+            ai_status: nextAiStatus,
+            moderationStatus: nextAiStatus,
             ai_label: newLabel,
-            ...(newImageLabel ? { image_moderation_status: dbImgStatus, image_moderation_label: dbImgLabel } : {})
+            aiStatus: { label: newLabel, confidence: 0.99, status: nextAiStatus },
+            ...(newImageLabel ? {
+              image_moderation_status: dbImgStatus,
+              image_moderation_label: dbImgLabel,
+              imageModeration: { ...(p.imageModeration || {}), status: dbImgStatus, label: dbImgLabel },
+            } : {})
           } : p));
         } else if (report && report.targetType === 'comment') {
           const isCommentViolence = newLabel === 'Violence' || newImageLabel === 'Violence';
@@ -1763,21 +1874,30 @@ export default function App() {
     // Nếu chấp thuận khiếu nại (Approved):
     if (status === 'approved') {
       const isNormal = newLabel === 'Normal';
-      const isHidden = !isNormal;
+      const isPostHardHidden = ['Violence', 'Hate Speech'].includes(newLabel);
+      const isPostSoftHidden = newLabel === 'Toxic';
 
       // 1. Phục hồi bài viết hoặc bình luận
       if (appeal.contentType === 'comment') {
+        const isCommentHardHidden = ['Violence', 'Hate Speech'].includes(newLabel);
+        const isCommentSoftHidden = newLabel === 'Toxic';
         setPosts(prev => prev.map(p => {
           const updatedComments = (p.comments || []).map(c => {
             if (String(c.id) === String(appeal.contentId) || String(c._id) === String(appeal.contentId)) {
               return {
                 ...c,
-                isHidden,
-                is_hidden: isHidden,
-                isSoftHidden: isHidden,
+                isHidden: isCommentHardHidden,
+                is_hidden: isCommentHardHidden,
+                isSoftHidden: isCommentSoftHidden,
+                is_soft_hidden: isCommentSoftHidden,
                 ai_label: newLabel,
-                ai_status: isNormal ? 'approved' : 'hidden',
-                aiStatus: { label: newLabel, confidence: 0.99 },
+                ai_status: isCommentHardHidden ? 'hidden' : 'approved',
+                aiStatus: { label: newLabel, confidence: 0.99, status: isCommentHardHidden ? 'hidden' : 'approved' },
+                ...(isNormal ? {
+                  image_moderation_status: (c.image || c.image_url) ? 'safe' : null,
+                  image_moderation_label: (c.image || c.image_url) ? 'safe' : null,
+                  imageModeration: (c.image || c.image_url) ? { ...(c.imageModeration || {}), status: 'safe', label: 'safe' } : null,
+                } : {}),
                 appeal: { ...c.appeal, status: 'approved' }
               };
             }
@@ -1788,14 +1908,22 @@ export default function App() {
       } else {
         setPosts(prev => prev.map(p => {
           if (String(p.id) === String(appeal.contentId) || `post-${p.id}` === String(appeal.contentId)) {
+            const nextAiStatus = isPostHardHidden ? 'hidden' : 'approved';
             return {
               ...p,
-              isHidden,
-              is_hidden: isHidden,
-              isSoftHidden: isHidden,
+              isHidden: isPostHardHidden,
+              is_hidden: isPostHardHidden,
+              isSoftHidden: isPostSoftHidden,
+              ...(isPostHardHidden ? { isPinned: false, is_pinned: false, pinnedAt: null } : {}),
               ai_label: newLabel,
-              ai_status: isNormal ? 'approved' : 'hidden',
-              aiStatus: { label: newLabel, confidence: 0.99 },
+              ai_status: nextAiStatus,
+              moderationStatus: nextAiStatus,
+              aiStatus: { label: newLabel, confidence: 0.99, status: nextAiStatus },
+              ...(isNormal ? {
+                image_moderation_status: (p.image || p.image_url) ? 'safe' : null,
+                image_moderation_label: (p.image || p.image_url) ? 'safe' : null,
+                imageModeration: (p.image || p.image_url) ? { ...(p.imageModeration || {}), status: 'safe', label: 'safe' } : null,
+              } : {}),
               appeal: { ...p.appeal, status: 'approved' }
             };
           }
@@ -2047,7 +2175,7 @@ export default function App() {
   }
 
   return (
-    <div className={`w-full max-w-full overflow-x-hidden bg-slate-100/80 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-500 selection:text-white flex flex-col font-sans transition-colors duration-200 ${activeTab === 'messages' ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'}`}>
+    <div className={`w-full max-w-full overflow-x-clip bg-slate-100/80 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-500 selection:text-white flex flex-col font-sans transition-colors duration-200 ${activeTab === 'messages' ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'}`}>
 
 
       {/* Thanh điều hướng chính */}
@@ -2081,7 +2209,8 @@ export default function App() {
       />
 
       {/* Vùng hiển thị nội dung theo Tab */}
-      <div className={`flex-1 min-h-0 w-full max-w-full overflow-x-hidden ${activeTab === 'admin' ? 'pb-6' : activeTab === 'messages' ? 'pb-0 flex flex-col flex-1 min-h-0 overflow-hidden' : 'pb-20 md:pb-12'}`}>
+      <a href="#main-content" className="skip-link">Chuyển tới nội dung chính</a>
+      <div id="main-content" className={`flex-1 min-h-0 w-full max-w-full overflow-x-clip ${activeTab === 'admin' ? 'pb-6' : activeTab === 'messages' ? 'pb-0 flex flex-col flex-1 min-h-0 overflow-hidden' : 'pb-20 md:pb-12'}`}>
         
         {/* Tab 1: Trang chủ / News Feed */}
         {activeTab === 'home' && (
@@ -2195,14 +2324,16 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'groups' && (
-          <CommunityGroupsView
-            currentUser={currentUser}
-            onRequireAuth={handleRequireAuth}
-            onOpenProfile={handleOpenUserProfile}
-            initialGroupRequest={groupOpenRequest}
-            onInitialGroupOpened={clearGroupOpenRequest}
-          />
+        {(activeTab === 'groups' || hasVisitedGroups) && (
+          <div className={activeTab === 'groups' ? '' : 'hidden'}>
+            <CommunityGroupsView
+              currentUser={currentUser}
+              onRequireAuth={handleRequireAuth}
+              onOpenProfile={handleOpenUserProfile}
+              initialGroupRequest={groupOpenRequest}
+              onInitialGroupOpened={clearGroupOpenRequest}
+            />
+          </div>
         )}
 
         {/* Tab 3: Tin nhắn (Hỗ trợ báo cáo tin nhắn, giữ DOM để chuyển tab tức thì 0s) */}
@@ -2239,6 +2370,7 @@ export default function App() {
             activeFilter={notifFilter}
             onFilterChange={setNotifFilter}
             onViewPost={handleViewPost}
+            onOpenGroup={handleOpenGroupFromFeed}
             onOpenStoryViewer={handleOpenStoryViewer}
           />
         )}
@@ -2249,6 +2381,7 @@ export default function App() {
             currentUser={currentUser}
             viewedUser={viewedProfileUser}
             posts={posts.filter(p => !isDeletedNoticePost(p))}
+            onBack={() => handleTabChange(previousProfileTab || 'home')}
             onAddPost={handleAddPost}
             onToggleLike={handleToggleLike}
             onAddComment={handleAddComment}
@@ -2278,6 +2411,7 @@ export default function App() {
             onOpenStoryViewer={handleOpenStoryViewer}
             initialTab={profileInitialTab}
             onToggleSave={handleToggleSavePost}
+            onTogglePin={handleTogglePinPost}
             onOpenLiveStream={handleOpenLiveStreamAction}
           />
         )}

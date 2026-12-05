@@ -18,6 +18,7 @@ export default function NotificationsView({
   isLoading = false,
   onOpenProfile,
   onViewPost,
+  onOpenGroup,
   onOpenStoryViewer,
   onOpenAppealModal,
   currentUser,
@@ -215,7 +216,7 @@ export default function NotificationsView({
         );
       default:
         return (
-          <div className="w-5 h-5 rounded-full bg-indigo-500 text-white flex items-center justify-center ring-2 ring-white dark:ring-slate-900 shadow-xs">
+          <div className="w-5 h-5 rounded-full bg-blue-600 text-white flex items-center justify-center ring-2 ring-white dark:ring-slate-900 shadow-xs">
             <Bell className="w-3 h-3" />
           </div>
         );
@@ -228,7 +229,7 @@ export default function NotificationsView({
       <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden transition-all">
         
         {/* Header Thông báo */}
-        <div className="p-5 sm:p-6 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-gradient-to-r from-white via-blue-50/20 to-white dark:from-slate-900 dark:via-slate-900 dark:to-slate-900">
+        <div className="p-5 sm:p-6 border-b border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white dark:bg-slate-900">
           <div>
             <div className="flex items-center gap-2.5">
               <div className="p-2 bg-blue-500/10 dark:bg-blue-500/20 rounded-xl text-blue-600 dark:text-blue-400">
@@ -397,6 +398,12 @@ export default function NotificationsView({
                         initialShowViewers: !isMention,
                         targetViewerId: isMention ? null : (payload?.actorId || item.actor_id || actor.id),
                       });
+                      return;
+                    }
+
+                    const groupPostMatch = String(item.content || '').match(/nhóm\s+#(\d+)(?:,\s*bài\s+#(\d+))?/i);
+                    if (groupPostMatch && onOpenGroup) {
+                      onOpenGroup(groupPostMatch[1], groupPostMatch[2] || '');
                       return;
                     }
 

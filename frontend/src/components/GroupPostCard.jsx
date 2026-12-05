@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bookmark,
+  Eye,
   EyeOff,
   Image as ImageIcon,
   Loader2,
   MessageCircle,
   MoreHorizontal,
   Pencil,
+  Pin,
   Reply,
   Scale,
   Send,
@@ -27,6 +30,7 @@ import {
   fetchCommunityGroupPostComments,
   previewPostImage,
   shareCommunityGroupPost,
+  togglePinCommunityGroupPost,
   toggleSaveCommunityGroupPost,
   updateCommunityGroupPost,
   updateCommunityGroupCommentReaction,
@@ -72,6 +76,23 @@ function formatDate(value) {
   return new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
+function getEffectivePostAiLabel(post) {
+  const rank = { 'No text': 0, Normal: 0, 'Review needed': 1, Toxic: 2, 'Hate Speech': 3, Violence: 4 };
+  let effective = post.aiLabel || 'Normal';
+  const imgDecision = post.imageModeration?.decision;
+  const imgConfLabel = post.imageModeration?.confidenceLabel;
+  let imgMapped = null;
+  if (imgDecision === 'rejected' || (imgDecision === 'pending_review' && imgConfLabel === 'Bạo lực')) {
+    imgMapped = 'Violence';
+  } else if (imgDecision === 'sensitive' || (imgDecision === 'pending_review' && imgConfLabel === 'Nhạy cảm')) {
+    imgMapped = 'Toxic';
+  }
+  if (imgMapped && (rank[imgMapped] || 0) > (rank[effective] || 0)) {
+    effective = imgMapped;
+  }
+  return effective;
+}
+
 function getAiBadgeColor(label) {
   switch (label) {
     case 'Normal':
@@ -112,7 +133,10 @@ export default function GroupPostCard({
   onPostUpdated,
   onPostDeleted,
   onToggleSave,
+  onAppealSubmitted,
+  onCommentsCountChange,
   showGroup = false,
+  inCommentModal = false,
 }) {
   const [reaction, setReaction] = useState(post.myReaction || (post.isLiked ? 'like' : null));
   const [reactionCounts, setReactionCounts] = useState(() => normalizeReactionCounts(post.reactionCounts));
@@ -120,14 +144,18 @@ export default function GroupPostCard({
   const [commentsCount, setCommentsCount] = useState(Number(post.commentsCount || 0));
   const [sharesCount, setSharesCount] = useState(Number(post.sharesCount || 0));
   const [isSaved, setIsSaved] = useState(Boolean(post.isSaved));
+  const [isPinned, setIsPinned] = useState(Boolean(post.isPinned));
   const [comments, setComments] = useState([]);
-  const [commentsOpen, setCommentsOpen] = useState(false);
+  const [commentsOpen, setCommentsOpen] = useState(inCommentModal);
+  const [showCommentModal, setShowCommentModal] = useState(false);
+  const [highlightedCommentId, setHighlightedCommentId] = useState(null);
   const [commentText, setCommentText] = useState('');
   const [replyingTo, setReplyingTo] = useState(null);
   const [commentImageFile, setCommentImageFile] = useState(null);
   const [commentImagePreview, setCommentImagePreview] = useState('');
   const [loadingComments, setLoadingComments] = useState(false);
   const [revealedComments, setRevealedComments] = useState({});
+  const [revealedSensitivePost, setRevealedSensitivePost] = useState(false);
   const [submittingComment, setSubmittingComment] = useState(false);
   const [busyAction, setBusyAction] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
@@ -137,7 +165,12 @@ export default function GroupPostCard({
   const [deleteError, setDeleteError] = useState('');
   const [reportTarget, setReportTarget] = useState(null);
   const [appealModalOpen, setAppealModalOpen] = useState(false);
+  const [appealStatus, setAppealStatus] = useState(post.appealStatus || null);
   const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
+
+  useEffect(() => {
+    setAppealStatus(post.appealStatus || null);
+  }, [post.appealStatus]);
   const [hoveredReactionId, setHoveredReactionId] = useState(null);
   const [reactionsModalOpen, setReactionsModalOpen] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
@@ -167,7 +200,8 @@ export default function GroupPostCard({
     setCommentsCount(Number(post.commentsCount || 0));
     setSharesCount(Number(post.sharesCount || 0));
     setIsSaved(Boolean(post.isSaved));
-  }, [post.myReaction, post.isLiked, post.reactionCounts, post.likesCount, post.commentsCount, post.sharesCount, post.isSaved]);
+    setIsPinned(Boolean(post.isPinned));
+  }, [post.myReaction, post.isLiked, post.isPinned, post.reactionCounts, post.likesCount, post.commentsCount, post.sharesCount, post.isSaved]);
 
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -335,21 +369,53 @@ export default function GroupPostCard({
     };
   }, []);
 
-  const handleToggleComments = async () => {
-    const nextOpen = !commentsOpen;
-    setCommentsOpen(nextOpen);
+  const loadGroupComments = async () => {
     setError('');
-    if (!nextOpen || comments.length || loadingComments) return;
     setLoadingComments(true);
     try {
       const result = await fetchCommunityGroupPostComments({ groupId, postId: post.id });
       const list = Array.isArray(result.data) ? result.data : [];
       setComments(list);
       setCommentsCount(list.length);
+      onCommentsCountChange?.(list.length);
     } catch (requestError) {
       setError(requestError.message || 'Không thể tải bình luận.');
     } finally {
       setLoadingComments(false);
+    }
+  };
+
+  useEffect(() => {
+    if (inCommentModal) {
+      setCommentsOpen(true);
+      loadGroupComments();
+    }
+  }, [inCommentModal, post.id]);
+
+  useEffect(() => {
+    if (!showCommentModal) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setShowCommentModal(false);
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showCommentModal]);
+
+  const handleToggleComments = async () => {
+    if (!inCommentModal) {
+      setShowCommentModal(true);
+      return;
+    }
+    if (!commentsOpen) {
+      setCommentsOpen(true);
+      if (!comments.length && !loadingComments) {
+        await loadGroupComments();
+      }
     }
   };
 
@@ -395,12 +461,27 @@ export default function GroupPostCard({
       });
       setComments((items) => {
         if (items.some((item) => String(item.id) === String(result.data?.id))) return items;
-        setCommentsCount((count) => count + 1);
+        setCommentsCount((count) => {
+          const nextCount = count + 1;
+          onCommentsCountChange?.(nextCount);
+          return nextCount;
+        });
         return [...items, result.data];
       });
       setCommentText('');
       setReplyingTo(null);
       setCommentImageFile(null);
+      const newCommentId = result.data?.id ? String(result.data.id) : null;
+      if (newCommentId) {
+        setHighlightedCommentId(newCommentId);
+        setTimeout(() => {
+          const el = document.getElementById(`group-comment-${post.id}-${newCommentId}`);
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 100);
+        setTimeout(() => {
+          setHighlightedCommentId((curr) => (curr === newCommentId ? null : curr));
+        }, 3200);
+      }
     } catch (requestError) {
       setError(requestError.message || 'Không thể gửi bình luận.');
     } finally {
@@ -447,6 +528,24 @@ export default function GroupPostCard({
     return updated;
   };
 
+  const handleTogglePin = async () => {
+    if (!canModerateGroup || busyAction) return;
+    setBusyAction('pin');
+    setError('');
+    try {
+      const nextPinned = !isPinned;
+      const result = await togglePinCommunityGroupPost({ groupId, postId: post.id, isPinned: nextPinned });
+      const updatedPinned = Boolean(result?.data?.isPinned ?? nextPinned);
+      setIsPinned(updatedPinned);
+      setNotice(updatedPinned ? 'Đã ghim bài viết lên đầu nhóm.' : 'Đã bỏ ghim bài viết.');
+      onPostUpdated?.({ ...post, isPinned: updatedPinned, pinnedAt: result?.data?.pinnedAt || null });
+    } catch (requestError) {
+      setError(requestError.message || 'Không thể cập nhật trạng thái ghim bài viết.');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
   const handleConfirmDelete = async () => {
     if (isDeleting) return;
     setIsDeleting(true);
@@ -485,9 +584,12 @@ export default function GroupPostCard({
         postId: post.id,
         appealReason: appealData.appealReason,
       });
-      setNotice('Đã gửi đơn kháng cáo tới quản trị viên nhóm.');
+      setAppealStatus('pending');
+      setNotice('Đã gửi đơn khiếu nại lên Quản trị viên hệ thống (Admin tổng) xem xét.');
+      onAppealSubmitted?.();
     } catch (requestError) {
       setError(requestError.message || 'Không thể gửi kháng cáo.');
+      throw requestError;
     }
   };
 
@@ -533,13 +635,30 @@ export default function GroupPostCard({
     handleReaction(reactionId);
   };
 
+  const effectiveAiLabel = getEffectivePostAiLabel(post);
+  const isHardHiddenPost = post.status === 'rejected' || ['Violence', 'Hate Speech'].includes(effectiveAiLabel);
+  const isNsfwImage = post.imageModeration?.decision === 'sensitive'
+    || (post.imageModeration?.decision === 'pending_review' && post.imageModeration?.confidenceLabel === 'Nhạy cảm');
+  const isToxicText = post.aiLabel === 'Toxic';
+  const isSensitivePost = !isHardHiddenPost && (effectiveAiLabel === 'Toxic' || isNsfwImage);
+
+  if (isHardHiddenPost && !isAuthor) {
+    return null;
+  }
+
   return (
-    <article id={`group-post-${post.id}`} className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <article id={inCommentModal ? undefined : `group-post-${post.id}`} className={inCommentModal ? 'bg-white dark:bg-slate-900' : 'overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-slate-300/90 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700 transition-colors'}>
       {showGroup && <div className="border-b border-blue-100 bg-blue-50/70 px-4 py-2.5 dark:border-blue-900/50 dark:bg-blue-950/30">
         <button type="button" onClick={() => onOpenGroup?.(groupId, post.id)} className="inline-flex items-center gap-2 text-xs font-bold text-blue-800 hover:text-blue-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-200 dark:hover:text-white">
           <Users size={14} />Đã đăng trong nhóm {post.groupName || 'cộng đồng'}
         </button>
       </div>}
+      {isPinned && !showGroup && (
+        <div className="flex items-center gap-1.5 border-b border-amber-100 bg-amber-50/80 px-4 py-2 text-xs font-bold text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/30 dark:text-amber-300">
+          <Pin size={13} className="rotate-45" />
+          <span>Bài viết đáng chú ý · Đã ghim bởi Ban quản trị</span>
+        </div>
+      )}
       <div className="p-4 sm:p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-3">
@@ -569,15 +688,19 @@ export default function GroupPostCard({
           </div>
 
           <div className="flex items-center gap-2">
-            {post.aiLabel && post.aiLabel !== 'No text' && (
-              <span
-                title={`Hệ thống AI phân loại: ${post.aiLabel}${post.aiConfidence ? ` (${Math.round(post.aiConfidence * 100)}%)` : ''}`}
-                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border flex items-center gap-1 ${getAiBadgeColor(post.aiLabel)}`}
-              >
-                <ShieldCheck className="w-3 h-3" />
-                <span>{post.aiLabel}</span>
-              </span>
-            )}
+            {(() => {
+              const effectiveAiLabel = getEffectivePostAiLabel(post);
+              if (!effectiveAiLabel || effectiveAiLabel === 'No text') return null;
+              return (
+                <span
+                  title={`Hệ thống AI phân loại: ${effectiveAiLabel}${post.aiConfidence ? ` (${Math.round(post.aiConfidence * 100)}%)` : ''}`}
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border flex items-center gap-1 ${getAiBadgeColor(effectiveAiLabel)}`}
+                >
+                  <ShieldCheck className="w-3 h-3" />
+                  <span>{effectiveAiLabel}</span>
+                </span>
+              );
+            })()}
             {(canInteract || isAuthor || canModerateGroup) && (
               <div ref={menuRef} className="relative shrink-0">
               <button
@@ -590,6 +713,17 @@ export default function GroupPostCard({
               </button>
               {menuOpen && (
                 <div role="menu" className="absolute right-0 top-8 z-30 w-52 rounded-2xl border border-slate-200 bg-white py-1.5 text-xs shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                  {canModerateGroup && post.status === 'approved' && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => { setMenuOpen(false); handleTogglePin(); }}
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left font-semibold text-blue-700 hover:bg-blue-50 dark:text-blue-300 dark:hover:bg-blue-950/30"
+                    >
+                      <Pin className="h-4 w-4" />
+                      <span>{isPinned ? 'Bỏ ghim bài viết' : 'Ghim lên đầu nhóm'}</span>
+                    </button>
+                  )}
                   {isAuthor && canInteract && (
                     <button
                       type="button"
@@ -612,7 +746,7 @@ export default function GroupPostCard({
                       <span>Xóa bài viết</span>
                     </button>
                   )}
-                  {isAuthor && (post.status === 'rejected' || (post.aiLabel && !['Normal', 'No text'].includes(post.aiLabel))) && (
+                  {isAuthor && appealStatus !== 'pending' && (post.status === 'rejected' || !['Normal', 'No text'].includes(effectiveAiLabel)) && (
                     <button
                       type="button"
                       role="menuitem"
@@ -651,14 +785,113 @@ export default function GroupPostCard({
           )}
           </div>
         </div>
-        {post.content && (
-          <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6 text-slate-800 dark:text-slate-100">
-            <HashtagText text={post.content} />
-          </p>
-        )}
-        {(post.imageUrl || post.image) && <img src={post.imageUrl || post.image} alt={`Ảnh bài viết${post.groupName ? ` trong nhóm ${post.groupName}` : ''}`} loading="lazy" className={`mt-3 max-h-[32rem] w-full rounded-xl object-contain ${['sensitive', 'pending_review', 'rejected'].includes(post.imageModeration?.decision) ? 'blur-md' : ''}`} />}
-        <ModerationBadge post={post} />
+        {(() => {
+          if (isHardHiddenPost) {
+            return (
+              <div className="mt-3 rounded-2xl border border-rose-200/80 bg-rose-50/70 p-5 text-center dark:border-rose-900/50 dark:bg-rose-950/25">
+                <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-2xl bg-rose-100 text-rose-600 dark:bg-rose-900/50 dark:text-rose-400">
+                  <ShieldAlert className="h-5 w-5" />
+                </div>
+                <p className="text-sm font-bold text-rose-900 dark:text-rose-200">
+                  Bài viết đã bị ẩn do vi phạm tiêu chuẩn cộng đồng ({effectiveAiLabel === 'Violence' ? 'Bạo lực' : 'Ngôn từ thù ghét'})
+                </p>
+                <p className="mt-1 text-xs text-rose-700/85 dark:text-rose-300/85">
+                  Nội dung này không được hiển thị công khai để đảm bảo an toàn cho thành viên trong nhóm.
+                </p>
+                {isAuthor && (
+                  appealStatus === 'pending' ? (
+                    <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
+                      <Scale className="h-3.5 w-3.5" />
+                      <span>Đã gửi khiếu nại · Đang chờ Admin hệ thống xử lý</span>
+                    </div>
+                  ) : appealStatus === 'rejected' ? (
+                    <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-slate-100 px-3.5 py-2 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                      <Scale className="h-3.5 w-3.5" />
+                      <span>Đơn khiếu nại trước đó đã bị từ chối</span>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setAppealModalOpen(true)}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-700 cursor-pointer"
+                    >
+                      <Scale className="h-3.5 w-3.5" />
+                      <span>Gửi khiếu nại xem xét lại</span>
+                    </button>
+                  )
+                )}
+              </div>
+            );
+          }
 
+          if (isSensitivePost && !revealedSensitivePost) {
+            return (
+              <div className="mt-3 flex flex-col items-center justify-center gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/70 p-6 text-center dark:border-amber-800/40 dark:bg-amber-950/25">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-900/50 dark:text-amber-400">
+                  <ShieldAlert className="h-5 w-5" />
+                </div>
+                <div className="max-w-md">
+                  <h4 className="text-sm font-bold text-amber-950 dark:text-amber-100">
+                    Cảnh báo: Nội dung nhạy cảm
+                  </h4>
+                  <p className="mt-1 text-xs leading-relaxed text-amber-800/85 dark:text-amber-300/85">
+                    {isToxicText && isNsfwImage
+                      ? 'Bài viết này chứa ngôn từ công kích/độc hại (Toxic) và hình ảnh nhạy cảm (NSFW).'
+                      : isNsfwImage
+                        ? 'Bài viết này có đính kèm hình ảnh nhạy cảm (18+ / NSFW).'
+                        : 'Bài viết này có thể chứa ngôn từ độc hại hoặc thô tục (Toxic).'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setRevealedSensitivePost(true)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-amber-600 cursor-pointer"
+                >
+                  <Eye className="h-4 w-4" />
+                  <span>Xem toàn bộ bài viết</span>
+                </button>
+              </div>
+            );
+          }
+
+          return (
+            <>
+              {isSensitivePost && revealedSensitivePost && (
+                <div className="mt-3 flex items-center justify-between rounded-xl border border-amber-200/70 bg-amber-50/90 px-3.5 py-1.5 text-[11px] text-amber-800 dark:border-amber-800/40 dark:bg-amber-950/40 dark:text-amber-200">
+                  <span className="flex items-center gap-1.5 font-semibold">
+                    <ShieldAlert className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                    Đang hiển thị nội dung nhạy cảm ({isToxicText && isNsfwImage ? 'Toxic & NSFW' : isNsfwImage ? 'NSFW' : 'Toxic'})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRevealedSensitivePost(false)}
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-900 hover:underline dark:text-amber-100 cursor-pointer"
+                  >
+                    <EyeOff className="h-3 w-3" />
+                    <span>Ẩn lại</span>
+                  </button>
+                </div>
+              )}
+              {post.content && (
+                <p className="mt-4 whitespace-pre-wrap break-words text-sm leading-6 text-slate-800 dark:text-slate-100">
+                  <HashtagText text={post.content} />
+                </p>
+              )}
+              {(post.imageUrl || post.image) && (
+                <img
+                  src={post.imageUrl || post.image}
+                  alt={`Ảnh bài viết${post.groupName ? ` trong nhóm ${post.groupName}` : ''}`}
+                  loading="lazy"
+                  className="mt-3 max-h-[32rem] w-full rounded-xl object-contain"
+                />
+              )}
+              <ModerationBadge post={post} />
+            </>
+          );
+        })()}
+
+        {!isHardHiddenPost && (
+          <>
         <div className="mt-4 flex items-center justify-between gap-2 border-y border-slate-100 py-2 text-xs text-slate-500 dark:border-slate-800">
           <button type="button" disabled={!likesCount} onClick={() => setReactionsModalOpen(true)} aria-label="Xem ai đã bày tỏ cảm xúc" title="Nhấn để xem ai đã bày tỏ cảm xúc" className="inline-flex min-w-0 items-center gap-1.5 rounded-lg text-left transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-default">
             {summaryReactions.map((item) => <span key={item.id} title={item.label} className="text-sm">{item.emoji}</span>)}
@@ -700,33 +933,10 @@ export default function GroupPostCard({
 
         {(error || notice) && <p role={error ? 'alert' : 'status'} className={`mt-2 text-xs ${error ? 'text-rose-700 dark:text-rose-300' : 'text-emerald-700 dark:text-emerald-300'}`}>{error || notice}</p>}
 
-        {commentsOpen && <section aria-label="Bình luận" className="mt-3 space-y-3 bg-slate-50/70 px-3 py-4 dark:bg-slate-950/30">
-          {replyingTo && (
-            <div className="flex items-center justify-between rounded-xl bg-blue-50 px-3 py-1.5 text-xs text-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
-              <span>Đang trả lời <strong>@{replyingTo.authorName}</strong></span>
-              <button type="button" onClick={() => setReplyingTo(null)} aria-label="Hủy trả lời"><X size={14} /></button>
-            </div>
-          )}
-          {commentImagePreview && (
-            <div className="relative inline-block">
-              <img src={commentImagePreview} alt="Xem trước ảnh bình luận" className="max-h-28 rounded-xl border border-slate-200 object-cover" />
-              <button type="button" onClick={() => setCommentImageFile(null)} aria-label="Bỏ ảnh bình luận" className="absolute -right-2 -top-2 rounded-full bg-slate-900 p-1 text-white"><X size={12} /></button>
-            </div>
-          )}
-          <form onSubmit={handleSubmitComment} className="flex items-center gap-2">
-            <img src={currentUser?.avatar || DEFAULT_AVATAR} alt={currentUser?.name || 'Bạn'} onError={(event) => { event.currentTarget.src = DEFAULT_AVATAR; }} className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700" />
-            <input ref={commentFileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={handleCommentImageChange} />
-            <div className="flex min-w-0 flex-1 items-center rounded-full border border-slate-200 bg-white pr-2 focus-within:border-blue-400 focus-within:ring-2 focus-within:ring-blue-100 dark:border-slate-700 dark:bg-slate-800 dark:focus-within:ring-blue-950">
-              <input value={commentText} onChange={(event) => setCommentText(event.target.value)} maxLength={2000} placeholder={replyingTo ? `Trả lời @${replyingTo.authorName}...` : 'Viết bình luận công khai…'} className="min-w-0 flex-1 bg-transparent px-4 py-2 text-sm outline-none dark:text-white" />
-              <CommentEmojiPicker onSelectEmoji={(emoji) => setCommentText((prev) => `${prev || ''}${emoji}`)} />
-              <button type="button" onClick={() => { if (ensureMember()) commentFileInputRef.current?.click(); }} aria-label="Đính kèm ảnh bình luận" className="rounded-full p-1.5 text-slate-400 hover:text-blue-600"><ImageIcon size={16} /></button>
-            </div>
-            <button type="submit" disabled={submittingComment || (!commentText.trim() && !commentImageFile)} aria-label="Gửi bình luận" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-600 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40">{submittingComment ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}</button>
-          </form>
-
-          {loadingComments ? <p className="flex items-center gap-2 py-3 text-xs text-slate-500"><Loader2 size={14} className="animate-spin" />Đang tải bình luận…</p> : commentTree.length ? <ul className="space-y-3">
+        {inCommentModal && commentsOpen && <section aria-label="Bình luận" className="mt-3 space-y-3">
+          {loadingComments ? <p className="flex items-center gap-2 py-4 text-xs text-slate-500"><Loader2 size={14} className="animate-spin" />Đang tải bình luận…</p> : commentTree.length ? <ul className="space-y-3 pb-2">
             {commentTree.map((rootComment) => {
-              const renderCommentItem = (comment, depth = 0) => {
+              const renderCommentItem = (comment, depth = 0, parentAuthorName = null) => {
                 const isOwnComment = Boolean(currentUser?.id && String(currentUser.id) === String(comment.authorId));
                 const blurCommentImg = ['sensitive', 'pending_review', 'rejected'].includes(comment.imageModeration?.decision);
                 const isToxic = Boolean(
@@ -757,8 +967,13 @@ export default function GroupPostCard({
                   );
                 }
 
+                const isHighlighted = highlightedCommentId && String(comment.id) === String(highlightedCommentId);
                 return (
-                  <div key={comment.id} className={depth > 0 ? `${depth <= 2 ? 'ml-7 sm:ml-9 pl-3 border-l-2 border-slate-200 dark:border-slate-700' : ''} mt-2` : ''}>
+                  <div
+                    key={comment.id}
+                    id={`group-comment-${post.id}-${comment.id}`}
+                    className={`${depth > 0 ? `${depth <= 2 ? 'ml-7 sm:ml-9 pl-3 border-l-2 border-slate-200 dark:border-slate-700' : ''} mt-2` : ''} ${isHighlighted ? 'rounded-2xl bg-blue-50/90 p-1.5 -mx-1.5 ring-2 ring-blue-500/80 dark:bg-blue-950/50 dark:ring-blue-400 transition-all duration-300' : 'transition-all duration-300'}`}
+                  >
                     <div className="flex gap-2.5">
                       <button
                         type="button"
@@ -793,6 +1008,12 @@ export default function GroupPostCard({
                               {comment.authorName || 'Thành viên'}
                             </button>
                             {comment.authorIsVerified && <VerifiedBadge size="xs" />}
+                            {depth > 0 && parentAuthorName && (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                                <span>▸</span>
+                                <span className="font-semibold text-blue-600 dark:text-blue-400">@{parentAuthorName}</span>
+                              </span>
+                            )}
                             <time className="text-[10px] text-slate-400">{formatDate(comment.createdAt)}</time>
                           </div>
                           {comment.content && <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700 dark:text-slate-200"><HashtagText text={comment.content} /></p>}
@@ -861,7 +1082,7 @@ export default function GroupPostCard({
                     </div>
                     {Array.isArray(comment.replies) && comment.replies.length > 0 && (
                       <div className="space-y-2">
-                        {comment.replies.map((reply) => renderCommentItem(reply, depth + 1))}
+                        {comment.replies.map((reply) => renderCommentItem(reply, depth + 1, comment.authorName || 'Thành viên'))}
                       </div>
                     )}
                   </div>
@@ -873,8 +1094,35 @@ export default function GroupPostCard({
                 </li>
               );
             })}
-          </ul> : <p className="py-2 text-center text-xs text-slate-500">Chưa có bình luận. Hãy mở đầu cuộc trò chuyện.</p>}
+          </ul> : <p className="py-4 text-center text-xs text-slate-500">Chưa có bình luận. Hãy mở đầu cuộc trò chuyện.</p>}
+
+          <div className="sticky bottom-0 z-10 -mx-4 sm:-mx-5 -mb-4 sm:-mb-5 mt-4 border-t border-slate-200/80 bg-white/95 px-4 py-3 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95 space-y-2">
+            {replyingTo && (
+              <div className="flex items-center justify-between rounded-xl bg-blue-50 px-3 py-1.5 text-xs text-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
+                <span>Đang trả lời <strong>@{replyingTo.authorName}</strong></span>
+                <button type="button" onClick={() => setReplyingTo(null)} aria-label="Hủy trả lời" className="cursor-pointer"><X size={14} /></button>
+              </div>
+            )}
+            {commentImagePreview && (
+              <div className="relative inline-block">
+                <img src={commentImagePreview} alt="Xem trước ảnh bình luận" className="max-h-24 rounded-xl border border-slate-200 object-cover" />
+                <button type="button" onClick={() => setCommentImageFile(null)} aria-label="Bỏ ảnh bình luận" className="absolute -right-2 -top-2 rounded-full bg-slate-900 p-1 text-white cursor-pointer"><X size={12} /></button>
+              </div>
+            )}
+            <form onSubmit={handleSubmitComment} className="flex items-center gap-2">
+              <img src={currentUser?.avatar || DEFAULT_AVATAR} alt={currentUser?.name || 'Bạn'} onError={(event) => { event.currentTarget.src = DEFAULT_AVATAR; }} className="h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700" />
+              <input ref={commentFileInputRef} type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="hidden" onChange={handleCommentImageChange} />
+              <div className="flex min-w-0 flex-1 items-center rounded-full border border-slate-200 bg-slate-50 pr-2 focus-within:border-blue-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-blue-100 dark:border-slate-700 dark:bg-slate-800 dark:focus-within:ring-blue-950">
+                <input value={commentText} onChange={(event) => setCommentText(event.target.value)} maxLength={2000} placeholder={replyingTo ? `Trả lời @${replyingTo.authorName}...` : `Bình luận dưới tên ${currentUser?.name || 'bạn'}…`} className="min-w-0 flex-1 bg-transparent px-4 py-2 text-sm outline-none dark:text-white" />
+                <CommentEmojiPicker onSelectEmoji={(emoji) => setCommentText((prev) => `${prev || ''}${emoji}`)} />
+                <button type="button" onClick={() => { if (ensureMember()) commentFileInputRef.current?.click(); }} aria-label="Đính kèm ảnh bình luận" className="rounded-full p-1.5 text-slate-400 hover:text-blue-600 cursor-pointer"><ImageIcon size={16} /></button>
+              </div>
+              <button type="submit" disabled={submittingComment || (!commentText.trim() && !commentImageFile)} aria-label="Gửi bình luận" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-blue-600 text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer">{submittingComment ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}</button>
+            </form>
+          </div>
         </section>}
+          </>
+        )}
       </div>
       {shareModalOpen && <SharePostModal
         post={sharePost}
@@ -928,6 +1176,57 @@ export default function GroupPostCard({
         onClose={() => setAppealModalOpen(false)}
         onSubmitAppeal={handleSubmitAppeal}
       />
+      {!inCommentModal && showCommentModal && typeof document !== 'undefined' && createPortal(
+        <div
+          className="fixed inset-0 z-[120] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-fade-in"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setShowCommentModal(false);
+            }
+          }}
+        >
+          <div className="w-full max-w-2xl max-h-[90dvh] bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden">
+            <div className="relative px-4 py-3.5 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-center shrink-0 bg-white dark:bg-slate-900">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-slate-100 truncate px-10">
+                Bài viết của {authorName}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowCommentModal(false)}
+                aria-label="Đóng hộp thoại bình luận"
+                className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto overscroll-contain">
+              <GroupPostCard
+                post={{ ...post, likesCount, reactionCounts, myReaction: reaction, commentsCount, sharesCount, isSaved, isPinned }}
+                currentUser={currentUser}
+                canInteract={canInteract}
+                currentGroupRole={currentGroupRole}
+                onRequireAuth={onRequireAuth}
+                onOpenGroup={onOpenGroup}
+                onOpenProfile={(profile) => {
+                  setShowCommentModal(false);
+                  onOpenProfile?.(profile);
+                }}
+                onPostUpdated={onPostUpdated}
+                onPostDeleted={(deletedId) => {
+                  setShowCommentModal(false);
+                  onPostDeleted?.(deletedId);
+                }}
+                onToggleSave={onToggleSave}
+                onAppealSubmitted={onAppealSubmitted}
+                onCommentsCountChange={setCommentsCount}
+                showGroup={showGroup}
+                inCommentModal={true}
+              />
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
     </article>
   );
 }

@@ -1,232 +1,500 @@
-import test from 'node:test';
+import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import pool from '../src/config/db.js';
-import { createStoryRepository } from '../src/repositories/storyRepository.js';
-import { createStoryService } from '../src/services/storyService.js';
+import request from 'supertest';
+import { pool, resetDb, USERS } from './helpers/testDb.js';
+import { authHeader } from './helpers/authHelper.js';
+import { createTestApp, mockExternalAiServices } from './helpers/createTestApp.js';
 
-test('Integration Test: Full lifecycle of Stories (Create, Moderation, Feed 24h, View, Reaction, Delete)', async (t) => {
-  // Kiểm tra an toàn cho môi trường CI / GitHub Actions
-  if (!process.env.DATABASE_URL) {
-    if (t?.skip) t.skip('Bỏ qua: Chưa cấu hình biến môi trường DATABASE_URL trong GitHub Secrets');
-    return;
-  }
+describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', () => {
+  const app = createTestApp();
+  let restoreAi = null;
 
-  try {
-    const healthCheck = await pool.query('SELECT NOW()');
-    if (!healthCheck?.rows?.length) {
-      if (t?.skip) t.skip('Bỏ qua: Không thể kết nối cơ sở dữ liệu');
-      return;
-    }
-  } catch (err) {
-    if (t?.skip) t.skip('Bỏ qua: Kết nối CSDL thất bại (' + err.message + ')');
-    return;
-  }
-
-  // Tự động bảo đảm các bảng Story tồn tại trước khi chạy Integration Test
-  try {
-    await pool.query(`
-      CREATE TABLE IF NOT EXISTS stories (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        author_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        story_type VARCHAR(20) NOT NULL DEFAULT 'image',
-        media_url TEXT,
-        text_content TEXT,
-        background_style JSONB,
-        privacy VARCHAR(20) NOT NULL DEFAULT 'public',
-        expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
-        is_archived BOOLEAN NOT NULL DEFAULT FALSE,
-        is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
-        ai_status VARCHAR(20) NOT NULL DEFAULT 'pending',
-        ai_label VARCHAR(50),
-        ai_confidence FLOAT DEFAULT 0,
-        media_moderation_status VARCHAR(20) DEFAULT 'unreviewed',
-        media_moderation_label VARCHAR(50),
-        media_moderation_safe FLOAT DEFAULT 1.0,
-        media_moderation_nsfw FLOAT DEFAULT 0.0,
-        media_moderation_violence FLOAT DEFAULT 0.0,
-        media_moderation_thresholds JSONB,
-        media_moderation_appealed_at TIMESTAMP WITH TIME ZONE,
-        views_count INT NOT NULL DEFAULT 0,
-        reactions_count INT NOT NULL DEFAULT 0,
-        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-      );
-      CREATE TABLE IF NOT EXISTS story_views (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        story_id UUID NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
-        viewer_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        viewed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-        UNIQUE(story_id, viewer_id)
-      );
-      CREATE TABLE IF NOT EXISTS story_reactions (
-        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-        story_id UUID NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
-        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        reaction_type VARCHAR(20) NOT NULL,
-        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-      );
-
-      -- CI may reuse a pre-video stories table. Keep the integration fixture
-      -- compatible with the current repository without changing assertions or
-      -- requiring a production migration during the test job.
-      ALTER TABLE stories
-        ADD COLUMN IF NOT EXISTS media_thumbnail_url TEXT,
-        ADD COLUMN IF NOT EXISTS media_duration_seconds NUMERIC(10, 3),
-        ADD COLUMN IF NOT EXISTS media_width INTEGER,
-        ADD COLUMN IF NOT EXISTS media_height INTEGER,
-        ADD COLUMN IF NOT EXISTS media_processing_status VARCHAR(30),
-        ADD COLUMN IF NOT EXISTS media_moderation_summary JSONB,
-        ADD COLUMN IF NOT EXISTS media_moderation_reviewed_by UUID,
-        ADD COLUMN IF NOT EXISTS media_moderation_reviewed_at TIMESTAMP WITH TIME ZONE;
-
-      ALTER TABLE posts
-        ADD COLUMN IF NOT EXISTS media_type VARCHAR(20),
-        ADD COLUMN IF NOT EXISTS video_url TEXT,
-        ADD COLUMN IF NOT EXISTS video_thumbnail_url TEXT,
-        ADD COLUMN IF NOT EXISTS video_duration_seconds NUMERIC(10, 3),
-        ADD COLUMN IF NOT EXISTS video_width INTEGER,
-        ADD COLUMN IF NOT EXISTS video_height INTEGER,
-        ADD COLUMN IF NOT EXISTS video_processing_status VARCHAR(30),
-        ADD COLUMN IF NOT EXISTS video_moderation_status VARCHAR(30),
-        ADD COLUMN IF NOT EXISTS video_moderation_label VARCHAR(30),
-        ADD COLUMN IF NOT EXISTS video_moderation_safe NUMERIC(8, 7),
-        ADD COLUMN IF NOT EXISTS video_moderation_nsfw NUMERIC(8, 7),
-        ADD COLUMN IF NOT EXISTS video_moderation_violence NUMERIC(8, 7),
-        ADD COLUMN IF NOT EXISTS video_moderation_thresholds JSONB,
-        ADD COLUMN IF NOT EXISTS video_moderation_summary JSONB;
-    `);
-  } catch (migrationErr) {
-    console.warn('Khởi tạo bảng stories trong test:', migrationErr.message);
-  }
-
-  const storyRepository = createStoryRepository({ pool });
-  const storyService = createStoryService({
-    storyRepository,
-    imageModerationClient: async () => ({
-      decision: 'safe',
-      label: 'safe',
-      scores: { safe: 0.99, violence: 0.01, nsfw: 0.01 },
-    }),
+  beforeEach(async () => {
+    await resetDb();
   });
 
-  // 1. Lấy 2 người dùng mẫu có sẵn trong DB để thực hiện test
-  let usersRes;
-  try {
-    usersRes = await pool.query('SELECT id, full_name, username, status FROM users LIMIT 2');
-  } catch (err) {
-    if (t?.skip) t.skip('Bỏ qua: Lỗi truy vấn bảng users (' + err.message + ')');
-    return;
-  }
-
-  if (!usersRes?.rows || usersRes.rows.length < 2) {
-    if (t?.skip) t.skip('Bỏ qua: Cần ít nhất 2 user mẫu trong database để chạy integration test');
-    return;
-  }
-
-  const author = usersRes.rows[0];
-  const viewer = usersRes.rows[1];
-
-  // Đảm bảo author và viewer là bạn bè để hiển thị trên bảng tin trang chủ feed
-  try {
-    await pool.query(
-      `INSERT INTO friendships (requester_id, addressee_id, status)
-       VALUES ($1, $2, 'accepted')
-       ON CONFLICT (LEAST(requester_id, addressee_id), GREATEST(requester_id, addressee_id))
-       DO UPDATE SET status = 'accepted'`,
-      [author.id, viewer.id]
-    );
-  } catch (err) {}
-
-  let createdStoryId = null;
-
-  try {
-    // 2. Tạo tin văn bản (Text Story)
-    const textStory = await storyService.createStory({
-      user: author,
-      storyType: 'text',
-      textContent: 'Tin chào buổi sáng từ Integration Test!',
-      backgroundStyle: { background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)' },
-      privacy: 'public',
-    });
-
-    assert.ok(textStory.id);
-    createdStoryId = textStory.id;
-    assert.equal(textStory.story_type, 'text');
-    assert.equal(textStory.ai_status, 'approved');
-
-    // Kiểm tra thời hạn: expires_at phải cách created_at xấp xỉ 24 giờ
-    const createdTime = new Date(textStory.created_at).getTime();
-    const expiresTime = new Date(textStory.expires_at).getTime();
-    const diffHours = (expiresTime - createdTime) / (1000 * 60 * 60);
-    assert.ok(Math.abs(diffHours - 24) < 0.1, 'Thời gian tồn tại của tin phải chuẩn xác 24 giờ');
-
-    // 3. Tạo tin Video ngắn (Video Story)
-    const videoStory = await storyService.createStory({
-      user: author,
-      storyType: 'video',
-      mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/test_story.mp4',
-      privacy: 'public',
-    });
-    assert.equal(videoStory.story_type, 'video');
-
-    // 4. Lấy danh sách Feed Stories cho Viewer
-    const feedTrays = await storyService.listFeedStories({ user: viewer });
-    assert.ok(Array.isArray(feedTrays), 'Feed stories phải trả về danh sách mảng');
-
-    const authorTray = feedTrays.find((t) => t.author.id === author.id);
-    assert.ok(authorTray, 'Tác giả phải có mặt trong danh sách Story Tray');
-    assert.ok(authorTray.stories.length >= 2, 'Author phải có ít nhất 2 tin');
-    assert.equal(authorTray.hasUnviewedStories, true, 'Viewer chưa xem nên hasUnviewedStories phải là true');
-
-    // 5. Viewer xem tin
-    const viewRes = await storyService.viewStory({ user: viewer, storyId: createdStoryId });
-    assert.equal(viewRes.success, true);
-
-    // Xem lại lần 2 để kiểm tra tính Idempotent (không tính trùng)
-    const viewAgainRes = await storyService.viewStory({ user: viewer, storyId: createdStoryId });
-    assert.equal(viewAgainRes.recorded, false, 'Xem lại không được tính trùng lượt xem');
-
-    // 6. Tác giả kiểm tra danh sách người đã xem (Viewers List)
-    const viewersList = await storyService.getStoryViewers({ user: author, storyId: createdStoryId });
-    assert.ok(Array.isArray(viewersList));
-    const foundViewer = viewersList.find((v) => v.viewer_id === viewer.id);
-    assert.ok(foundViewer, 'Viewer phải xuất hiện trong danh sách người đã xem của tác giả');
-
-    // Người lạ không được xem danh sách viewers
-    await assert.rejects(
-      () => storyService.getStoryViewers({ user: viewer, storyId: createdStoryId }),
-      (err) => {
-        assert.equal(err.statusCode, 403);
-        return true;
-      }
-    );
-
-    // 7. Viewer thả cảm xúc 'love' cho tin
-    const reactRes = await storyService.reactToStory({
-      user: viewer,
-      storyId: createdStoryId,
-      reactionType: 'love',
-    });
-    assert.equal(reactRes.reactionType, 'love');
-    assert.equal(reactRes.reactionsCount, 1);
-
-    // 8. Tác giả xóa tin
-    const deleteRes = await storyService.deleteStory({ user: author, storyId: createdStoryId });
-    assert.equal(deleteRes, true);
-
-    // Tin đã xóa không còn xuất hiện trong Feed
-    const feedAfterDelete = await storyService.listFeedStories({ user: viewer });
-    const authorTrayAfter = feedAfterDelete.find((t) => t.author.id === author.id);
-    const storyStillExists = authorTrayAfter?.stories.some((s) => s.id === String(createdStoryId));
-    assert.equal(storyStillExists, false, 'Tin đã bị xóa không được xuất hiện trên Feed');
-
-  } finally {
-    // Dọn dẹp dữ liệu test khỏi database
-    if (createdStoryId) {
-      await pool.query('DELETE FROM stories WHERE id = $1', [createdStoryId]);
+  afterEach(() => {
+    if (restoreAi) {
+      restoreAi();
+      restoreAi = null;
     }
-    await pool.query("DELETE FROM stories WHERE text_content = 'Tin chào buổi sáng từ Integration Test!'");
-    await pool.query("DELETE FROM stories WHERE media_url = 'https://res.cloudinary.com/demo/video/upload/v1/test_story.mp4'");
-  }
-});
+  });
 
+  test('Full Stories lifecycle via HTTP + PostgreSQL: create, feed 24h, archive, view dedupe, viewers auth, reactions, widgets & delete', async () => {
+    restoreAi = mockExternalAiServices({
+      imageModeration: {
+        decision: 'safe',
+        label: 'Safe',
+        scores: { safe: 0.99, nsfw: 0.005, violence: 0.005 },
+        images: [{ scores: { safe: 0.99, nsfw: 0.005, violence: 0.005 } }],
+      },
+    });
+
+    // 401 unauth, 400 empty story
+    assert.equal((await request(app).post('/api/stories').send({ storyType: 'text', textContent: 'Hi' })).status, 401);
+    assert.equal(
+      (await request(app).post('/api/stories').set('Authorization', authHeader('user')).send({ storyType: 'text', textContent: '   ' })).status,
+      400
+    );
+
+    // 1. Create text story with interactive poll widget
+    const createRes = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user'))
+      .send({
+        storyType: 'text',
+        textContent: 'Chào buổi tối mọi người trên WINGS!',
+        privacy: 'public',
+        backgroundStyle: {
+          background: 'linear-gradient(135deg, #0064e0, #00b4d8)',
+          widgets: [
+            { id: 'poll-1', type: 'poll', question: 'Bạn thích màu nào?', options: ['Xanh', 'Đỏ'] },
+          ],
+        },
+      });
+    assert.equal(createRes.status, 201, JSON.stringify(createRes.body));
+    const storyId = createRes.body.data.id;
+
+    // Verify DB persistence
+    const dbStory = await pool.query('SELECT id, author_id, ai_status, is_deleted FROM stories WHERE id = $1', [storyId]);
+    assert.equal(dbStory.rowCount, 1);
+    assert.equal(dbStory.rows[0].author_id, USERS.regular.id);
+    assert.equal(dbStory.rows[0].is_deleted, false);
+
+    // 2. Feed 24h, User stories, My archive, and Story detail
+    const feedRes = await request(app)
+      .get('/api/stories/feed')
+      .set('Authorization', authHeader('user'));
+    assert.equal(feedRes.status, 200);
+    assert.ok(
+      feedRes.body.data.some((group) => (group.stories || []).some((s) => String(s.id) === String(storyId)))
+    );
+
+    const userStoriesRes = await request(app)
+      .get(`/api/stories/user/${USERS.regular.id}`)
+      .set('Authorization', authHeader('user2'));
+    assert.equal(userStoriesRes.status, 200);
+    const userStoriesList = Array.isArray(userStoriesRes.body.data)
+      ? userStoriesRes.body.data
+      : (userStoriesRes.body.data?.stories || []);
+    assert.ok(userStoriesList.some((s) => String(s.id) === String(storyId)));
+
+    const archiveRes = await request(app)
+      .get('/api/stories/my-archive')
+      .set('Authorization', authHeader('user'));
+    assert.equal(archiveRes.status, 200);
+    assert.ok(archiveRes.body.data.some((s) => String(s.id) === String(storyId)));
+
+    const detailRes = await request(app)
+      .get(`/api/stories/${storyId}`)
+      .set('Authorization', authHeader('user2'));
+    assert.equal(detailRes.status, 200);
+    assert.equal(String(detailRes.body.data.id), String(storyId));
+
+    const missingRes = await request(app)
+      .get('/api/stories/999999')
+      .set('Authorization', authHeader('user2'));
+    assert.equal(missingRes.status, 404);
+
+    // 3. View story twice by regular2 -> views_count stays 1 (deduplicated)
+    const view1 = await request(app)
+      .post(`/api/stories/${storyId}/view`)
+      .set('Authorization', authHeader('user2'));
+    assert.equal(view1.status, 200);
+
+    const view2 = await request(app)
+      .post(`/api/stories/${storyId}/view`)
+      .set('Authorization', authHeader('user2'));
+    assert.equal(view2.status, 200);
+
+    const dbViews = await pool.query('SELECT views_count FROM stories WHERE id = $1', [storyId]);
+    assert.equal(Number(dbViews.rows[0].views_count), 1);
+
+    // Viewers list: 403 non-author, 200 author
+    const viewersForbidden = await request(app)
+      .get(`/api/stories/${storyId}/viewers`)
+      .set('Authorization', authHeader('user2'));
+    assert.equal(viewersForbidden.status, 403);
+
+    const viewersOk = await request(app)
+      .get(`/api/stories/${storyId}/viewers`)
+      .set('Authorization', authHeader('user'));
+    assert.equal(viewersOk.status, 200);
+    assert.equal(viewersOk.body.data.length, 1);
+
+    // 4. Story Reaction & Widget interaction
+    const reactRes = await request(app)
+      .post(`/api/stories/${storyId}/reactions`)
+      .set('Authorization', authHeader('user2'))
+      .send({ reactionType: 'love' });
+    assert.equal(reactRes.status, 200);
+
+    const interactRes = await request(app)
+      .post(`/api/stories/${storyId}/interact`)
+      .set('Authorization', authHeader('user2'))
+      .send({ widgetType: 'poll', widgetId: 'poll-1', payload: { optionIndex: 0 } });
+    assert.equal(interactRes.status, 200);
+
+    // 5. Delete story: 403 non-author, 200 author + verified soft-deleted in DB
+    const delForbidden = await request(app)
+      .delete(`/api/stories/${storyId}`)
+      .set('Authorization', authHeader('user2'));
+    assert.equal(delForbidden.status, 403);
+
+    const delOk = await request(app)
+      .delete(`/api/stories/${storyId}`)
+      .set('Authorization', authHeader('user'));
+    assert.equal(delOk.status, 200);
+
+    const dbDeleted = await pool.query('SELECT is_deleted FROM stories WHERE id = $1', [storyId]);
+    assert.equal(dbDeleted.rows[0].is_deleted, true);
+  });
+
+  test('Story moderation: Toxic Friendly Nudge, Force Story trust penalty, Violence 403 block, and Image moderation', async () => {
+    restoreAi = mockExternalAiServices({
+      imageModeration: {
+        decision: 'sensitive',
+        label: 'NSFW',
+        scores: { safe: 0.1, nsfw: 0.85, violence: 0.05 },
+        images: [{ scores: { safe: 0.1, nsfw: 0.85, violence: 0.05 } }],
+      },
+    });
+
+    // Toxic without force -> nudge
+    const nudgeRes = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user'))
+      .send({ storyType: 'text', textContent: 'Đồ ngu ngốc quá đi', forcePost: false });
+    assert.equal(nudgeRes.status, 200);
+    assert.equal(nudgeRes.body.nudge, true);
+
+    // Toxic with force -> 201 + trust score penalized
+    const forcedRes = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user'))
+      .send({ storyType: 'text', textContent: 'Đồ ngu ngốc quá đi', forcePost: true });
+    assert.equal(forcedRes.status, 201);
+
+    const scoreAfterToxic = await pool.query('SELECT trust_score FROM users WHERE id = $1', [USERS.regular.id]);
+    assert.ok(Number(scoreAfterToxic.rows[0].trust_score) < 100);
+
+    // Verify trust penalty notification for story violation was delivered (target_post_id = NULL, no FK error)
+    const storyPenaltyNotif = await pool.query(
+      `SELECT type, content, target_post_id FROM notifications
+       WHERE recipient_id = $1 AND type = 'ai_moderation' AND content LIKE '%Điểm uy tín của bạn bị trừ%'
+       ORDER BY id DESC LIMIT 1`,
+      [USERS.regular.id]
+    );
+    assert.equal(storyPenaltyNotif.rowCount, 1);
+    assert.equal(storyPenaltyNotif.rows[0].target_post_id, null);
+
+    // Violence -> 403 blocked
+    const violRes = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user2'))
+      .send({ storyType: 'text', textContent: 'Tao sẽ giết chết mày', forcePost: true });
+    assert.equal(violRes.status, 403);
+
+    const violStoryNotif = await pool.query(
+      `SELECT type, content, target_post_id FROM notifications
+       WHERE recipient_id = $1 AND type = 'ai_moderation' AND content LIKE '%Điểm uy tín của bạn bị trừ%'
+       ORDER BY id DESC LIMIT 1`,
+      [USERS.regular2.id]
+    );
+    assert.equal(violStoryNotif.rowCount, 1);
+    assert.equal(violStoryNotif.rows[0].target_post_id, null);
+
+    // Image story with NSFW sensitive decision
+    const imgStoryRes = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user'))
+      .send({
+        storyType: 'image',
+        mediaUrl: 'https://cdn.wings.test/stories/sensitive.jpg',
+        privacy: 'public',
+      });
+    assert.equal(imgStoryRes.status, 201);
+    assert.equal(imgStoryRes.body.data.mediaModerationStatus, 'sensitive');
+  });
+
+  test('Video story moderation (Cloudinary frames + non-Cloudinary + safe/NSFW/Violence/frame-error), Hate Speech hidden story, mentions, cooldown 403 & duplicate reaction notification', async () => {
+    let mode = 'safe';
+    restoreAi = mockExternalAiServices({
+      imageModeration: async (href, init) => {
+        if (mode === 'error') {
+          throw new Error('EfficientNet timeout');
+        }
+        if (mode === 'nsfw') {
+          return {
+            decision: 'sensitive',
+            label: 'nsfw',
+            scores: { safe: 0.1, nsfw: 0.88, violence: 0.02 },
+            images: [{ scores: { safe: 0.1, nsfw: 0.88, violence: 0.02 } }],
+          };
+        }
+        if (mode === 'violence') {
+          return {
+            decision: 'rejected',
+            label: 'violence',
+            scores: { safe: 0.02, nsfw: 0.03, violence: 0.95 },
+            images: [{ scores: { safe: 0.02, nsfw: 0.03, violence: 0.95 } }],
+          };
+        }
+        return {
+          decision: 'safe',
+          label: 'safe',
+          scores: { safe: 0.97, nsfw: 0.02, violence: 0.01 },
+          images: [{ scores: { safe: 0.97, nsfw: 0.02, violence: 0.01 } }],
+        };
+      },
+    });
+
+    // 400 validation errors: invalid storyType, missing mediaUrl for image/video
+    assert.equal(
+      (await request(app).post('/api/stories').set('Authorization', authHeader('user')).send({ storyType: 'audio', textContent: 'x' })).status,
+      400
+    );
+    assert.equal(
+      (await request(app).post('/api/stories').set('Authorization', authHeader('user')).send({ storyType: 'image' })).status,
+      400
+    );
+    assert.equal(
+      (await request(app).post('/api/stories').set('Authorization', authHeader('user')).send({ storyType: 'video' })).status,
+      400
+    );
+
+    // Anonymous feed & user stories & expired cooldown boundary
+    assert.equal((await request(app).get('/api/stories/feed')).status, 200);
+    assert.equal((await request(app).get(`/api/stories/user/${USERS.regular.id}`)).status, 200);
+
+    // 403 active cooldown user cannot post stories; expired cooldown auto-lifts in DB and allows posting (201)
+    assert.equal(
+      (await request(app).post('/api/stories').set('Authorization', authHeader('cooldown')).send({ storyType: 'text', textContent: 'Xin chào' })).status,
+      403
+    );
+    await pool.query("UPDATE users SET status = 'cooldown', cooldown_until = NOW() - INTERVAL '1 minute' WHERE id = $1", [USERS.cooldown.id]);
+    assert.equal(
+      (await request(app).post('/api/stories').set('Authorization', authHeader('cooldown')).send({ storyType: 'text', textContent: 'Hết cooldown rồi' })).status,
+      201
+    );
+
+    // 1. Safe Cloudinary video story + mention sticker -> creates story_mention notification in DB
+    const safeVideoRes = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user'))
+      .send({
+        storyType: 'video',
+        mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/sample_story.mp4',
+        privacy: 'public',
+        backgroundStyle: {
+          stickers: [
+            { id: 'st-mention', type: 'widget', widgetType: 'mention', userId: USERS.regular2.id },
+          ],
+        },
+      });
+    assert.equal(safeVideoRes.status, 201, JSON.stringify(safeVideoRes.body));
+    const safeVideoId = safeVideoRes.body.data.id;
+
+    const mentionNotif = await pool.query(
+      "SELECT id FROM notifications WHERE recipient_id = $1 AND type = 'story_mention'",
+      [USERS.regular2.id]
+    );
+    assert.equal(mentionNotif.rowCount, 1);
+
+    // Duplicate reactions on same story update existing notification instead of creating duplicates
+    const r1 = await request(app)
+      .post(`/api/stories/${safeVideoId}/reactions`)
+      .set('Authorization', authHeader('user2'))
+      .send({ reactionType: 'like' });
+    assert.equal(r1.status, 200);
+    const r2 = await request(app)
+      .post(`/api/stories/${safeVideoId}/reactions`)
+      .set('Authorization', authHeader('user2'))
+      .send({ reactionType: 'love' });
+    assert.equal(r2.status, 200);
+    const reactNotifs = await pool.query(
+      "SELECT id FROM notifications WHERE recipient_id = $1 AND actor_id = $2 AND type = 'story_reaction'",
+      [USERS.regular.id, USERS.regular2.id]
+    );
+    assert.equal(reactNotifs.rowCount, 1);
+
+    // React to non-existent story -> 404; delete non-existent story -> 404
+    assert.equal(
+      (await request(app).post('/api/stories/999999/reactions').set('Authorization', authHeader('user2')).send({ reactionType: 'like' })).status,
+      404
+    );
+    assert.equal(
+      (await request(app).delete('/api/stories/999999').set('Authorization', authHeader('user'))).status,
+      404
+    );
+
+    // 2. NSFW non-Cloudinary video story -> marked sensitive
+    mode = 'nsfw';
+    const nsfwVideoRes = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user'))
+      .send({
+        storyType: 'video',
+        mediaUrl: 'https://cdn.wings.test/videos/nsfw_clip.mp4',
+        privacy: 'public',
+      });
+    assert.equal(nsfwVideoRes.status, 201);
+    assert.equal(nsfwVideoRes.body.data.mediaModerationStatus, 'sensitive');
+
+    // 3. Frame fetch failure -> graceful fallback to safe
+    mode = 'error';
+    const fallbackVideoRes = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user'))
+      .send({
+        storyType: 'video',
+        mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/timeout_clip.mp4',
+        privacy: 'public',
+      });
+    assert.equal(fallbackVideoRes.status, 201);
+
+    // 4. Violence video-only story -> held hidden (201), and Violence text+video -> nudge (200) + cooldown (403)
+    mode = 'violence';
+    const violVideoOnly = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user2'))
+      .send({
+        storyType: 'video',
+        mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/violent_only.mp4',
+        privacy: 'public',
+      });
+    assert.equal(violVideoOnly.status, 201);
+    assert.equal(violVideoOnly.body.data.mediaModerationStatus, 'rejected_hold');
+
+    const violNudge = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user2'))
+      .send({
+        storyType: 'video',
+        mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/violent_clip.mp4',
+        textContent: 'Tao sẽ đánh chết mày',
+        forcePost: false,
+      });
+    assert.equal(violNudge.status, 200);
+    assert.equal(violNudge.body.nudge, true);
+    assert.equal(violNudge.body.warningType, 'violence');
+
+    const violForced = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user2'))
+      .send({
+        storyType: 'video',
+        mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/violent_clip.mp4',
+        textContent: 'Tao sẽ đánh chết mày',
+        forcePost: true,
+      });
+    assert.equal(violForced.status, 403);
+
+    // 5. Hate Speech text story -> nudge, then forcePost creates hidden story (403 for other viewer, 200 for author)
+    mode = 'safe';
+    const hateNudge = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user'))
+      .send({ storyType: 'text', textContent: 'Đồ súc vật phản động kỳ thị', forcePost: false });
+    assert.equal(hateNudge.status, 200);
+    assert.equal(hateNudge.body.warningType, 'hate_speech');
+
+    const hateForced = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user'))
+      .send({ storyType: 'text', textContent: 'Đồ súc vật phản động kỳ thị', forcePost: true });
+    assert.equal(hateForced.status, 201);
+    const hiddenStoryId = hateForced.body.data.id;
+
+    const hiddenByOther = await request(app)
+      .get(`/api/stories/${hiddenStoryId}`)
+      .set('Authorization', authHeader('moderator'));
+    assert.ok([403, 404].includes(hiddenByOther.status));
+    const dbHiddenStory = await pool.query('SELECT ai_status FROM stories WHERE id = $1', [hiddenStoryId]);
+    assert.equal(dbHiddenStory.rows[0].ai_status, 'hidden');
+
+    const hiddenByOwner = await request(app)
+      .get(`/api/stories/${hiddenStoryId}`)
+      .set('Authorization', authHeader('user'));
+    assert.equal(hiddenByOwner.status, 200);
+
+    // Unauthenticated 401 guards & anonymous viewStory + self-reaction + admin delete another user's story
+    assert.equal((await request(app).get('/api/stories/my-archive')).status, 401);
+    assert.equal((await request(app).get(`/api/stories/${safeVideoId}/viewers`)).status, 401);
+    assert.equal((await request(app).post(`/api/stories/${safeVideoId}/reactions`).send({ reactionType: 'like' })).status, 401);
+    assert.equal((await request(app).post(`/api/stories/${safeVideoId}/interact`).send({ widgetType: 'poll' })).status, 401);
+    assert.equal((await request(app).delete(`/api/stories/${safeVideoId}`)).status, 401);
+
+    // Self-reaction does not create notification; admin can delete another user's story
+    const selfReact = await request(app)
+      .post(`/api/stories/${safeVideoId}/reactions`)
+      .set('Authorization', authHeader('user'))
+      .send({ reactionType: 'wow' });
+    assert.equal(selfReact.status, 200);
+
+    const adminDel = await request(app)
+      .delete(`/api/stories/${safeVideoId}`)
+      .set('Authorization', authHeader('admin'));
+    assert.equal(adminDel.status, 200);
+
+    // Widget interactions: poll (A & B), slider (first & update vote), question, missing story 404, friends privacy & empty user tray
+    const widgetStory = await request(app)
+      .post('/api/stories')
+      .set('Authorization', authHeader('user'))
+      .send({
+        storyType: 'text',
+        textContent: 'Tin tương tác đầy đủ',
+        privacy: 'friends',
+        backgroundStyle: {
+          stickers: [
+            { id: 'st-poll', type: 'widget', widgetType: 'poll' },
+            { id: 'st-slider', type: 'widget', widgetType: 'slider' },
+            { id: 'st-q', type: 'widget', widgetType: 'question' },
+          ],
+        },
+      });
+    assert.equal(widgetStory.status, 201);
+    const wStoryId = widgetStory.body.data.id;
+
+    // Accepted friendship allows user2 to see friends-only story
+    await pool.query(
+      `INSERT INTO friendships (requester_id, addressee_id, status) VALUES ($1, $2, 'accepted')`,
+      [USERS.regular.id, USERS.regular2.id]
+    );
+    const friendFeed = await request(app).get('/api/stories/feed').set('Authorization', authHeader('user2'));
+    assert.equal(friendFeed.status, 200);
+    const friendUserStories = await request(app).get(`/api/stories/user/${USERS.regular.id}`).set('Authorization', authHeader('user2'));
+    assert.equal(friendUserStories.status, 200);
+
+    // User with no active stories returns empty/null tray cleanly
+    const emptyUserStories = await request(app).get(`/api/stories/user/${USERS.admin.id}`).set('Authorization', authHeader('user'));
+    assert.equal(emptyUserStories.status, 200);
+
+    // Poll A (user2) & Poll B (admin), Slider first & updated value, Question answer, missing story 404
+    assert.equal((await request(app).post(`/api/stories/${wStoryId}/interact`).set('Authorization', authHeader('user2')).send({ widgetType: 'poll', stickerId: 'st-poll', option: 'A' })).status, 200);
+    assert.equal((await request(app).post(`/api/stories/${wStoryId}/interact`).set('Authorization', authHeader('admin')).send({ widgetType: 'poll', stickerId: 'st-poll', option: 'B' })).status, 200);
+    assert.equal((await request(app).post(`/api/stories/${wStoryId}/interact`).set('Authorization', authHeader('user2')).send({ widgetType: 'slider', stickerId: 'st-slider', value: 80 })).status, 200);
+    assert.equal((await request(app).post(`/api/stories/${wStoryId}/interact`).set('Authorization', authHeader('user2')).send({ widgetType: 'slider', stickerId: 'st-slider', value: 40 })).status, 200);
+    assert.equal((await request(app).post(`/api/stories/${wStoryId}/interact`).set('Authorization', authHeader('user2')).send({ widgetType: 'question', stickerId: 'st-q', text: 'Câu trả lời thật!' })).status, 200);
+    assert.equal((await request(app).post('/api/stories/999999/interact').set('Authorization', authHeader('user2')).send({ widgetType: 'poll', option: 'A' })).status, 404);
+
+    // Validation & 404/403 guards on story create, react, delete, anonymous view, and hidden story access
+    assert.equal((await request(app).post('/api/stories').set('Authorization', authHeader('user')).send({ storyType: 'audio', textContent: 'bad type' })).status, 400);
+    assert.equal((await request(app).post('/api/stories').set('Authorization', authHeader('user')).send({ storyType: 'image', mediaUrl: '' })).status, 400);
+    assert.equal((await request(app).post('/api/stories').set('Authorization', authHeader('user')).send({ storyType: 'text', textContent: '   ' })).status, 400);
+    assert.equal((await request(app).post('/api/stories/999999/reactions').set('Authorization', authHeader('user2')).send({ reactionType: 'like' })).status, 404);
+    assert.equal((await request(app).delete('/api/stories/999999').set('Authorization', authHeader('user'))).status, 404);
+    assert.equal((await request(app).post(`/api/stories/${wStoryId}/view`)).status, 401);
+
+    // Hidden story: non-author gets 403, admin gets 200
+    const hiddenRow = await pool.query(
+      `INSERT INTO stories (author_id, story_type, text_content, privacy, ai_status, expires_at)
+       VALUES ($1, 'text', 'Tin bị ẩn vi phạm', 'public', 'hidden', NOW() + INTERVAL '24 hours')
+       RETURNING id`,
+      [USERS.regular.id]
+    );
+    const directHiddenStoryId = hiddenRow.rows[0].id;
+    assert.equal((await request(app).get(`/api/stories/${directHiddenStoryId}`).set('Authorization', authHeader('user2'))).status, 404);
+    assert.equal((await request(app).get(`/api/stories/${directHiddenStoryId}`).set('Authorization', authHeader('user'))).status, 200);
+  });
+});
