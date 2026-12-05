@@ -65,6 +65,35 @@ test('Integration Test: Full lifecycle of Stories (Create, Moderation, Feed 24h,
         reaction_type VARCHAR(20) NOT NULL,
         created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
       );
+
+      -- CI may reuse a pre-video stories table. Keep the integration fixture
+      -- compatible with the current repository without changing assertions or
+      -- requiring a production migration during the test job.
+      ALTER TABLE stories
+        ADD COLUMN IF NOT EXISTS media_thumbnail_url TEXT,
+        ADD COLUMN IF NOT EXISTS media_duration_seconds NUMERIC(10, 3),
+        ADD COLUMN IF NOT EXISTS media_width INTEGER,
+        ADD COLUMN IF NOT EXISTS media_height INTEGER,
+        ADD COLUMN IF NOT EXISTS media_processing_status VARCHAR(30),
+        ADD COLUMN IF NOT EXISTS media_moderation_summary JSONB,
+        ADD COLUMN IF NOT EXISTS media_moderation_reviewed_by UUID,
+        ADD COLUMN IF NOT EXISTS media_moderation_reviewed_at TIMESTAMP WITH TIME ZONE;
+
+      ALTER TABLE posts
+        ADD COLUMN IF NOT EXISTS media_type VARCHAR(20),
+        ADD COLUMN IF NOT EXISTS video_url TEXT,
+        ADD COLUMN IF NOT EXISTS video_thumbnail_url TEXT,
+        ADD COLUMN IF NOT EXISTS video_duration_seconds NUMERIC(10, 3),
+        ADD COLUMN IF NOT EXISTS video_width INTEGER,
+        ADD COLUMN IF NOT EXISTS video_height INTEGER,
+        ADD COLUMN IF NOT EXISTS video_processing_status VARCHAR(30),
+        ADD COLUMN IF NOT EXISTS video_moderation_status VARCHAR(30),
+        ADD COLUMN IF NOT EXISTS video_moderation_label VARCHAR(30),
+        ADD COLUMN IF NOT EXISTS video_moderation_safe NUMERIC(8, 7),
+        ADD COLUMN IF NOT EXISTS video_moderation_nsfw NUMERIC(8, 7),
+        ADD COLUMN IF NOT EXISTS video_moderation_violence NUMERIC(8, 7),
+        ADD COLUMN IF NOT EXISTS video_moderation_thresholds JSONB,
+        ADD COLUMN IF NOT EXISTS video_moderation_summary JSONB;
     `);
   } catch (migrationErr) {
     console.warn('Khởi tạo bảng stories trong test:', migrationErr.message);
