@@ -1,20 +1,22 @@
 const API_URL = import.meta.env.VITE_API_URL || '';
 
+function getAutoUserHeader() {
+  try {
+    const rawUser = localStorage.getItem('nexussocial_current_user') || localStorage.getItem('nexussocial_user');
+    if (!rawUser) return {};
+    const parsedUser = JSON.parse(rawUser);
+    return parsedUser?.id ? { 'x-user-id': parsedUser.id } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function request(path, options = {}) {
   const token = localStorage.getItem('nexussocial_token');
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
 
   // Tự động bổ sung x-user-id từ phiên đăng nhập nếu chưa có trong headers
-  let autoUserHeader = {};
-  try {
-    const rawUser = localStorage.getItem('nexussocial_current_user') || localStorage.getItem('nexussocial_user');
-    if (rawUser) {
-      const parsedUser = JSON.parse(rawUser);
-      if (parsedUser?.id) {
-        autoUserHeader = { 'x-user-id': parsedUser.id };
-      }
-    }
-  } catch { }
+  const autoUserHeader = getAutoUserHeader();
 
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
@@ -462,7 +464,7 @@ export async function uploadPostVideo(file, { durationSeconds, width, height } =
   const token = localStorage.getItem('nexussocial_token');
   const response = await fetch(`${API_URL}/api/upload/video`, {
     method: 'POST',
-    headers: { ...(autoUserHeader()), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { ...getAutoUserHeader(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: formData,
   });
   const data = await response.json().catch(() => ({}));
@@ -719,7 +721,7 @@ export async function uploadStoryMedia(file, { durationSeconds, width, height } 
     const response = await fetch(`${API_URL}/api/upload/story-media`, {
       method: 'POST',
       headers: {
-        ...autoUserHeader(),
+        ...getAutoUserHeader(),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: formData,
