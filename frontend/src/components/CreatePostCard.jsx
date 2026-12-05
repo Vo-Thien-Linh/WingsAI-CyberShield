@@ -36,6 +36,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
   const [isAiChecking, setIsAiChecking] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [submitStage, setSubmitStage] = useState('');
   const [aiPreview, setAiPreview] = useState(null);
   const [imageAiPreview, setImageAiPreview] = useState(null);
   const [message, setMessage] = useState('');
@@ -243,6 +244,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
 
     submitLockRef.current = true;
     setIsSubmitting(true);
+    setSubmitStage(videoFile ? 'Đang tải video lên...' : imageFile && !imageUrl ? 'Đang tải ảnh lên...' : 'Đang đăng bài...');
     try {
       let finalImageUrl = imageUrl;
       let finalVideoUrl = null;
@@ -250,14 +252,17 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
       if (videoFile) {
         videoUpload = await uploadPostVideo(videoFile, videoMetadata);
         finalVideoUrl = videoUpload.url;
+        setSubmitStage('Đang xử lý video...');
       }
       if (imageFile && !finalImageUrl) {
         setIsUploadingImage(true);
+        setSubmitStage('Đang tải ảnh lên...');
         finalImageUrl = await uploadPostImage(imageFile);
         setImageUrl(finalImageUrl);
         setIsUploadingImage(false);
       }
 
+      setSubmitStage('Đang đăng bài...');
       const result = await createPost({
         userId: currentUser.id,
         content: content.trim(),
@@ -307,6 +312,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
       submitLockRef.current = false;
       setIsSubmitting(false);
       setIsUploadingImage(false);
+      setSubmitStage('');
     }
   };
 
@@ -582,10 +588,12 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
               type="button"
               onClick={handleSubmit}
               disabled={isBanned || isCooldown || isSubmitting || isUploadingImage || !content.trim()}
-              className="flex items-center gap-2 px-5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed transition duration-150 cursor-pointer"
+              aria-busy={isSubmitting || isUploadingImage}
+              className="flex min-w-[116px] items-center justify-center gap-2 px-5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed transition duration-150 cursor-pointer"
             >
-              <span>{isUploadingImage ? 'Đang tải ảnh...' : isSubmitting ? 'Đang đăng...' : 'Đăng bài'}</span>
-              <Send className="w-3.5 h-3.5" />
+              {(isSubmitting || isUploadingImage) && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />}
+              <span>{isUploadingImage ? 'Đang tải ảnh...' : submitStage || (isSubmitting ? 'Đang đăng bài...' : 'Đăng bài')}</span>
+              {!isSubmitting && !isUploadingImage && <Send className="w-3.5 h-3.5" />}
             </button>
           </div>
         </div>

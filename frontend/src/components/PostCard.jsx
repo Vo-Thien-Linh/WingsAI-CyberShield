@@ -1345,7 +1345,7 @@ export default function PostCard({
               />
             </div>
           )}
-          {post.video?.url && !adminVideoReviewStatus && (
+          {post.video?.url && (!adminVideoReviewStatus || (isAuthor && postVideoStatus === 'pending_review')) && (
             <div className="min-w-0 w-full bg-black border-y border-slate-100 dark:border-slate-800 flex items-center justify-center relative">
               <video
                 src={post.video.url}
