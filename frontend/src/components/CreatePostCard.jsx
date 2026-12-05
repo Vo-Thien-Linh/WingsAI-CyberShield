@@ -1,6 +1,6 @@
 import { useRef, useState, useEffect } from 'react';
 import { Image, Sparkles, Send, CheckCircle2, AlertTriangle, Lock, Timer, Globe, Users, ShieldAlert, ShieldCheck, Clock, Loader2, Radio } from 'lucide-react';
-import { createPost, previewPostImage, uploadPostImage } from '../api/client';
+import { createPost, previewPostImage, uploadPostImage, uploadPostVideo } from '../api/client';
 import { DEFAULT_AVATAR } from '../constants/defaults';
 import ImagePreview from './ImagePreview';
 import FriendlyNudgeModal from './FriendlyNudgeModal';
@@ -28,11 +28,15 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
   const [imageUrl, setImageUrl] = useState('');
   const [imagePreview, setImagePreview] = useState('');
   const [imageFile, setImageFile] = useState(null);
+  const [videoFile, setVideoFile] = useState(null);
+  const [videoPreview, setVideoPreview] = useState('');
+  const [videoMetadata, setVideoMetadata] = useState({ durationSeconds: null, width: null, height: null });
   const [privacy, setPrivacy] = useState(() => normalizePostPrivacy(currentUser?.settings?.post_default_privacy || getInitialDefaultPrivacy()));
   const [showImageInput, setShowImageInput] = useState(false);
   const [isAiChecking, setIsAiChecking] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [submitStage, setSubmitStage] = useState('');
   const [aiPreview, setAiPreview] = useState(null);
   const [imageAiPreview, setImageAiPreview] = useState(null);
   const [message, setMessage] = useState('');
@@ -155,6 +159,29 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
     if (!file) return;
 
     setErrorMessage('');
+    if (file.type.startsWith('video/')) {
+      setErrorMessage('');
+      const preview = URL.createObjectURL(file);
+      const probe = document.createElement('video');
+      probe.preload = 'metadata';
+      probe.onloadedmetadata = () => {
+        const durationSeconds = Number(probe.duration);
+        if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > 120) {
+          setErrorMessage('Video bài viết không được dài quá 120 giây');
+          URL.revokeObjectURL(preview);
+          return;
+        }
+        setVideoFile(file);
+        setVideoPreview(preview);
+        setVideoMetadata({ durationSeconds, width: probe.videoWidth || null, height: probe.videoHeight || null });
+        setImageFile(null);
+        setImageUrl('');
+        setImagePreview('');
+      };
+      probe.onerror = () => setErrorMessage('Không thể đọc metadata video');
+      probe.src = preview;
+      return;
+    }
     const validation = validateImageFile(file);
     if (!validation.valid) {
       setImageUrl('');
@@ -166,6 +193,9 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
 
     setImagePreview(URL.createObjectURL(file));
     setImageFile(file);
+    setVideoFile(null);
+    setVideoPreview('');
+    setVideoMetadata({ durationSeconds: null, width: null, height: null });
     setIsUploadingImage(true);
     setImageAiPreview(null);
 
@@ -214,19 +244,34 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
 
     submitLockRef.current = true;
     setIsSubmitting(true);
+    setSubmitStage(videoFile ? 'Đang tải video lên...' : imageFile && !imageUrl ? 'Đang tải ảnh lên...' : 'Đang đăng bài...');
     try {
       let finalImageUrl = imageUrl;
+      let finalVideoUrl = null;
+      let videoUpload = null;
+      if (videoFile) {
+        videoUpload = await uploadPostVideo(videoFile, videoMetadata);
+        finalVideoUrl = videoUpload.url;
+        setSubmitStage('Đang xử lý video...');
+      }
       if (imageFile && !finalImageUrl) {
         setIsUploadingImage(true);
+        setSubmitStage('Đang tải ảnh lên...');
         finalImageUrl = await uploadPostImage(imageFile);
         setImageUrl(finalImageUrl);
         setIsUploadingImage(false);
       }
 
+      setSubmitStage('Đang đăng bài...');
       const result = await createPost({
         userId: currentUser.id,
         content: content.trim(),
         imageUrl: finalImageUrl || null,
+        videoUrl: finalVideoUrl,
+        videoThumbnailUrl: videoUpload?.thumbnailUrl || null,
+        videoDurationSeconds: videoMetadata.durationSeconds,
+        videoWidth: videoMetadata.width,
+        videoHeight: videoMetadata.height,
         privacy,
         forcePost,
       });
@@ -247,6 +292,9 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
       setImageUrl('');
       setImagePreview('');
       setImageFile(null);
+      setVideoFile(null);
+      setVideoPreview('');
+      setVideoMetadata({ durationSeconds: null, width: null, height: null });
       setImageAiPreview(null);
       setShowImageInput(false);
       setAiPreview(null);
@@ -264,6 +312,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
       submitLockRef.current = false;
       setIsSubmitting(false);
       setIsUploadingImage(false);
+      setSubmitStage('');
     }
   };
 
@@ -382,7 +431,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
               <input
                 ref={imageInputRef}
                 type="file"
-                accept="image/jpeg,image/png,image/webp,image/gif"
+                accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/x-m4v"
                 onChange={handleImageChange}
                 className="sr-only"
                 tabIndex={-1}
@@ -395,10 +444,19 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
                   setImageUrl('');
                   setImagePreview('');
                   setImageFile(null);
+                  setVideoFile(null);
+                  setVideoPreview('');
+                  setVideoMetadata({ durationSeconds: null, width: null, height: null });
                   setImageAiPreview(null);
                   if (imageInputRef.current) imageInputRef.current.value = '';
                 }}
               />
+              {videoPreview && (
+                <div className="relative mt-2 overflow-hidden rounded-lg border border-slate-200 bg-black">
+                  <video src={videoPreview} controls playsInline className="max-h-64 w-full object-contain" />
+                  <button type="button" className="absolute right-2 top-2 rounded bg-black/70 px-2 py-1 text-xs text-white" onClick={() => { setVideoFile(null); setVideoPreview(''); setVideoMetadata({ durationSeconds: null, width: null, height: null }); if (imageInputRef.current) imageInputRef.current.value = ''; }}>Xóa</button>
+                </div>
+              )}
             </div>
           )}
 
@@ -530,10 +588,12 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
               type="button"
               onClick={handleSubmit}
               disabled={isBanned || isCooldown || isSubmitting || isUploadingImage || !content.trim()}
-              className="flex items-center gap-2 px-5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed transition duration-150 cursor-pointer"
+              aria-busy={isSubmitting || isUploadingImage}
+              className="flex min-w-[116px] items-center justify-center gap-2 px-5 py-2 text-xs font-semibold bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs hover:shadow-md disabled:opacity-50 disabled:cursor-not-allowed transition duration-150 cursor-pointer"
             >
-              <span>{isUploadingImage ? 'Đang tải ảnh...' : isSubmitting ? 'Đang đăng...' : 'Đăng bài'}</span>
-              <Send className="w-3.5 h-3.5" />
+              {(isSubmitting || isUploadingImage) && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />}
+              <span>{isUploadingImage ? 'Đang tải ảnh...' : submitStage || (isSubmitting ? 'Đang đăng bài...' : 'Đăng bài')}</span>
+              {!isSubmitting && !isUploadingImage && <Send className="w-3.5 h-3.5" />}
             </button>
           </div>
         </div>

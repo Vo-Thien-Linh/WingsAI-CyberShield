@@ -328,7 +328,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       404
     );
 
-    // 2. NSFW non-Cloudinary video story -> marked sensitive
+    // 2. NSFW non-Cloudinary video story -> stored hidden for the owner/admin
     mode = 'nsfw';
     const nsfwVideoRes = await request(app)
       .post('/api/stories')
@@ -339,9 +339,10 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
         privacy: 'public',
       });
     assert.equal(nsfwVideoRes.status, 201);
-    assert.equal(nsfwVideoRes.body.data.mediaModerationStatus, 'sensitive');
+    assert.equal(nsfwVideoRes.body.data.mediaModerationStatus, 'hidden');
+    assert.equal(nsfwVideoRes.body.data.ai_status, 'hidden');
 
-    // 3. Frame fetch failure -> graceful fallback to safe
+    // 3. Frame fetch failure -> fail-closed pending review
     mode = 'error';
     const fallbackVideoRes = await request(app)
       .post('/api/stories')
@@ -352,6 +353,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
         privacy: 'public',
       });
     assert.equal(fallbackVideoRes.status, 201);
+    assert.equal(fallbackVideoRes.body.data.mediaProcessingStatus, 'pending_review');
 
     // 4. Violence video-only story -> held hidden (201), and Violence text+video -> nudge (200) + cooldown (403)
     mode = 'violence';

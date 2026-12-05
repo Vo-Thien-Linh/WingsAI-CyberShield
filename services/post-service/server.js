@@ -61,6 +61,7 @@ app.use((err, _req, res, _next) => {
   res.status(err.statusCode || 500).json({
     service: 'post-service',
     success: false,
+    code: err.code,
     message: err.statusCode ? err.message : 'Lỗi hệ thống Post Service'
   });
 });

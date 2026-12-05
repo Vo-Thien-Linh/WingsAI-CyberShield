@@ -135,7 +135,7 @@ describe('Notifications, Stories, Posts, Reactions and Upload controllers unit t
       res = makeRes(); await uploadController.uploadImage({ user: { id: U1 }, file: { filename: 'bad/a', path: 'https://res.cloudinary.com/a.png' } }, res); assert.equal(res.statusCode, 503);
       res = makeRes(); uploadController.uploadStoryMedia({}, res); assert.equal(res.statusCode, 400);
       res = makeRes(); uploadController.uploadStoryMedia({ file: { filename: 's1', path: 'https://res.cloudinary.com/s1.png', mimetype: 'image/png', size: 10 } }, res); assert.equal(res.body.mediaType, 'image');
-      res = makeRes(); uploadController.uploadStoryMedia({ file: { filename: 's2', path: 'https://res.cloudinary.com/s2.mp4', mimetype: 'video/mp4', size: 20 } }, res); assert.equal(res.body.mediaType, 'video');
+      res = makeRes(); uploadController.uploadStoryMedia({ body: { durationSeconds: '5' }, file: { filename: 's2', path: 'https://res.cloudinary.com/s2.mp4', mimetype: 'video/mp4', size: 20 } }, res); assert.equal(res.body.mediaType, 'video');
     } finally {
       cloudinary.uploader.destroy = origDestroy;
       process.env.CLOUDINARY_API_SECRET = prevSecret;

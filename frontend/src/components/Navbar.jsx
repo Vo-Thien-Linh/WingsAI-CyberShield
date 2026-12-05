@@ -92,6 +92,7 @@ export default function Navbar({
                 clientPosts={clientPosts}
                 activeFilterQuery={activeFilterQuery}
                 onClearFilter={onClearFilter}
+                currentUser={currentUser}
               />
             </div>
           </div>
@@ -434,6 +435,7 @@ export default function Navbar({
             clientPosts={clientPosts}
             activeFilterQuery={activeFilterQuery}
             onClearFilter={onClearFilter}
+            currentUser={currentUser}
           />
         </div>
       )}

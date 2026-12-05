@@ -944,8 +944,10 @@ export default function PostCard({
   }
   const isToxicText = (post.ai_label === 'Toxic' || post.aiLabel === 'Toxic' || post.aiStatus?.label === 'Toxic') && post.ai_status !== 'hidden';
   const postImageStatus = post.imageModeration?.status || post.image_moderation_status;
+  const postVideoStatus = post.video?.moderationStatus || post.video_moderation_status || post.video?.processingStatus || post.video_processing_status;
   const adminImageReviewStatus = ['rejected_admin', 'appeal_pending', 'pending_review', 'rejected_hold'].includes(postImageStatus);
-  const isNsfwImage = adminImageReviewStatus || ((postImageStatus === 'sensitive' || post.image_label === 'NSFW' || post.imageLabel === 'NSFW' || post.image_moderation_status === 'sensitive') && post.ai_status !== 'hidden');
+  const adminVideoReviewStatus = ['rejected_admin', 'pending_review', 'rejected_hold'].includes(postVideoStatus);
+  const isNsfwImage = adminImageReviewStatus || adminVideoReviewStatus || ((postImageStatus === 'sensitive' || postVideoStatus === 'sensitive' || post.image_label === 'NSFW' || post.imageLabel === 'NSFW' || post.image_moderation_status === 'sensitive') && post.ai_status !== 'hidden');
   const isSensitivePost = isToxicText || isNsfwImage;
   const hidePostContent = shouldHideContentForViewer({ isAuthor, status: postImageStatus, isSensitive: isSensitivePost });
 
@@ -1271,7 +1273,7 @@ export default function PostCard({
         <>
           {/* Nội dung bài viết */}
           <div className="px-4 sm:px-5 pb-3">
-            {post.imageModeration?.status === 'pending_review' && post.author?.id === currentUser?.id && (
+            {(post.imageModeration?.status === 'pending_review' || postVideoStatus === 'pending_review') && post.author?.id === currentUser?.id && (
               <div className="mb-2 inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">{getModerationNoticeText('post', 'pending_review')}</div>
             )}
             {post.imageModeration?.status === 'rejected_hold' && post.author?.id === currentUser?.id && (
@@ -1289,6 +1291,11 @@ export default function PostCard({
             {isAuthor && postImageStatus === 'sensitive' && (
               <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
                 {post.imageModeration?.noticeText || getModerationNoticeText('post', 'sensitive')}
+              </div>
+            )}
+            {isAuthor && postVideoStatus === 'sensitive' && (
+              <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                {getModerationNoticeText('post', 'sensitive')}
               </div>
             )}
             
@@ -1334,6 +1341,18 @@ export default function PostCard({
                 alt="Ảnh đính kèm bài viết" 
                 loading="lazy"
                 decoding="async"
+                className="block h-auto max-h-[75vh] w-full object-contain"
+              />
+            </div>
+          )}
+          {post.video?.url && (!adminVideoReviewStatus || (isAuthor && postVideoStatus === 'pending_review')) && (
+            <div className="min-w-0 w-full bg-black border-y border-slate-100 dark:border-slate-800 flex items-center justify-center relative">
+              <video
+                src={post.video.url}
+                poster={post.video.thumbnailUrl || undefined}
+                controls
+                playsInline
+                preload="metadata"
                 className="block h-auto max-h-[75vh] w-full object-contain"
               />
             </div>

@@ -571,6 +571,11 @@ export default function StoryViewerModal({
   useEffect(() => {
     if (!isOpen || isEffectivePaused || !currentStory) return;
 
+    if (currentStory.storyType === 'video' || currentStory.story_type === 'video') {
+      // Video progress is driven by the media element's timeupdate event.
+      return undefined;
+    }
+
     const duration = storyMusic?.duration 
       ? Number(storyMusic.duration) * 1000 
       : (currentStory.storyType === 'video' ? 15000 : 5000);
@@ -588,7 +593,14 @@ export default function StoryViewerModal({
     }, interval);
 
     return () => clearInterval(progressTimerRef.current);
-  }, [isOpen, currentIndex, isEffectivePaused, currentStory?.id, storyMusic?.duration]);
+  }, [isOpen, currentIndex, isEffectivePaused, currentStory?.id, currentStory?.storyType, currentStory?.story_type, storyMusic?.duration]);
+
+  const handleVideoTimeUpdate = (event) => {
+    const duration = Number(event.currentTarget.duration);
+    if (Number.isFinite(duration) && duration > 0) {
+      setProgress(Math.min(100, (event.currentTarget.currentTime / duration) * 100));
+    }
+  };
 
   if (!isOpen || !currentStory) return null;
 
@@ -1438,10 +1450,12 @@ export default function StoryViewerModal({
               <video 
                 ref={videoRef}
                 src={currentStory.mediaUrl}
+                poster={currentStory.mediaThumbnailUrl || currentStory.media_thumbnail_url || undefined}
                 autoPlay
                 playsInline
-                loop
                 muted={isMuted || currentStory.backgroundStyle?.isMuted || false}
+                onTimeUpdate={handleVideoTimeUpdate}
+                onEnded={handleNextStory}
                 className={`relative z-10 w-full h-full transition-all duration-200 ${
                   currentStory.backgroundStyle?.fitMode === 'cover' ? 'object-cover' : 'object-contain'
                 }`}

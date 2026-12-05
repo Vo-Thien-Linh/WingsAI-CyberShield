@@ -1,7 +1,37 @@
 import { formatRelativeTime } from '../utils/timeAgo';
 import { areImageReviewActionsDisabled, getPreviousImageDecisionLabel } from '../utils/imageModerationReviewLogic';
 import { exportUncertainItemsToExcel, exportUncertainItemsToCSV } from '../utils/exportUtils';
+import { useState } from 'react';
 import { Download, FileSpreadsheet, FileText } from 'lucide-react';
+
+function ModerationVideo({ item }) {
+  const [state, setState] = useState('loading');
+  return (
+    <div className="relative h-64 w-full bg-slate-950">
+      <video
+        src={item.videoUrl}
+        poster={item.videoThumbnailUrl || item.imageUrl || undefined}
+        controls
+        playsInline
+        preload="metadata"
+        onLoadedData={() => setState('ready')}
+        onError={() => setState('error')}
+        className="h-64 w-full object-contain"
+        aria-label="Video đang được duyệt"
+      />
+      {state === 'loading' && (
+        <span className="pointer-events-none absolute inset-x-0 bottom-2 mx-auto w-fit rounded bg-black/70 px-2 py-1 text-xs text-white" role="status">
+          Đang tải video...
+        </span>
+      )}
+      {state === 'error' && (
+        <span className="pointer-events-none absolute inset-x-0 bottom-2 mx-auto w-fit rounded bg-rose-700/90 px-2 py-1 text-xs text-white" role="alert">
+          Không thể phát video
+        </span>
+      )}
+    </div>
+  );
+}
 
 export default function ImageModerationQueue({ items = [], stage, pendingKey, onDecision, emptyText }) {
   const isFirstReview = stage === 'first';
@@ -69,9 +99,14 @@ export default function ImageModerationQueue({ items = [], stage, pendingKey, on
             const busy = pendingKey === key;
             const anyPending = areImageReviewActionsDisabled(pendingKey);
             const scores = item.modelScores || {};
+            const isVideo = item.mediaType === 'video' || Boolean(item.videoUrl);
             return (
               <article key={key} className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-                {item.imageUrl && <img src={item.imageUrl} alt="Ảnh đang được duyệt" className="h-64 w-full bg-slate-100 object-contain" />}
+                {isVideo && item.videoUrl ? (
+                  <ModerationVideo item={item} />
+                ) : item.imageUrl ? (
+                  <img src={item.imageUrl} alt="Ảnh đang được duyệt" className="h-64 w-full bg-slate-100 object-contain" />
+                ) : null}
                 <div className="space-y-3 p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div>

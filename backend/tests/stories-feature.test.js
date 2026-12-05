@@ -22,7 +22,7 @@ test('moderateStoryMedia: correctly aggregates violence and nsfw scores across v
       return {
         decision: 'rejected_hold',
         label: 'violence',
-        scores: { safe: 0.1, nsfw: 0.05, violence: 0.88 },
+        scores: { safe: 0.07, nsfw: 0.05, violence: 0.88 },
       };
     }
     return {
