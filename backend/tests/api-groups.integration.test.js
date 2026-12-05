@@ -726,8 +726,10 @@ describe('Community Groups Router (/api/groups/*) Real HTTP + PostgreSQL Integra
 
     // 1. Manual mode: member submits Violence post -> owner tries to APPROVE -> system auto-rejects & penalizes moderator + cooldown!
     const prevEnv = process.env.NODE_ENV;
+    const prevNodeTestCtx = process.env.NODE_TEST_CONTEXT;
     try {
       process.env.NODE_ENV = 'development';
+      delete process.env.NODE_TEST_CONTEXT;
 
       textLabel = 'Violence';
       const flaggedPending = await request(app)
@@ -759,14 +761,15 @@ describe('Community Groups Router (/api/groups/*) Real HTTP + PostgreSQL Integra
         409
       );
 
-      // Clear user2 cooldown so user2 can test automatic mode & appeals
-      await pool.query("UPDATE users SET status = 'active', cooldown_until = NULL WHERE id = $1", [USERS.regular2.id]);
+      // Clear owner & user2 cooldown so owner can switch approval mode and user2 can test automatic mode & appeals
+      await pool.query("UPDATE users SET status = 'active', cooldown_until = NULL WHERE id IN ($1, $2)", [USERS.regular.id, USERS.regular2.id]);
 
       // 2. Switch to automatic mode -> test autoPostApproved, autoPostRejected, adminPostRejected
-      await request(app)
+      const modeRes = await request(app)
         .put(`/api/groups/${groupId}/post-approval-mode`)
         .set('Authorization', authHeader('user'))
         .send({ postApprovalMode: 'automatic' });
+      assert.equal(modeRes.status, 200);
 
       textLabel = 'Normal';
       const autoOk = await request(app)
@@ -838,6 +841,9 @@ describe('Community Groups Router (/api/groups/*) Real HTTP + PostgreSQL Integra
       assert.equal(modDel.status, 200);
     } finally {
       process.env.NODE_ENV = prevEnv;
+      if (prevNodeTestCtx !== undefined) {
+        process.env.NODE_TEST_CONTEXT = prevNodeTestCtx;
+      }
     }
   });
 });

@@ -110,7 +110,22 @@ def test_image_moderation_config_policy_and_ai_fallbacks(monkeypatch):
         assert ai_svc.predict_vi_content("hôm nay vui")["label"] == "Normal"
 
         monkeypatch.setattr(builtins, "__import__", real_import)
-        import transformers
+        try:
+            import transformers
+        except ImportError:
+            import sys
+            fake_torch_mod = types.ModuleType("torch")
+            fake_torch_nn = types.ModuleType("torch.nn")
+            fake_torch_nn_f = types.ModuleType("torch.nn.functional")
+            fake_torch_nn.functional = fake_torch_nn_f
+            fake_torch_mod.nn = fake_torch_nn
+            transformers = types.ModuleType("transformers")
+            transformers.AutoTokenizer = type("AutoTokenizer", (), {})
+            transformers.AutoModelForSequenceClassification = type("AutoModelForSequenceClassification", (), {})
+            monkeypatch.setitem(sys.modules, "torch", fake_torch_mod)
+            monkeypatch.setitem(sys.modules, "torch.nn", fake_torch_nn)
+            monkeypatch.setitem(sys.modules, "torch.nn.functional", fake_torch_nn_f)
+            monkeypatch.setitem(sys.modules, "transformers", transformers)
         monkeypatch.setattr(
             transformers.AutoTokenizer,
             "from_pretrained",
