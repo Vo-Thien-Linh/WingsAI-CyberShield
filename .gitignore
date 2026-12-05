@@ -48,3 +48,7 @@ htmlcov-integration/
 # Binaries
 *.exe
 
+# E2E Selenium tests
+e2e/.venv/
+e2e/reports/
+
