@@ -10272,6 +10272,52 @@
           ]
         },
         {
+          "name": "9.3c [Negative 5xx] ID thông báo sai kiểu BIGINT -> 500",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/invalid_bigint_id/read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "invalid_bigint_id",
+                "read"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tempUserToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Lỗi hệ thống / cast BIGINT (500)', () => pm.response.to.have.status(500));"
+                ]
+              }
+            }
+          ]
+        },
+        {
           "name": "9.4 Xóa 1 thông báo (DELETE /:id)",
           "request": {
             "method": "DELETE",
