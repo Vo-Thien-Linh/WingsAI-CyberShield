@@ -6,63 +6,12 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webelement import WebElement
 
 from config import settings
+from locators.feed_locators import FeedLocators
 from pages.base_page import BasePage, Locator
 
 
-class FeedPage(BasePage):
+class FeedPage(BasePage, FeedLocators):
     """Đóng gói các thao tác trên CreatePostCard, FriendlyNudgeModal, PostCard và CommentModal."""
-
-    # --- Khung soạn bài viết (CreatePostCard) ---
-    COMPOSER_TEXTAREA: Locator = (
-        By.XPATH,
-        "//form[.//span[normalize-space()='Đăng bài' or normalize-space()='Đang đăng...']]//textarea",
-    )
-    SUBMIT_POST_BTN: Locator = (
-        By.XPATH,
-        "//form//button[.//span[normalize-space()='Đăng bài']]",
-    )
-    POST_SUCCESS_BANNER: Locator = (
-        By.XPATH,
-        "//form//div[contains(@class, 'bg-emerald-50') and contains(normalize-space(), 'Đăng bài thành công')]",
-    )
-
-    # --- Hộp thoại Cảnh báo Kiểm duyệt AI (FriendlyNudgeModal) ---
-    NUDGE_MODAL_TITLE: Locator = (
-        By.XPATH,
-        "//h3[contains(normalize-space(), 'Nhắc nhở nhẹ nhàng từ AI')]",
-    )
-    NUDGE_MODAL_CONTAINER: Locator = (
-        By.XPATH,
-        "//div[.//h3[contains(normalize-space(), 'Nhắc nhở nhẹ nhàng từ AI')] and .//button[contains(normalize-space(), 'Chỉnh sửa lại')]]",
-    )
-    NUDGE_FORCE_POST_BTN: Locator = (
-        By.XPATH,
-        "//button[normalize-space()='Vẫn tiếp tục đăng']",
-    )
-    NUDGE_EDIT_BTN: Locator = (
-        By.XPATH,
-        "//button[contains(normalize-space(), 'Chỉnh sửa lại')]",
-    )
-
-    # --- Hộp thoại Bình luận bài viết (Comment Modal) ---
-    COMMENT_MODAL_CLOSE_BTN: Locator = (
-        By.XPATH,
-        "//button[@aria-label='Đóng hộp thoại bình luận']",
-    )
-    COMMENT_MODAL_INPUT: Locator = (
-        By.XPATH,
-        "//div[.//button[@aria-label='Đóng hộp thoại bình luận']]//input[contains(@placeholder, 'Bình luận dưới tên') or contains(@placeholder, 'Viết bình luận')]",
-    )
-    COMMENT_MODAL_SEND_BTN: Locator = (
-        By.XPATH,
-        "//div[.//button[@aria-label='Đóng hộp thoại bình luận']]//button[@aria-label='Gửi bình luận']",
-    )
-
-    # --- Thông báo nổi (NotificationToast) khi AI ẩn bài ---
-    AI_MODERATION_TOAST: Locator = (
-        By.XPATH,
-        "//*[contains(normalize-space(), 'đã bị AI ẩn') or contains(normalize-space(), 'vi phạm chính sách')]",
-    )
 
     def post_card_locator(self, unique_text: str) -> Locator:
         """Định vị thẻ bài viết ngoài Bảng tin (có id='post-<id>') chứa đoạn văn bản duy nhất."""

@@ -5,32 +5,12 @@ from __future__ import annotations
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 
+from locators.message_locators import MessageLocators
 from pages.base_page import BasePage, Locator
 
 
-class MessagePage(BasePage):
+class MessagePage(BasePage, MessageLocators):
     """Đóng gói thao tác mở hội thoại 1-1, gửi tin nhắn và thu hồi tin nhắn realtime."""
-
-    NAV_MESSAGES_TAB: Locator = (By.XPATH, "//header//button[@title='Tin nhắn']")
-    NAV_FRIENDS_TAB: Locator = (By.XPATH, "//header//button[@title='Bạn bè']")
-    FRIENDS_ALL_TAB: Locator = (By.XPATH, "//button[contains(normalize-space(), 'Tất cả bạn bè')]")
-
-    CHAT_INPUT: Locator = (By.XPATH, "//input[contains(@placeholder, 'Nhắn tin cho')]")
-    CHAT_SEND_BTN: Locator = (
-        By.XPATH,
-        "//form//button[@type='submit' and contains(@title, 'Gửi tin nhắn')]",
-    )
-
-    RECALL_MODAL_HEADING: Locator = (By.XPATH, "//h3[normalize-space()='Thu hồi tin nhắn?']")
-    RECALL_CONFIRM_BTN: Locator = (
-        By.XPATH,
-        "//div[contains(@class, 'max-w-sm') and .//h3[normalize-space()='Thu hồi tin nhắn?']]"
-        "//button[contains(@class, 'bg-rose-600') and .//span[normalize-space()='Thu hồi']]",
-    )
-    RECALLED_PLACEHOLDER: Locator = (
-        By.XPATH,
-        "//div[contains(@class, 'group/bubble')]//span[normalize-space()='Tin nhắn đã được thu hồi']",
-    )
 
     def open_direct_chat_with(self, friend_full_name: str) -> None:
         """

@@ -1,80 +1,123 @@
-# WINGS CyberShield — Bộ Kiểm Thử E2E Tự Động Bằng Selenium
+# Bộ Kiểm Thử Tự Động E2E Selenium — WINGS CyberShield
 
-Bộ kiểm thử End-to-End (E2E) viết theo kiến trúc **Page Object Model (POM)** bằng **Python + Pytest + Selenium 4 + pytest-html**, tự động chụp ảnh bằng chứng sau mỗi mốc/luồng và xuất báo cáo HTML tự chứa ảnh (`--self-contained-html`), chạy được trên mọi máy (Windows / macOS / Linux) mà không cần tải thủ công `chromedriver.exe`.
-
----
-
-## 1. Danh sách 6 luồng kiểm thử E2E
-
-| Mã luồng | File test | Nội dung kiểm thử |
-| :--- | :--- | :--- |
-| **E2E-01** | `tests/test_e2e_01_auth.py` | Đăng nhập sai mật khẩu báo lỗi → Đăng ký tài khoản mới + xác thực OTP 6 số → Đăng nhập tài khoản mới → Đăng xuất & đăng nhập tài khoản Seed |
-| **E2E-02** | `tests/test_e2e_02_post_ai_moderation.py` | Đăng bài sạch lên Bảng tin → Thả cảm xúc & Bình luận → Đăng bài vi phạm kích hoạt cảnh báo AI (`FriendlyNudgeModal`) và bị giữ/ẩn khỏi Bảng tin công khai |
-| **E2E-03** | `tests/test_e2e_03_community_group.py` | Chủ nhóm tạo Community Group riêng tư (duyệt bài thủ công) → Thành viên xin tham gia → Chủ nhóm duyệt thành viên → Thành viên gửi bài chờ duyệt → Chủ nhóm duyệt bài lên bảng tin nhóm |
-| **E2E-04** | `tests/test_e2e_04_direct_message_recall.py` | Nhắn tin 1-1 realtime hai chiều giữa 2 tài khoản → Thu hồi tin nhắn & kiểm chứng đồng bộ trạng thái `Tin nhắn đã được thu hồi` ở cả 2 phía |
-| **E2E-05** | `tests/test_e2e_05_story_and_notification.py` | Đăng Story văn bản → Người khác xem Story và thả cảm xúc Yêu thích → Chủ Story nhận Notification tương tác trên giao diện Thông báo |
-| **E2E-06** | `tests/test_e2e_06_report_appeal_admin.py` | User gửi Báo cáo bài viết (`ReportModal`) + gửi Đơn khiếu nại phán quyết AI (`AppealModal`) → Admin đăng nhập Khu vực kiểm duyệt (`ModeratorView`) xử lý cả Khiếu nại lẫn Báo cáo |
+Bộ test End-to-End (E2E) phủ đầy đủ 6 luồng nghiệp vụ trọng tâm của hệ thống **WINGS** trên môi trường **Staging**, áp dụng **Page Object Model (Locator / Page / Test)**, **Explicit Wait (`WebDriverWait`)**, **0 `time.sleep`**, tự động chụp ảnh bằng chứng theo từng luồng và xuất **HTML Report** tự chứa (`e2e/reports/e2e_report.html`).
 
 ---
 
-## 2. Yêu cầu môi trường trên máy bất kỳ
+## 1. Danh sách 6 luồng E2E
 
-1. **Docker Desktop** (để chạy PostgreSQL Staging)
-2. **Google Chrome** phiên bản mới (Selenium Manager 4.x tự tải ChromeDriver tương thích, **không cần cài tay**)
-3. **Python 3.10+** (có trong `PATH`)
-4. Môi trường **Staging** đang chạy bằng script ở thư mục gốc:
-   ```powershell
-   .\start-staging.bat
-   ```
-   *(Chờ đến khi hiện `WINGS STAGING SAN SANG!` — Frontend `:5173` và API Gateway `:5000` đã bật).*
+| Mã luồng | File test | Marker | Nội dung kiểm chứng |
+|---|---|---|---|
+| **E2E-01** | `tests/test_e2e_01_auth.py` | `auth` | Đăng nhập sai mật khẩu (kiểm tra lỗi) → Đăng ký user mới + xác thực OTP 6 số → Đăng nhập user mới → Kiểm tra dropdown thông tin → Đăng xuất → Đăng nhập lại tài khoản seed. |
+| **E2E-02** | `tests/test_e2e_02_post_ai_moderation.py` | `post_ai` | Đăng bài viết sạch → Thả cảm xúc (`Yêu thích`, kiểm tra `1 cảm xúc`) & Bình luận (`1 bình luận`) → Đăng bài vi phạm → Kiểm tra `FriendlyNudgeModal` AI → Bấm `Vẫn tiếp tục đăng` → Xác nhận ẩn khỏi Feed công khai và gắn nhãn vi phạm trên Trang cá nhân. |
+| **E2E-03** | `tests/test_e2e_03_community_group.py` | `group` | 2 phiên trình duyệt song song: Chủ nhóm tạo nhóm Riêng tư (duyệt thủ công) → Thành viên xin tham gia → Chủ nhóm duyệt thành viên → Thành viên gửi bài chờ duyệt → Chủ nhóm duyệt bài → Bài hiển thị ở cả 2 bên. |
+| **E2E-04** | `tests/test_e2e_04_direct_message_recall.py` | `message` | 2 phiên trình duyệt song song: Nhắn tin 1-1 hai chiều realtime (A ↔ B) → A thu hồi tin nhắn → Xác nhận tin gốc biến mất và tăng số bong bóng `"Tin nhắn đã được thu hồi"` ở cả A và B. |
+| **E2E-05** | `tests/test_e2e_05_story_and_notification.py` | `story_notif` | 2 phiên trình duyệt song song: A đăng Story văn bản → B mở xem Story của A trên `StoryViewerModal` & thả cảm xúc `Yêu thích` → A nhận thông báo tương tác Story trên tab Thông báo UI. |
+| **E2E-06** | `tests/test_e2e_06_report_appeal_admin.py` | `moderation` | 2 phiên trình duyệt song song: User gửi Report bài viết & gửi Appeal cho bài bị AI ẩn → Admin mở `Khu vực kiểm duyệt` (`ModeratorView`) chấp thuận Appeal (`"Đã chấp nhận"`) và xử lý Report (`"Báo cáo SAI"`). |
 
 ---
 
-## 3. Cách chạy nhanh
+## 2. Cấu trúc thư mục
 
-### Trên Windows (Khuyên dùng — 1 lệnh duy nhất)
-Đứng tại thư mục gốc dự án (`WingsAI-CyberShield`):
+```text
+e2e/
+├── .env.example              # Mẫu biến môi trường (URL, trình duyệt, tài khoản, timeout)
+├── config.py                 # Đọc cấu hình & tài khoản từ .env / biến môi trường
+├── conftest.py               # Pre-flight health check (Retry), hygiene reset, EvidenceRecorder
+├── pytest.ini                # Cấu hình pytest, marker, xuất HTML report tự mở
+├── requirements.txt          # Pin cứng phiên bản thư viện kiểm thử
+├── utils/
+│   └── driver_factory.py     # Multi-browser factory (Chrome / Edge / Firefox) qua Selenium Manager
+├── locators/                 # Tách riêng toàn bộ locator theo chuẩn POM
+│   ├── auth_locators.py
+│   ├── feed_locators.py
+│   ├── group_locators.py
+│   ├── message_locators.py
+│   ├── story_notif_locators.py
+│   └── moderation_locators.py
+├── pages/                    # Page Objects (kế thừa BasePage & Locators)
+│   ├── base_page.py
+│   ├── auth_page.py
+│   ├── feed_page.py
+│   ├── group_page.py
+│   ├── message_page.py
+│   ├── story_notif_page.py
+│   └── moderation_page.py
+├── tests/                    # 6 kịch bản test độc lập (E2E-01 -> E2E-06)
+└── reports/                  # (gitignored) Báo cáo HTML & ảnh bằng chứng
+    ├── e2e_report.html
+    └── screenshots/<luồng>/<YYYYMMDD_HHMMSS>_<bước>.png
+```
+
+---
+
+## 3. Yêu cầu & Khởi động Staging
+
+1. **Python 3.10+** và ít nhất 1 trình duyệt (**Google Chrome** mặc định, hoặc Edge / Firefox). Không cần tự tải `chromedriver` — **Selenium Manager** tự động quản lý driver trên Windows / macOS / Linux.
+2. Mở **Docker Desktop** và khởi động toàn bộ môi trường Staging từ thư mục gốc dự án:
+   - Windows: `.\start-staging.bat`
+   - macOS / Linux: `./start-staging.sh`
+3. (Tùy chọn) Nếu muốn tùy biến URL, trình duyệt hoặc tài khoản, copy `e2e/.env.example` thành `e2e/.env` rồi chỉnh giá trị (không commit `e2e/.env`).
+
+---
+
+## 4. Cách chạy kiểm thử
+
+### 4.1. Windows (CMD hoặc PowerShell) — dùng `run-e2e.bat`
 
 ```powershell
-# Chạy trọn bộ 6 luồng (mở cửa sổ Chrome quan sát trực tiếp)
+# Chạy toàn bộ 6 luồng (có mở cửa sổ trình duyệt)
 .\run-e2e.bat
 
-# Chạy chế độ ẩn trình duyệt (Headless — nhanh hơn, phù hợp CI)
+# Chạy toàn bộ 6 luồng ở chế độ ẩn (Headless)
 .\run-e2e.bat --headless
 
-# (Tùy chọn) Reset Staging DB về dữ liệu seed sạch trước khi chạy
+# Reset Staging DB về sạch trước khi chạy toàn bộ 6 luồng
 .\run-e2e.bat --reset-db --headless
 
-# Chạy riêng 1 luồng bất kỳ (ví dụ E2E-03)
-.\run-e2e.bat -k e2e_03
+# Chạy riêng 1 luồng bất kỳ (theo tên hoặc marker)
+.\run-e2e.bat --headless -k e2e_01
+.\run-e2e.bat --headless -m group
+
+# Đổi trình duyệt (chrome | edge | firefox)
+.\run-e2e.bat --headless --browser edge -k e2e_01
 ```
 
-### Trên macOS / Linux (hoặc chạy trực tiếp bằng Pytest)
+### 4.2. macOS / Linux — dùng `run-e2e.sh`
+
 ```bash
-python3 -m venv e2e/.venv
-e2e/.venv/bin/pip install -r e2e/requirements.txt
-e2e/.venv/bin/pytest e2e
-# Hoặc chạy ẩn trình duyệt:
-HEADLESS=true e2e/.venv/bin/pytest e2e
+chmod +x ./run-e2e.sh
+
+# Chạy toàn bộ 6 luồng (Headless)
+./run-e2e.sh --headless
+
+# Reset Staging DB + chạy toàn bộ
+./run-e2e.sh --reset-db --headless
+
+# Chạy riêng 1 luồng
+./run-e2e.sh --headless -k e2e_03
+./run-e2e.sh --headless --browser firefox -k e2e_01
 ```
 
----
+### 4.3. Chạy trực tiếp bằng `pytest` (nếu đã tự tạo virtualenv)
 
-## 4. Xem HTML Report & Ảnh chụp màn hình bằng chứng
-
-Sau mỗi lần chạy, kết quả tự động sinh ra trong thư mục `e2e/reports/` (đã được ignore khỏi Git):
-- **Báo cáo HTML tổng hợp (tự nhúng sẵn toàn bộ ảnh, gửi file `.html` đi đâu cũng xem được):**
-  `e2e/reports/e2e_report.html`
-- **Thư mục ảnh gốc PNG chụp từng mốc & cuối mỗi luồng:**
-  `e2e/reports/screenshots/`
-
-Mở nhanh báo cáo trên Windows PowerShell:
 ```powershell
-Invoke-Item e2e\reports\e2e_report.html
+# PowerShell
+$env:HEADLESS="true"; .\e2e\.venv\Scripts\pytest.exe e2e
+$env:HEADLESS="true"; .\e2e\.venv\Scripts\pytest.exe e2e -k e2e_04
+```
+
+```bash
+# macOS / Linux
+HEADLESS=true ./e2e/.venv/bin/pytest e2e
+HEADLESS=true ./e2e/.venv/bin/pytest e2e -m moderation
 ```
 
 ---
 
-## 5. Tùy chỉnh cấu hình (Tùy chọn)
+## 5. Xem báo cáo & Ảnh bằng chứng
 
-Mặc định bộ test tự trỏ vào `http://localhost:5173` và `http://127.0.0.1:5000` của `start-staging.bat`. Nếu cần đổi cổng/URL hoặc timeout, copy `e2e/.env.example` thành `e2e/.env` và chỉnh giá trị tương ứng.
+- **Báo cáo HTML (tự nhúng toàn bộ ảnh base64, mở được offline trên mọi máy):**
+  `e2e/reports/e2e_report.html`
+- **Thư mục ảnh chụp từng bước theo luồng:**
+  `e2e/reports/screenshots/<luồng>/<YYYYMMDD_HHMMSS>_<bước>.png`
