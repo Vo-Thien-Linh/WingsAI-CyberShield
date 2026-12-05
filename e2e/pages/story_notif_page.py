@@ -6,46 +6,12 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 
 from config import settings
+from locators.story_notif_locators import StoryNotifLocators
 from pages.base_page import BasePage, Locator
 
 
-class StoryNotifPage(BasePage):
+class StoryNotifPage(BasePage, StoryNotifLocators):
     """Đóng gói thao tác đăng Story, xem/tương tác Story và kiểm chứng Thông báo trên UI."""
-
-    # --- Navbar ---
-    NAV_HOME_TAB: Locator = (By.XPATH, "//header//button[@title='Trang chủ']")
-    NAV_NOTIFICATIONS_TAB: Locator = (By.XPATH, "//header//button[@title='Thông báo']")
-
-    # --- StoryBar & CreateStoryModal ---
-    CREATE_STORY_CARD: Locator = (
-        By.XPATH,
-        "//div[contains(@class, 'cursor-pointer') and .//span[normalize-space()='Tạo tin']]",
-    )
-    TEXT_STORY_MODE_BTN: Locator = (
-        By.XPATH,
-        "//button[.//h3[normalize-space()='Tạo tin văn bản']]",
-    )
-    STORY_TEXTAREA: Locator = (
-        By.XPATH,
-        "//textarea[@placeholder='Bắt đầu nhập nội dung tin...']",
-    )
-    PUBLISH_STORY_BTN: Locator = (
-        By.XPATH,
-        "//button[.//span[normalize-space()='Chia sẻ lên tin']]",
-    )
-    SELF_STORY_CARD: Locator = (
-        By.XPATH,
-        "//div[contains(@class, 'group/story') and .//span[normalize-space()='Tin của bạn']]",
-    )
-
-    # --- StoryViewerModal ---
-    STORY_VIEWER_OVERLAY: Locator = (
-        By.XPATH,
-        "//div[contains(@class, 'fixed') and contains(@class, 'bg-black/95')]",
-    )
-
-    # --- NotificationsView ---
-    REFRESH_NOTIFICATIONS_BTN: Locator = (By.XPATH, "//button[@title='Làm mới thông báo']")
 
     def create_text_story(self, text: str) -> None:
         """Tạo Story dạng văn bản từ Trang chủ và chờ thẻ 'Tin của bạn' hiển thị trên StoryBar."""

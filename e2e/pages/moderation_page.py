@@ -5,96 +5,12 @@ from __future__ import annotations
 from selenium.webdriver.common.by import By
 
 from config import settings
+from locators.moderation_locators import ModerationLocators
 from pages.base_page import BasePage, Locator
 
 
-class ModerationPage(BasePage):
+class ModerationPage(BasePage, ModerationLocators):
     """Đóng gói thao tác gửi Báo cáo, gửi Khiếu nại AI (User) và xử lý trên Khu vực kiểm duyệt (Admin)."""
-
-    # --- User: ReportModal ---
-    REPORT_MODAL_HEADING: Locator = (
-        By.XPATH,
-        "//h2[.//span[normalize-space()='Báo cáo vi phạm tiêu chuẩn']]",
-    )
-    REPORT_DETAILS_TEXTAREA: Locator = (
-        By.XPATH,
-        "//div[.//span[normalize-space()='Báo cáo vi phạm tiêu chuẩn']]//textarea",
-    )
-    REPORT_SUBMIT_BTN: Locator = (
-        By.XPATH,
-        "//button[@type='submit' and .//span[normalize-space()='Gửi Báo Cáo']]",
-    )
-    REPORT_SUCCESS_HEADING: Locator = (
-        By.XPATH,
-        "//h3[normalize-space()='Báo cáo đã được tiếp nhận!']",
-    )
-
-    # --- User: AppealModal ---
-    APPEAL_MODAL_HEADING: Locator = (
-        By.XPATH,
-        "//h2[contains(normalize-space(), 'Khiếu nại phán quyết AI')]",
-    )
-    APPEAL_REASON_TEXTAREA: Locator = (
-        By.XPATH,
-        "//div[.//h2[contains(normalize-space(), 'Khiếu nại phán quyết AI')]]//textarea",
-    )
-    APPEAL_SUBMIT_BTN: Locator = (
-        By.XPATH,
-        "//button[@type='submit' and .//span[normalize-space()='Gửi Đơn Khiếu Nại']]",
-    )
-    APPEAL_SUCCESS_HEADING: Locator = (
-        By.XPATH,
-        "//h3[normalize-space()='Đơn khiếu nại đã được gửi!']",
-    )
-
-    # --- Admin: AdminDashboardView -> ModeratorView ---
-    NAV_ADMIN_BTN: Locator = (By.ID, "nav-privileged-btn")
-    OPEN_MODERATION_BTN: Locator = (
-        By.XPATH,
-        "//button[.//span[normalize-space()='Mở khu vực kiểm duyệt' or normalize-space()='Mở trang kiểm duyệt']]",
-    )
-    MODERATION_HEADING: Locator = (
-        By.XPATH,
-        "//h1[contains(normalize-space(), 'Khu vực kiểm duyệt')]",
-    )
-    TAB_APPEALS_BTN: Locator = (By.XPATH, "//button[.//span[normalize-space()='Khiếu nại']]")
-    TAB_REPORTS_BTN: Locator = (By.XPATH, "//button[.//span[normalize-space()='Báo cáo']]")
-    REFRESH_REPORTS_BTN: Locator = (
-        By.XPATH,
-        "//button[@title='Tải lại danh sách báo cáo mới nhất từ hệ thống']",
-    )
-
-    # --- Admin: AppealResolutionModal ---
-    APPEAL_RESOLVE_NOTES: Locator = (
-        By.XPATH,
-        "//form[.//button[contains(normalize-space(), 'Tiếp tục chấp thuận khiếu nại')]]//textarea",
-    )
-    APPEAL_CONTINUE_APPROVE_BTN: Locator = (
-        By.XPATH,
-        "//button[@type='submit' and normalize-space()='Tiếp tục chấp thuận khiếu nại']",
-    )
-    APPEAL_FINAL_CONFIRM_BTN: Locator = (
-        By.XPATH,
-        "//button[@type='button' and normalize-space()='Xác nhận chấp nhận khiếu nại']",
-    )
-
-    # --- Admin: ReportResolutionModal ---
-    REPORT_RESOLVE_HEADING: Locator = (
-        By.XPATH,
-        "//h3[normalize-space()='Xử lý báo cáo vi phạm']",
-    )
-    REPORT_DISMISS_RADIO_LABEL: Locator = (
-        By.XPATH,
-        "//label[.//input[@name='decision' and @value='dismissed']]",
-    )
-    REPORT_RESOLVE_NOTES: Locator = (
-        By.XPATH,
-        "//div[.//h3[normalize-space()='Xử lý báo cáo vi phạm']]//textarea",
-    )
-    REPORT_RESOLVE_SUBMIT_BTN: Locator = (
-        By.XPATH,
-        "//button[@type='submit' and contains(normalize-space(), 'Xác nhận Báo Cáo Sai')]",
-    )
 
     def _open_post_menu(self, unique_post_text: str) -> None:
         lit = self._xpath_literal(unique_post_text)
@@ -184,9 +100,13 @@ class ModerationPage(BasePage):
             f"//div[contains(@class, 'py-4') and contains(., {lit})]"
             f"//button[.//span[normalize-space()='Xử lý báo cáo']]",
         )
-        if not self.is_visible(report_card_btn, timeout=4):
+        if not self.is_visible(report_card_btn, timeout=5):
             if self.is_visible(self.REFRESH_REPORTS_BTN, timeout=2):
                 self.click(self.REFRESH_REPORTS_BTN)
+        if not self.is_visible(report_card_btn, timeout=5):
+            self.refresh()
+            self.open_admin_moderation_area()
+            self.click(self.TAB_REPORTS_BTN)
         self.click(report_card_btn)
         self.wait_visible(self.REPORT_RESOLVE_HEADING)
 

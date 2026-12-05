@@ -24,6 +24,12 @@ if /I "%~1"=="--reset-db" (
     shift
     goto PARSE_ARGS
 )
+if /I "%~1"=="--browser" (
+    set "BROWSER=%~2"
+    shift
+    shift
+    goto PARSE_ARGS
+)
 set "PYTEST_ARGS=%PYTEST_ARGS% %1"
 shift
 goto PARSE_ARGS
@@ -73,8 +79,9 @@ if "%DO_RESET_DB%"=="1" (
 
 echo [3/4] Don anh chup man hinh cu trong e2e\reports\screenshots ...
 if exist "%E2E_DIR%\reports\screenshots" (
-    del /q "%E2E_DIR%\reports\screenshots\*.png" >nul 2>&1
+    rmdir /s /q "%E2E_DIR%\reports\screenshots" >nul 2>&1
 )
+mkdir "%E2E_DIR%\reports\screenshots" >nul 2>&1
 
 echo [4/4] Dang chay Selenium E2E Tests (can start-staging.bat dang bat)...
 echo.

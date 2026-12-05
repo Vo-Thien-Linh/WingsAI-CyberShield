@@ -1,4 +1,4 @@
-"""Pytest configuration: Pre-flight Staging check, Selenium WebDriver factory & HTML Report hooks."""
+"""Pytest configuration: Pre-flight Staging check, Multi-browser WebDriver factory & HTML Report hooks."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import base64
 import os
 import re
 import sys
-import time
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Generator
@@ -17,9 +16,9 @@ os.environ.setdefault("SE_AVOID_STATS", "true")
 import pytest
 import pytest_html.extras as html_extras
 import requests
-from selenium import webdriver
-from selenium.webdriver.chrome.options import Options as ChromeOptions
+from requests.adapters import HTTPAdapter
 from selenium.webdriver.remote.webdriver import WebDriver
+from urllib3.util.retry import Retry
 
 # Đảm bảo import nội bộ trong thư mục e2e/ luôn hoạt động dù đứng ở thư mục nào chạy lệnh pytest
 E2E_ROOT = Path(__file__).resolve().parent
@@ -27,11 +26,23 @@ if str(E2E_ROOT) not in sys.path:
     sys.path.insert(0, str(E2E_ROOT))
 
 from config import ADMIN_ACCOUNT, REPORTS_DIR, SCREENSHOTS_DIR, USER_A, USER_B, settings  # noqa: E402
+from utils.driver_factory import create_driver  # noqa: E402
 
 
 def _slugify(value: str) -> str:
     cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", value.strip())
     return cleaned.strip("_")[:80] or "step"
+
+
+def _flow_folder_name(node: pytest.Item) -> str:
+    """Trích tên thư mục luồng ngắn gọn từ tên test (ví dụ: e2e_01_auth, e2e_02_post_ai...)."""
+    match = re.search(r"(e2e_\d{2})", node.name.lower())
+    if match:
+        stem = Path(str(node.fspath)).stem
+        if stem.startswith("test_"):
+            stem = stem[len("test_") :]
+        return _slugify(stem)
+    return _slugify(node.name)
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -56,23 +67,40 @@ def pytest_html_results_summary(prefix: list, summary: list, postfix: list) -> N
         [
             f"<p><strong>Frontend URL:</strong> <code>{settings.base_url}</code> | "
             f"<strong>API Gateway:</strong> <code>{settings.api_url}</code></p>",
-            f"<p><strong>Chế độ trình duyệt:</strong> {mode_label} "
-            f"({settings.browser_width}x{settings.browser_height}) | "
+            f"<p><strong>Trình duyệt:</strong> {settings.browser.upper()} ({mode_label}, "
+            f"{settings.browser_width}x{settings.browser_height}) | "
             f"<strong>Thời điểm chạy:</strong> {now_str}</p>",
         ]
     )
 
 
+def _build_retry_session() -> requests.Session:
+    """Tạo HTTP Session có cơ chế Retry/backoff chuẩn (urllib3) thay cho time.sleep cố định."""
+    retry = Retry(
+        total=3,
+        connect=3,
+        read=3,
+        status=3,
+        backoff_factor=1.0,
+        status_forcelist=[207, 500, 502, 503, 504],
+        allowed_methods=["GET"],
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session = requests.Session()
+    session.mount("http://", adapter)
+    session.mount("https://", adapter)
+    return session
+
+
 def _check_staging_ready() -> None:
     """Kiểm tra nhanh API Gateway, các Microservices và Frontend Vite đã bật trước khi chạy E2E."""
     health_url = f"{settings.api_url}/api/health"
-    last_error = ""
+    session = _build_retry_session()
 
-    for attempt in range(1, 4):
-        try:
-            gw_resp = requests.get(health_url, timeout=5)
-            if gw_resp.status_code == 200:
-                break
+    try:
+        gw_resp = session.get(health_url, timeout=5)
+        if gw_resp.status_code != 200:
             if gw_resp.status_code == 207:
                 data = gw_resp.json()
                 down_services = [
@@ -80,42 +108,45 @@ def _check_staging_ready() -> None:
                     for svc in data.get("services", [])
                     if svc.get("status") != "UP"
                 ]
-                last_error = (
+                detail = (
                     f"API Gateway phản hồi 207 — có service chưa sẵn sàng: {', '.join(down_services)}"
                 )
             else:
-                last_error = f"API Gateway ({health_url}) trả mã HTTP {gw_resp.status_code}"
-        except requests.RequestException as exc:
-            last_error = f"Không kết nối được API Gateway ({health_url}): {exc}"
-
-        if attempt < 3:
-            time.sleep(2)
-    else:
+                detail = f"API Gateway ({health_url}) trả mã HTTP {gw_resp.status_code}"
+            pytest.exit(
+                f"\n[E2E PRE-FLIGHT ERROR] Môi trường Staging chưa sẵn sàng!\n"
+                f"  Chi tiết: {detail}\n"
+                f"  Cách khắc phục: Mở Docker Desktop rồi chạy ./start-staging.bat (Windows) "
+                f"hoặc ./start-staging.sh (macOS/Linux).",
+                returncode=2,
+            )
+    except requests.RequestException as exc:
         pytest.exit(
             f"\n[E2E PRE-FLIGHT ERROR] Môi trường Staging chưa sẵn sàng!\n"
-            f"  Chi tiết: {last_error}\n"
-            f"  Cách khắc phục: Mở Docker Desktop rồi chạy .\\start-staging.bat tại thư mục gốc dự án.",
+            f"  Chi tiết: Không kết nối được API Gateway ({health_url}): {exc}\n"
+            f"  Cách khắc phục: Mở Docker Desktop rồi chạy ./start-staging.bat (Windows) "
+            f"hoặc ./start-staging.sh (macOS/Linux).",
             returncode=2,
         )
 
-    for attempt in range(1, 4):
-        try:
-            fe_resp = requests.get(settings.base_url, timeout=5)
-            if fe_resp.status_code < 400:
-                return
-            last_error = f"Frontend ({settings.base_url}) trả mã HTTP {fe_resp.status_code}"
-        except requests.RequestException as exc:
-            last_error = f"Không kết nối được Frontend ({settings.base_url}): {exc}"
-
-        if attempt < 3:
-            time.sleep(2)
-
-    pytest.exit(
-        f"\n[E2E PRE-FLIGHT ERROR] Không truy cập được giao diện Frontend!\n"
-        f"  Chi tiết: {last_error}\n"
-        f"  Cách khắc phục: Đảm bảo Frontend Vite (:5173) từ .\\start-staging.bat đang chạy.",
-        returncode=2,
-    )
+    try:
+        fe_resp = session.get(settings.base_url, timeout=5)
+        if fe_resp.status_code >= 400:
+            pytest.exit(
+                f"\n[E2E PRE-FLIGHT ERROR] Không truy cập được giao diện Frontend!\n"
+                f"  Chi tiết: Frontend ({settings.base_url}) trả mã HTTP {fe_resp.status_code}\n"
+                f"  Cách khắc phục: Đảm bảo Frontend Vite (:5173) từ start-staging đang chạy.",
+                returncode=2,
+            )
+    except requests.RequestException as exc:
+        pytest.exit(
+            f"\n[E2E PRE-FLIGHT ERROR] Không truy cập được giao diện Frontend!\n"
+            f"  Chi tiết: Không kết nối được Frontend ({settings.base_url}): {exc}\n"
+            f"  Cách khắc phục: Đảm bảo Frontend Vite (:5173) từ start-staging đang chạy.",
+            returncode=2,
+        )
+    finally:
+        session.close()
 
 
 def _restore_seed_accounts_hygiene() -> None:
@@ -175,55 +206,25 @@ def reset_seed_account_hygiene_after_test(request: pytest.FixtureRequest) -> Gen
             _restore_seed_accounts_hygiene()
 
 
-def _create_chrome_driver() -> WebDriver:
-    """Khởi tạo Chrome WebDriver qua Selenium Manager tích hợp sẵn (không cần cài tay chromedriver)."""
-    options = ChromeOptions()
-    if settings.headless:
-        options.add_argument("--headless=new")
-
-    options.add_argument(f"--window-size={settings.browser_width},{settings.browser_height}")
-    options.add_argument("--disable-notifications")
-    options.add_argument("--disable-popup-blocking")
-    options.add_argument("--disable-infobars")
-    options.add_argument("--no-sandbox")
-    options.add_argument("--disable-dev-shm-usage")
-    options.add_argument("--disable-gpu")
-    options.add_argument("--lang=vi")
-
-    # Tắt thanh thông báo tự động hóa và popup cảnh báo lộ mật khẩu mẫu (Password123) của Chrome
-    options.add_experimental_option("excludeSwitches", ["enable-automation"])
-    options.add_experimental_option("useAutomationExtension", False)
-    options.add_experimental_option(
-        "prefs",
-        {
-            "credentials_enable_service": False,
-            "profile.password_manager_enabled": False,
-            "profile.password_manager_leak_detection": False,
-            "intl.accept_languages": "vi-VN,vi,en-US,en",
-        },
-    )
-
-    driver = webdriver.Chrome(options=options)
-    driver.set_window_size(settings.browser_width, settings.browser_height)
-    driver.set_page_load_timeout(30)
-    return driver
-
-
 class EvidenceRecorder:
-    """Ghi lại ảnh chụp màn hình theo từng mốc kiểm thử và đính kèm trực tiếp vào HTML Report."""
+    """
+    Ghi lại ảnh chụp màn hình theo cấu trúc `e2e/reports/screenshots/<luồng>/<timestamp>_<bước>.png`
+    và nhúng base64 trực tiếp vào báo cáo HTML (`e2e/reports/e2e_report.html`).
+    """
 
     def __init__(self, node: pytest.Item) -> None:
         self._node = node
-        self._test_slug = _slugify(node.name)
+        self._flow_dir = SCREENSHOTS_DIR / _flow_folder_name(node)
         self._counter = 0
 
     def capture(self, driver: WebDriver, step_name: str, label: str | None = None) -> Path:
         self._counter += 1
-        SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
+        self._flow_dir.mkdir(parents=True, exist_ok=True)
 
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         step_slug = _slugify(step_name)
-        file_name = f"{self._test_slug}_{self._counter:02d}_{step_slug}.png"
-        file_path = SCREENSHOTS_DIR / file_name
+        file_name = f"{timestamp}_{self._counter:02d}_{step_slug}.png"
+        file_path = self._flow_dir / file_name
 
         png_bytes = driver.get_screenshot_as_png()
         file_path.write_bytes(png_bytes)
@@ -250,7 +251,7 @@ def browser_factory(
     evidence: EvidenceRecorder,
 ) -> Generator[Callable[[str], WebDriver], None, None]:
     """
-    Factory cho phép mở 1 hoặc nhiều phiên Chrome hoàn toàn độc lập trong cùng một kịch bản test
+    Factory cho phép mở 1 hoặc nhiều phiên trình duyệt hoàn toàn độc lập trong cùng một kịch bản test
     (ví dụ: Session 'user_a' + Session 'user_b' cho Chat 1-1 / Group / Notification / Admin).
     """
     active_drivers: list[tuple[str, WebDriver]] = []
@@ -258,7 +259,7 @@ def browser_factory(
     setattr(request.node, "_evidence_recorder", evidence)
 
     def _spawn(role_name: str = "main") -> WebDriver:
-        drv = _create_chrome_driver()
+        drv = create_driver(settings)
         active_drivers.append((role_name, drv))
         return drv
 
@@ -281,7 +282,7 @@ def driver(browser_factory: Callable[[str], WebDriver]) -> WebDriver:
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     """
     Tự động chụp ảnh màn hình cuối mỗi luồng (cả khi PASS lẫn khi FAIL) cho mọi trình duyệt đang mở,
-    lưu file PNG vào e2e/reports/screenshots/ và nhúng trực tiếp vào báo cáo HTML.
+    lưu file PNG vào e2e/reports/screenshots/<luồng>/ và nhúng trực tiếp vào báo cáo HTML.
     """
     outcome = yield
     report = outcome.get_result()
