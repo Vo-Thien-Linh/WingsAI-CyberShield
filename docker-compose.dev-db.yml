@@ -37,6 +37,24 @@ services:
       timeout: 3s
       retries: 15
 
+  postgres-staging:
+    image: postgres:17.11
+    container_name: wings-pg-staging
+    environment:
+      POSTGRES_DB: wings_staging
+      POSTGRES_USER: wings_staging
+      POSTGRES_PASSWORD: wings_staging_only_password
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - wings-pg-staging-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wings_staging -d wings_staging"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+
 volumes:
   wings-pg-dev-data:
     external: true
+  wings-pg-staging-data:
