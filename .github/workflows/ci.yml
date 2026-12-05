@@ -256,7 +256,12 @@ jobs:
       - name: 🔗 Run Full HTTP/Security/Service/PostgreSQL Integration Test
         working-directory: backend
         env:
-          INTEGRATION_TEST_DATABASE_URL: postgresql://wings_test:wings_test_only_password@localhost:5432/wings_integration_test
+          DATABASE_URL: postgresql://wings_test:wings_test_only_password@127.0.0.1:5432/wings_integration_test?sslmode=disable
+          TEST_DATABASE_URL: postgresql://wings_test:wings_test_only_password@127.0.0.1:5432/wings_integration_test?sslmode=disable
+          INTEGRATION_TEST_DATABASE_URL: postgresql://wings_test:wings_test_only_password@127.0.0.1:5432/wings_integration_test?sslmode=disable
+          JWT_SECRET_KEY: wings-integration-test-jwt-secret-key-at-least-32-chars-2026
+          CLOUDINARY_CLEANUP_SECRET: wings-integration-test-cloudinary-cleanup-secret-32chars
+          NODE_ENV: test
         run: npm run test:integration:full-chain
 
   # ========================================================
