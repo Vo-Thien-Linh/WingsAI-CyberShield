@@ -71,16 +71,11 @@ def _apply_canonical_schema_and_migrations(engine) -> None:
         if p.name != "010_moderation_content_read_model.sql"
     )
 
-    raw_conn = engine.raw_connection()
-    try:
-        raw_conn.autocommit = True
-        with raw_conn.cursor() as cur:
-            cur.execute("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;")
-            cur.execute(schema_path.read_text(encoding="utf-8"))
-            for mig in migration_files:
-                cur.execute(mig.read_text(encoding="utf-8"))
-    finally:
-        raw_conn.close()
+    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as conn:
+        conn.exec_driver_sql("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;")
+        conn.exec_driver_sql(schema_path.read_text(encoding="utf-8"))
+        for mig in migration_files:
+            conn.exec_driver_sql(mig.read_text(encoding="utf-8"))
 
     _SCHEMA_INITIALIZED = True
     _CACHED_TABLES = None
