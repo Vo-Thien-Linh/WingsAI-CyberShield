@@ -157,8 +157,9 @@ export function createStoryService({
               userId: user.id,
               amount: cpDeduction,
               reason: `Đăng tin vi phạm bạo lực: ${harmonized.reason || harmonized.finalLabel}`,
-              actionType: 'post_violation',
+              actionType: 'story_violation',
               contentId: hiddenStory?.id,
+              targetPostId: null,
             });
           } catch (trustErr) {
             console.error('Lỗi trừ điểm uy tín:', trustErr.message);
@@ -214,8 +215,9 @@ export function createStoryService({
             userId: user.id,
             amount: deduction,
             reason: `Đăng tin vi phạm tiêu chuẩn cộng đồng: ${harmonized.reason || harmonized.finalLabel}`,
-            actionType: 'post_violation',
+            actionType: 'story_violation',
             contentId: createdStory?.id,
+            targetPostId: null,
           });
         } catch (trustErr) {
           console.error('Lỗi trừ điểm uy tín:', trustErr.message);
@@ -310,7 +312,7 @@ export function createStoryService({
       }
 
       // Nếu tin bị ẩn và không phải chính tác giả/admin xem
-      if (story.ai_status === 'hidden' && story.author_id !== user?.id && user?.role !== 'ADMIN') {
+      if (story.ai_status === 'hidden' && story.author_id !== user?.id && String(user?.role || '').toUpperCase() !== 'ADMIN') {
         const error = new Error('Tin này đã bị ẩn do vi phạm tiêu chuẩn cộng đồng');
         error.statusCode = 403;
         throw error;
@@ -426,7 +428,7 @@ export function createStoryService({
         error.statusCode = 401;
         throw error;
       }
-      const isAdmin = user.role === 'ADMIN' || Boolean(user.isAdmin);
+      const isAdmin = String(user.role || '').toUpperCase() === 'ADMIN' || Boolean(user.isAdmin);
       const deleted = await storyRepository.deleteStory({ storyId, userId: user.id, isAdmin });
       if (!deleted) {
         const error = new Error('Tin không tồn tại hoặc đã bị xóa');

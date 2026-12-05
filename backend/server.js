@@ -1,6 +1,8 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import pool, { testDbConnection } from './src/config/db.js';
 import { createUserRepository } from './src/repositories/userRepository.js';
 import { createPostRepository } from './src/repositories/postRepository.js';
@@ -91,12 +93,14 @@ app.use((err, _req, res, _next) => {
 });
 
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, async () => {
-  console.log('Server Backend đang chạy tại http://localhost:' + PORT);
-  if (process.env.NODE_ENV === 'production') {
-    console.warn('Cảnh báo: x-user-id development auth đang tắt vì NODE_ENV=production.');
-  }
-  await testDbConnection();
-});
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+  app.listen(PORT, async () => {
+    console.log('Server Backend đang chạy tại http://localhost:' + PORT);
+    if (process.env.NODE_ENV === 'production') {
+      console.warn('Cảnh báo: x-user-id development auth đang tắt vì NODE_ENV=production.');
+    }
+    await testDbConnection();
+  });
+}
 
 export default app;

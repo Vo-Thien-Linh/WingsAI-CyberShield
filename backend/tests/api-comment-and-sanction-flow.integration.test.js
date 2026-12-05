@@ -1,147 +1,97 @@
-import test from 'node:test';
+import { describe, test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPostsController } from '../src/controllers/postsController.js';
-import { createUserRepository } from '../src/repositories/userRepository.js';
+import request from 'supertest';
+import { pool, resetDb, USERS } from './helpers/testDb.js';
+import { authHeader } from './helpers/authHelper.js';
+import { createTestApp } from './helpers/createTestApp.js';
 
-test('INTEGRATION FLOW: Bình luận Toxic -> Cảnh báo Friendly Nudge -> Force Comment -> Trừ điểm & Tạo bình luận', async () => {
-  const executedDbQueries = [];
-  let userScore = 100;
+describe('Comment Moderation Nudge & User Ban/Unban End-to-End Integration', () => {
+  const app = createTestApp();
+  let seed;
 
-  const mockPool = {
-    async query(sql, params) {
-      executedDbQueries.push({ sql, params });
-      if (/UPDATE users[\s\S]*trust_score = GREATEST/i.test(sql)) {
-        userScore = Math.max(0, userScore - params[0]);
-        return { rows: [{ id: params[1], trust_score: userScore, status: 'active' }] };
-      }
-      return { rows: [] };
-    },
-  };
-
-  const mockPostRepo = {
-    pool: mockPool,
-    async createComment(input) {
-      return {
-        id: 555,
-        post_id: input.postId,
-        author_id: input.authorId,
-        content: input.content,
-        ai_label: input.aiLabel,
-        is_hidden: input.isHidden,
-        is_soft_hidden: input.isSoftHidden,
-        created_at: new Date(),
-      };
-    },
-  };
-
-  const controller = createPostsController({
-    postService: {},
-    postRepository: mockPostRepo,
+  beforeEach(async () => {
+    seed = await resetDb();
   });
 
-  const testUser = { id: 'user-commenter-1', role: 'user', status: 'active' };
+  test('INTEGRATION FLOW: Bình luận Toxic -> Cảnh báo Friendly Nudge -> Force Comment -> Trừ điểm & Tạo bình luận trong PostgreSQL', async () => {
+    // 1. First attempt without forceComment -> Friendly Nudge (200), nothing inserted, score unchanged
+    // Use toxic phrase not in author's default filter_keywords so AI Toxic nudge + trust penalty path runs
+    const nudgeRes = await request(app)
+      .post(`/api/posts/${seed.seedPostId}/comments`)
+      .set('Authorization', authHeader('user2'))
+      .send({ content: 'Thật là điên khùng quá mức', forceComment: false });
 
-  // 1. Lần 1: Người dùng gửi bình luận tiêu cực (chưa có forceComment)
-  // Kết quả: Hệ thống chặn lại và trả về Friendly Nudge
-  let nudgeResponse = null;
-  const req1 = {
-    params: { postId: '10' },
-    user: testUser,
-    body: { content: 'Đồ ngu ngốc thật là rác rưởi', forceComment: false },
-  };
-  const res1 = {
-    status(code) {
-      this.statusCode = code;
-      return this;
-    },
-    json(data) {
-      nudgeResponse = data;
-      return this;
-    },
-  };
+    assert.equal(nudgeRes.status, 200);
+    assert.equal(nudgeRes.body.nudge, true);
+    assert.ok(['toxic', 'hate_speech'].includes(nudgeRes.body.warningType), JSON.stringify(nudgeRes.body));
 
-  await controller.createComment(req1, res1, () => {});
-  assert.equal(res1.statusCode, 200);
-  assert.equal(nudgeResponse.nudge, true);
-  assert.ok(['toxic', 'hate_speech'].includes(nudgeResponse.warningType), 'Cảnh báo phải thuộc nhóm vi phạm ngôn từ');
-  assert.equal(executedDbQueries.length, 0, 'Chưa được trừ điểm nếu người dùng chưa bấm gửi tiếp tục');
+    const commentsBefore = await pool.query('SELECT id FROM comments WHERE post_id = $1', [seed.seedPostId]);
+    assert.equal(commentsBefore.rowCount, 0);
+    const scoreBefore = await pool.query('SELECT trust_score FROM users WHERE id = $1', [USERS.regular2.id]);
+    assert.equal(Number(scoreBefore.rows[0].trust_score), 100);
 
-  // 2. Lần 2: Người dùng bấm [Vẫn tiếp tục gửi] -> forceComment: true
-  // Kết quả: Bình luận được lưu và điểm uy tín bị trừ
-  let finalResponse = null;
-  const req2 = {
-    params: { postId: '10' },
-    user: testUser,
-    body: { content: 'Đồ ngu ngốc thật là rác rưởi', forceComment: true },
-  };
-  const res2 = {
-    status(code) {
-      this.statusCode = code;
-      return this;
-    },
-    json(data) {
-      finalResponse = data;
-      return this;
-    },
-  };
+    // 2. User forces comment -> created (201) + trust score deducted in real PostgreSQL
+    const forceRes = await request(app)
+      .post(`/api/posts/${seed.seedPostId}/comments`)
+      .set('Authorization', authHeader('user2'))
+      .send({ content: 'Thật là điên khùng quá mức', forceComment: true });
 
-  await controller.createComment(req2, res2, () => {});
-  assert.equal(res2.statusCode, 201);
-  assert.equal(finalResponse.success, true);
-  assert.equal(finalResponse.data.id, '555');
+    assert.equal(forceRes.status, 201, JSON.stringify(forceRes.body));
+    assert.equal(forceRes.body.success, true);
+    assert.ok(forceRes.body.data.id);
 
-  // Xác minh điểm uy tín đã bị trừ trong mock pool
-  const penaltyQuery = executedDbQueries.find(q => /UPDATE users[\s\S]*trust_score = GREATEST/i.test(q.sql));
-  assert.ok(penaltyQuery, 'Lệnh trừ điểm uy tín phải được gọi khi forceComment');
-  assert.ok([5, 20].includes(penaltyQuery.params[0]), 'Bình luận vi phạm phải bị trừ 5 (Toxic) hoặc 20 (Hate Speech)');
-  assert.ok(userScore <= 95);
-});
+    const dbComment = await pool.query(
+      'SELECT id, ai_label, is_soft_hidden FROM comments WHERE id = $1',
+      [forceRes.body.data.id]
+    );
+    assert.equal(dbComment.rowCount, 1);
+    assert.equal(dbComment.rows[0].ai_label, 'Toxic');
 
-test('INTEGRATION FLOW: Admin xử phạt Khóa tài khoản (Ban) -> Chặn người dùng tương tác -> Gỡ phạt (Unban)', async () => {
-  let targetUser = {
-    id: 'user-violator',
-    role: 'user',
-    status: 'active',
-    banned_until: null,
-    ban_reason: null,
-  };
+    const scoreAfter = await pool.query('SELECT trust_score FROM users WHERE id = $1', [USERS.regular2.id]);
+    assert.ok(Number(scoreAfter.rows[0].trust_score) < 100, 'Điểm uy tín phải bị trừ trong DB');
 
-  const mockPool = {
-    async query(sql, params) {
-      if (/UPDATE users[\s\S]*SET status =/i.test(sql)) {
-        targetUser.status = params[0];
-        targetUser.banned_until = params[1];
-        targetUser.ban_reason = params[2];
-        return { rows: [targetUser] };
-      }
-      return { rows: [] };
-    },
-  };
-
-  const userRepo = createUserRepository({ pool: mockPool });
-  userRepo.findById = async (id) => ({ ...targetUser, id });
-
-  // 1. Admin thực hiện Khóa tài khoản 7 ngày
-  const banRes = await userRepo.updateSanctionStatus({
-    targetUserId: targetUser.id,
-    action: 'ban',
-    durationDays: 7,
-    reason: 'Vi phạm nghiêm trọng chính sách cộng đồng',
-    actorId: 'admin-super-id',
+    const logs = await pool.query('SELECT change_amount FROM user_trust_logs WHERE user_id = $1', [USERS.regular2.id]);
+    assert.ok(logs.rowCount >= 1);
+    assert.ok(logs.rows[0].change_amount < 0);
   });
 
-  assert.equal(banRes.status, 'banned');
-  assert.ok(banRes.banned_until !== null);
-  assert.equal(banRes.ban_reason, 'Vi phạm nghiêm trọng chính sách cộng đồng');
+  test('INTEGRATION FLOW: Admin xử phạt Khóa tài khoản (Ban) -> Chặn người dùng tương tác (403) -> Gỡ phạt (Unban) -> Hoạt động lại (201)', async () => {
+    // 1. Admin bans regular2 for 1 day (temporary ban)
+    const banRes = await request(app)
+      .post(`/api/users/${USERS.regular2.id}/sanction`)
+      .set('Authorization', authHeader('admin'))
+      .send({ action: 'ban', durationDays: 1, reason: 'Vi phạm ngôn từ nhiều lần' });
+    assert.equal(banRes.status, 200);
 
-  // 2. Admin thực hiện Mở khóa tài khoản (Unban)
-  const unbanRes = await userRepo.updateSanctionStatus({
-    targetUserId: targetUser.id,
-    action: 'unban',
-    actorId: 'admin-super-id',
+    const dbBanned = await pool.query('SELECT status, ban_reason, banned_until FROM users WHERE id = $1', [USERS.regular2.id]);
+    assert.equal(dbBanned.rows[0].status, 'banned');
+    assert.equal(dbBanned.rows[0].ban_reason, 'Vi phạm ngôn từ nhiều lần');
+    assert.ok(dbBanned.rows[0].banned_until);
+
+    // 2. Banned user is blocked 403 when trying to create post
+    const blockedPost = await request(app)
+      .post('/api/posts')
+      .set('Authorization', authHeader('user2'))
+      .send({ content: 'Thử đăng bài khi đang bị khóa' });
+    assert.equal(blockedPost.status, 403);
+    assert.match(blockedPost.body.message, /tạm thời bị khóa/i);
+
+    // 3. Admin unbans regular2
+    const unbanRes = await request(app)
+      .post(`/api/users/${USERS.regular2.id}/sanction`)
+      .set('Authorization', authHeader('admin'))
+      .send({ action: 'unban', reason: 'Đã xem xét gỡ phạt' });
+    assert.equal(unbanRes.status, 200);
+
+    const dbUnbanned = await pool.query('SELECT status, banned_until FROM users WHERE id = $1', [USERS.regular2.id]);
+    assert.equal(dbUnbanned.rows[0].status, 'active');
+    assert.equal(dbUnbanned.rows[0].banned_until, null);
+
+    // 4. User can post again (201)
+    const okPost = await request(app)
+      .post('/api/posts')
+      .set('Authorization', authHeader('user2'))
+      .send({ content: 'Đăng bài bình thường sau khi gỡ khóa' });
+    assert.equal(okPost.status, 201);
   });
-
-  assert.equal(unbanRes.status, 'active');
-  assert.equal(unbanRes.banned_until, null);
-  assert.equal(unbanRes.ban_reason, null);
 });

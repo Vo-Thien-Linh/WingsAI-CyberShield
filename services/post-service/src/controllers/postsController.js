@@ -570,6 +570,7 @@ export function createPostsController({ postService, postRepository, imageModera
                 reason: `Bình luận vi phạm: ${harmonized.reason || harmonized.finalLabel}`,
                 actionType: 'comment_violation',
                 contentId: hiddenComment?.id || postId,
+                targetPostId: postId,
               });
             } catch (trustErr) {
               console.error('Lỗi trừ điểm uy tín khi bình luận:', trustErr.message);
@@ -630,6 +631,7 @@ export function createPostsController({ postService, postRepository, imageModera
               reason: `Bình luận vi phạm: ${harmonized.reason || harmonized.finalLabel}`,
               actionType: 'comment_violation',
               contentId: comment?.id || postId,
+              targetPostId: postId,
             });
           } catch (trustErr) {
             console.error('Lỗi trừ điểm uy tín khi bình luận:', trustErr.message);
@@ -783,6 +785,7 @@ export function createPostsController({ postService, postRepository, imageModera
               reason: `Chỉnh sửa bình luận tăng mức độ vi phạm (${existing.ai_label || 'Normal'} -> ${harmonized.finalLabel})`,
               actionType: 'comment_edit_violation',
               contentId: updated.id || commentId,
+              targetPostId: postId,
             });
           } catch (trustErr) {
             console.error('Lỗi trừ điểm uy tín khi chỉnh sửa bình luận:', trustErr.message);

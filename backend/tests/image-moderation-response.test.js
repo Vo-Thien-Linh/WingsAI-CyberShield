@@ -3,6 +3,12 @@ import assert from 'node:assert/strict';
 import { formatImageModerationForViewer } from '../src/services/imageModerationResponse.js';
 
 describe('Image Moderation Viewer Response & Sensitive Author Notices', () => {
+  test('missing image moderation status is omitted', () => {
+    assert.equal(formatImageModerationForViewer(null, 'post', 'author-1', 'author-1'), null);
+    assert.equal(formatImageModerationForViewer({}, 'post', 'author-1', 'author-1'), null);
+    assert.equal(formatImageModerationForViewer({ status: 'unknown' }, 'post', 'author-1', 'viewer-1'), null);
+  });
+
   // From sensitive-author-notice-api.test.js
   test('author gets sensitive notice for own sensitive post', () => {
     const result = formatImageModerationForViewer({ status: 'sensitive', label: 'NSFW' }, 'post', 'author-1', 'author-1');
