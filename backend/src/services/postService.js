@@ -2,6 +2,7 @@ import { calculateTrustDeduction, applyTrustPenalty } from './trustScoreService.
 import { moderateTextContent } from '../utils/textModerator.js';
 import { harmonizeModeration } from '../utils/moderationHarmonizer.js';
 import { normalizePostPrivacy } from '../repositories/postVisibility.js';
+import { moderateVideoFrames, VIDEO_LIMITS } from './videoModerationService.js';
 
 export function createPostService({ postRepository, moderationHook, imageModerationClient, clock = () => new Date() }) {
   const holdViolent = (result) => result?.decision === 'rejected'
@@ -25,7 +26,18 @@ export function createPostService({ postRepository, moderationHook, imageModerat
   };
 
   return {
-    async createPost({ user, content, imageUrl, privacy, forcePost }) {
+    async createPost({
+      user,
+      content,
+      imageUrl,
+      videoUrl,
+      videoThumbnailUrl,
+      videoDurationSeconds,
+      videoWidth,
+      videoHeight,
+      privacy,
+      forcePost,
+    }) {
       if (!user?.id) {
         const error = new Error('Bạn cần đăng nhập để đăng bài');
         error.statusCode = 401;
@@ -39,6 +51,22 @@ export function createPostService({ postRepository, moderationHook, imageModerat
       }
 
       const normalizedContent = normalizeText(content);
+      const normalizedVideoUrl = normalizeText(videoUrl) || null;
+      const normalizedImageUrl = normalizeImageUrl(imageUrl);
+
+      if (normalizedImageUrl && normalizedVideoUrl) {
+        const error = new Error('Mỗi bài viết chỉ được đính kèm một ảnh hoặc một video.');
+        error.statusCode = 400;
+        throw error;
+      }
+      if (normalizedVideoUrl) {
+        const duration = Number(videoDurationSeconds);
+        if (!Number.isFinite(duration) || duration <= 0 || duration > VIDEO_LIMITS.post.maxDurationSeconds) {
+          const error = new Error(`Thời lượng video bài viết phải lớn hơn 0 và không quá ${VIDEO_LIMITS.post.maxDurationSeconds} giây.`);
+          error.statusCode = 400;
+          throw error;
+        }
+      }
 
       if (!normalizedContent) {
         const error = new Error('Nội dung là bắt buộc');
@@ -71,15 +99,30 @@ export function createPostService({ postRepository, moderationHook, imageModerat
 
       const textMod = await moderateTextContent(normalizedContent);
 
-      const imageModeration = imageUrl && imageModerationClient
-        ? await imageModerationClient(imageUrl)
+      const imageModeration = normalizedImageUrl && imageModerationClient
+        ? await imageModerationClient(normalizedImageUrl)
+        : null;
+      const videoModeration = normalizedVideoUrl
+        ? await moderateVideoFrames({
+          videoUrl: normalizedVideoUrl,
+          durationSeconds: Number(videoDurationSeconds),
+          imageModerationClient,
+        })
         : null;
       const heldModeration = holdViolent(imageModeration);
+      const mediaModeration = videoModeration || heldModeration;
+
+      if (videoModeration?.decision === 'rejected_hold') {
+        const error = new Error('Bài viết của bạn vi phạm quy định cộng đồng');
+        error.statusCode = 422;
+        error.code = 'CONTENT_VIOLATION';
+        throw error;
+      }
 
       // Kết hợp hài hoà kiểm duyệt ngôn từ và hình ảnh
       const harmonized = harmonizeModeration({
         textMod,
-        imageModeration: heldModeration,
+        imageModeration: mediaModeration,
         contentType: 'post',
       });
 
@@ -124,6 +167,16 @@ export function createPostService({ postRepository, moderationHook, imageModerat
           authorId: user.id,
           content: normalizedContent,
           imageUrl: normalizeText(imageUrl) || null,
+          ...(normalizedVideoUrl ? {
+            mediaType: 'video',
+            videoUrl: normalizedVideoUrl,
+            videoThumbnailUrl: videoThumbnailUrl || null,
+            videoDurationSeconds: Number(videoDurationSeconds),
+            videoWidth: videoWidth == null ? null : Number(videoWidth),
+            videoHeight: videoHeight == null ? null : Number(videoHeight),
+            videoProcessingStatus: mediaModeration?.decision || 'pending_review',
+          } : {}),
+          ...(normalizedVideoUrl ? { videoModeration: mediaModeration } : {}),
           ...(privacyWasProvided || requestedPrivacy !== 'public' ? { privacy: requestedPrivacy } : {}),
           createdAt: clock(),
           aiStatus: 'hidden',
@@ -148,7 +201,7 @@ export function createPostService({ postRepository, moderationHook, imageModerat
         // Trừ điểm uy tín khi vi phạm bạo lực
         const cpDeduction = calculateTrustDeduction(
           harmonized.finalLabel || textMod?.label || 'Violence',
-          heldModeration?.decision || (harmonized.isImageViolence ? 'rejected_hold' : 'safe')
+          mediaModeration?.decision || (harmonized.isImageViolence ? 'rejected_hold' : 'safe')
         );
         if (cpDeduction > 0 && postRepository.pool) {
           try {
@@ -183,6 +236,20 @@ export function createPostService({ postRepository, moderationHook, imageModerat
         ...(privacyWasProvided || requestedPrivacy !== 'public' ? { privacy: requestedPrivacy } : {}),
         createdAt: clock(),
       };
+      if (normalizedVideoUrl) {
+        Object.assign(postInput, {
+          mediaType: 'video',
+          videoUrl: normalizedVideoUrl,
+          videoThumbnailUrl: videoThumbnailUrl || null,
+          videoDurationSeconds: Number(videoDurationSeconds),
+          videoWidth: videoWidth == null ? null : Number(videoWidth),
+          videoHeight: videoHeight == null ? null : Number(videoHeight),
+          videoProcessingStatus: mediaModeration?.decision || 'pending_review',
+        });
+      }
+      if (videoModeration?.decision === 'hidden') {
+        postInput.aiStatus = 'hidden';
+      }
       if (harmonized.aiStatus && harmonized.aiStatus !== 'approved') {
         postInput.aiStatus = harmonized.aiStatus;
       }
@@ -193,13 +260,16 @@ export function createPostService({ postRepository, moderationHook, imageModerat
       if (heldModeration) {
         postInput.imageModeration = heldModeration;
       }
+      if (normalizedVideoUrl) {
+        postInput.videoModeration = mediaModeration;
+      }
 
       const post = await postRepository.createPost(postInput);
 
       // Trừ điểm uy tín nếu nội dung hoặc hình ảnh vi phạm (Toxic, Hate Speech, NSFW...)
       const normalPostDeduction = calculateTrustDeduction(
         harmonized.finalLabel || textMod?.label || 'Normal',
-        heldModeration?.decision || (harmonized.isImageNsfw ? 'sensitive' : 'safe')
+        mediaModeration?.decision || (harmonized.isImageNsfw ? 'sensitive' : 'safe')
       );
       if (normalPostDeduction > 0 && postRepository.pool) {
         try {
@@ -239,13 +309,17 @@ export function createPostService({ postRepository, moderationHook, imageModerat
     },
 
     async getVisiblePost({ user, postId }) {
-      const post = await postRepository.findById(postId, user?.id || null);
+      const role = String(user?.role || '').toLowerCase();
+      const isPrivilegedViewer = role === 'admin' || role === 'moderator';
+      const post = isPrivilegedViewer && typeof postRepository.findByIdForOwnerAction === 'function'
+        ? await postRepository.findByIdForOwnerAction(postId)
+        : await postRepository.findById(postId, user?.id || null);
       if (!post) {
         const error = new Error('Bài viết không tồn tại');
         error.statusCode = 404;
         throw error;
       }
-      if (post.ai_status !== 'approved' && post.author_id !== user?.id && user?.role !== 'admin' && user?.role !== 'moderator') {
+      if (post.ai_status !== 'approved' && post.author_id !== user?.id && !isPrivilegedViewer) {
         return {
           id: post.id,
           author_id: post.author_id,

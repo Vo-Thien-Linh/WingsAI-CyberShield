@@ -28,6 +28,28 @@ test('moderator queue lists first review items', async () => {
   assert.match(pool.queries[0].sql, /image_moderation_status = \$1/);
 });
 
+test('moderator queue preserves video playback fields for pending posts', async () => {
+  const pool = makeQueuePool({ posts: [{
+    id: 17,
+    content_type: 'post',
+    author_id: 'author',
+    author_name: 'A',
+    content: 'video',
+    image_url: '/thumb.jpg',
+    media_type: 'video',
+    video_url: 'https://res.cloudinary.com/demo/video/upload/sample.mp4',
+    video_thumbnail_url: '/thumb.jpg',
+    video_duration_seconds: '4.500',
+    status: 'pending_review',
+    created_at: new Date('2026-10-25T00:00:00Z'),
+  }] });
+  const result = await listReviewQueue(pool, 'pending_review', { type: 'post' });
+  assert.equal(result.data[0].mediaType, 'video');
+  assert.equal(result.data[0].videoUrl, 'https://res.cloudinary.com/demo/video/upload/sample.mp4');
+  assert.equal(result.data[0].videoThumbnailUrl, '/thumb.jpg');
+  assert.equal(result.data[0].videoDurationSeconds, 4.5);
+});
+
 test('queue lists only items with an image', async () => {
   const pool = makeQueuePool();
   await listReviewQueue(pool, 'pending_review', { type: 'post' });
@@ -69,6 +91,42 @@ test('image review queue falls back to base tables if the read-model migration i
   const result = await listReviewQueue(pool, 'pending_review', { type: 'all' });
   assert.equal(queries.length, 2);
   assert.equal(result.data[0].id, '12');
+});
+
+test('image review queue falls back when the legacy view lacks video columns', async () => {
+  const queries = [];
+  const pool = {
+    async query(sql, values) {
+      queries.push(sql);
+      if (sql.includes('FROM moderation_content_read_model')) {
+        const error = new Error('column item.media_type does not exist');
+        error.code = '42703';
+        throw error;
+      }
+      assert.match(sql, /FROM posts p JOIN users u/);
+      return {
+        rows: [{
+          id: 18,
+          content_type: 'post',
+          author_id: 'author',
+          author_name: 'A',
+          content: 'video',
+          image_url: '/thumb.jpg',
+          media_type: 'video',
+          video_url: 'https://res.cloudinary.com/demo/video/upload/clip.mp4',
+          video_thumbnail_url: '/thumb.jpg',
+          video_duration_seconds: '3.250',
+          image_moderation_status: 'pending_review',
+          created_at: new Date('2026-10-25T00:00:00Z'),
+        }],
+      };
+    },
+  };
+  const result = await listReviewQueue(pool, 'pending_review', { type: 'post' });
+  assert.equal(queries.length, 2);
+  assert.equal(result.data[0].mediaType, 'video');
+  assert.equal(result.data[0].videoUrl, 'https://res.cloudinary.com/demo/video/upload/clip.mp4');
+  assert.equal(result.data[0].videoDurationSeconds, 3.25);
 });
 
 test('image review queues return the oldest item first', async () => {

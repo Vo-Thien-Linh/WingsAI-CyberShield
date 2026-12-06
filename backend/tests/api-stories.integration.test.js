@@ -328,7 +328,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       404
     );
 
-    // 2. NSFW non-Cloudinary video story -> marked sensitive
+    // 2. NSFW non-Cloudinary video story -> stored hidden for the owner/admin
     mode = 'nsfw';
     const nsfwVideoRes = await request(app)
       .post('/api/stories')
@@ -339,9 +339,10 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
         privacy: 'public',
       });
     assert.equal(nsfwVideoRes.status, 201);
-    assert.equal(nsfwVideoRes.body.data.mediaModerationStatus, 'sensitive');
+    assert.equal(nsfwVideoRes.body.data.mediaModerationStatus, 'hidden');
+    assert.equal(nsfwVideoRes.body.data.ai_status, 'hidden');
 
-    // 3. Frame fetch failure -> graceful fallback to safe
+    // 3. Frame fetch failure -> fail-closed pending review
     mode = 'error';
     const fallbackVideoRes = await request(app)
       .post('/api/stories')
@@ -352,8 +353,9 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
         privacy: 'public',
       });
     assert.equal(fallbackVideoRes.status, 201);
+    assert.equal(fallbackVideoRes.body.data.mediaProcessingStatus, 'pending_review');
 
-    // 4. Violence video-only story -> held hidden (201), and Violence text+video -> nudge (200) + cooldown (403)
+    // 4. Violence video-only story -> rejected (422), and Violence text -> nudge (200) + cooldown (403)
     mode = 'violence';
     const violVideoOnly = await request(app)
       .post('/api/stories')
@@ -363,15 +365,14 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
         mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/violent_only.mp4',
         privacy: 'public',
       });
-    assert.equal(violVideoOnly.status, 201);
-    assert.equal(violVideoOnly.body.data.mediaModerationStatus, 'rejected_hold');
+    assert.equal(violVideoOnly.status, 422);
+    assert.equal(violVideoOnly.body.code, 'CONTENT_VIOLATION');
 
     const violNudge = await request(app)
       .post('/api/stories')
       .set('Authorization', authHeader('user2'))
       .send({
-        storyType: 'video',
-        mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/violent_clip.mp4',
+        storyType: 'text',
         textContent: 'Tao sẽ đánh chết mày',
         forcePost: false,
       });
@@ -383,8 +384,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       .post('/api/stories')
       .set('Authorization', authHeader('user2'))
       .send({
-        storyType: 'video',
-        mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/violent_clip.mp4',
+        storyType: 'text',
         textContent: 'Tao sẽ đánh chết mày',
         forcePost: true,
       });
@@ -408,7 +408,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
 
     const hiddenByOther = await request(app)
       .get(`/api/stories/${hiddenStoryId}`)
-      .set('Authorization', authHeader('moderator'));
+      .set('Authorization', authHeader('user2'));
     assert.ok([403, 404].includes(hiddenByOther.status));
     const dbHiddenStory = await pool.query('SELECT ai_status FROM stories WHERE id = $1', [hiddenStoryId]);
     assert.equal(dbHiddenStory.rows[0].ai_status, 'hidden');

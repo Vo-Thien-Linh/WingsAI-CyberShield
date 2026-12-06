@@ -162,6 +162,10 @@ export default function ProfileView({
   const [isFriendActionLoading, setIsFriendActionLoading] = useState(false);
   const [friendActionToast, setFriendActionToast] = useState('');
   const [isBlockedByMe, setIsBlockedByMe] = useState(false);
+  const [isFollowingUser, setIsFollowingUser] = useState(false);
+  const [followersCount, setFollowersCount] = useState(0);
+  const [followingCount, setFollowingCount] = useState(0);
+  const [isFollowLoading, setIsFollowLoading] = useState(false);
 
   // ── Quick Upload từ máy tính lên Cloudinary cho Header ────
   // -- Trust Score data (only for own profile) --
@@ -419,6 +423,24 @@ export default function ProfileView({
       .catch(() => {});
     return () => { isMounted = false; };
   }, [targetUserId, isOwnProfile, currentUser?.id]);
+
+  // ── 4b. Fetch Trạng thái Theo dõi & Thống kê Follower/Following ─
+  useEffect(() => {
+    if (!targetUserId || !currentUser?.id) {
+      setIsFollowingUser(false);
+      setFollowersCount(0);
+      setFollowingCount(0);
+      return;
+    }
+    let isMounted = true;
+    friendService.getFollowStatus(targetUserId).then(res => {
+      if (!isMounted || !res) return;
+      setIsFollowingUser(Boolean(res.is_following));
+      setFollowersCount(Number(res.followers_count || 0));
+      setFollowingCount(Number(res.following_count || 0));
+    }).catch(() => {});
+    return () => { isMounted = false; };
+  }, [targetUserId, currentUser?.id]);
   useEffect(() => {
     if (!targetUserId) {
       setIsLoadingPosts(false);
@@ -458,6 +480,24 @@ export default function ProfileView({
     return () => { isMounted = false; };
   }, [targetUserId, isOwnProfile, currentUser?.id]);
 
+  // ── 4b. Fetch Trạng thái Theo dõi & Thống kê Follower/Following ─
+  useEffect(() => {
+    if (!targetUserId || !currentUser?.id) {
+      setIsFollowingUser(false);
+      setFollowersCount(0);
+      setFollowingCount(0);
+      return;
+    }
+    let isMounted = true;
+    friendService.getFollowStatus(targetUserId).then(res => {
+      if (!isMounted || !res) return;
+      setIsFollowingUser(Boolean(res.is_following));
+      setFollowersCount(Number(res.followers_count || 0));
+      setFollowingCount(Number(res.following_count || 0));
+    }).catch(() => {});
+    return () => { isMounted = false; };
+  }, [targetUserId, currentUser?.id]);
+
   useEffect(() => {
     if (!targetUserId || isOwnProfile) return;
     let isMounted = true;
@@ -482,10 +522,15 @@ export default function ProfileView({
       if (res?.data?.status === 'accepted') {
         // Đối phương đã gửi lời mời trước đó => TỰ ĐỘNG THÊM BẠN BÈ VÀO Ô CHÁT
         setFriendshipStatus('friends');
+        setIsFollowingUser(true);
         await messageService.getOrCreateConversation(targetUserId);
         setFriendActionToast('✓ Hai bạn đã trở thành bạn bè! Đã tự động thêm vào ô chát.');
       } else {
         setFriendshipStatus('pending_sent');
+        if (!isFollowingUser) {
+          setIsFollowingUser(true);
+          setFollowersCount(prev => prev + 1);
+        }
         setFriendActionToast('✓ Đã gửi lời mời kết bạn thành công!');
       }
       setTimeout(() => setFriendActionToast(''), 4000);
@@ -501,6 +546,10 @@ export default function ProfileView({
     try {
       await friendService.cancelSentRequest(targetUserId);
       setFriendshipStatus('none');
+      if (isFollowingUser) {
+        setIsFollowingUser(false);
+        setFollowersCount(prev => Math.max(0, prev - 1));
+      }
       setFriendActionToast('Đã thu hồi lời mời kết bạn');
       setTimeout(() => setFriendActionToast(''), 3000);
     } catch (err) {
@@ -516,6 +565,10 @@ export default function ProfileView({
     try {
       await friendService.acceptFriendRequest(friendshipId);
       setFriendshipStatus('friends');
+      if (!isFollowingUser) {
+        setIsFollowingUser(true);
+        setFollowersCount(prev => prev + 1);
+      }
       // TỰ ĐỘNG THÊM BẠN BÈ VÀO Ô CHÁT (Kích hoạt hội thoại 'accepted')
       await messageService.getOrCreateConversation(targetUserId);
       setFriendActionToast('✓ Đã đồng ý kết bạn! Cuộc trò chuyện đã được tự động thêm vào ô chát.');
@@ -533,12 +586,42 @@ export default function ProfileView({
     try {
       await friendService.unfriend(targetUserId);
       setFriendshipStatus('none');
+      if (isFollowingUser) {
+        setIsFollowingUser(false);
+        setFollowersCount(prev => Math.max(0, prev - 1));
+      }
       setFriendActionToast('Đã hủy kết bạn');
       setTimeout(() => setFriendActionToast(''), 3000);
     } catch (err) {
       alert(err.message || 'Lỗi khi hủy kết bạn');
     } finally {
       setIsFriendActionLoading(false);
+    }
+  };
+
+  const handleToggleFollow = async () => {
+    if (!currentUser) {
+      onRequireAuth ? onRequireAuth("Vui lòng đăng nhập để theo dõi") : alert("Vui lòng đăng nhập");
+      return;
+    }
+    setIsFollowLoading(true);
+    try {
+      if (isFollowingUser) {
+        await friendService.unfollowUser(targetUserId);
+        setIsFollowingUser(false);
+        setFollowersCount(prev => Math.max(0, prev - 1));
+        setFriendActionToast(isEn ? 'Unfollowed user' : 'Đã bỏ theo dõi');
+      } else {
+        await friendService.followUser(targetUserId);
+        setIsFollowingUser(true);
+        setFollowersCount(prev => prev + 1);
+        setFriendActionToast(isEn ? '✓ Following user' : '✓ Đã theo dõi người dùng');
+      }
+      setTimeout(() => setFriendActionToast(''), 3000);
+    } catch (err) {
+      alert(err.message || 'Lỗi cập nhật trạng thái theo dõi');
+    } finally {
+      setIsFollowLoading(false);
     }
   };
 
@@ -1063,12 +1146,18 @@ export default function ProfileView({
                   )}
                 </div>
 
-                <p 
-                  onClick={() => setActiveTab('friends')}
-                  className="text-sm font-semibold text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition inline-block"
-                >
-                  {activeUser.friendsCount ?? profileFriends.length} {t('profile.friends_count')}
-                </p>
+                <div className="flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1 text-sm font-semibold text-slate-500 dark:text-slate-400">
+                  <p 
+                    onClick={() => setActiveTab('friends')}
+                    className="hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition inline-block"
+                  >
+                    {activeUser.friendsCount ?? profileFriends.length} {t('profile.friends_count')}
+                  </p>
+                  <span>•</span>
+                  <span>{followersCount} {t('profile.followers')}</span>
+                  <span>•</span>
+                  <span>{followingCount} {t('profile.following')}</span>
+                </div>
               </div>
             </div>
 
@@ -1134,6 +1223,29 @@ export default function ProfileView({
                     >
                       {isFriendActionLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserPlus className="w-4 h-4" />}
                       <span>{t("profile.add_friend")}</span>
+                    </button>
+                  )}
+
+                  {/* Nút Theo dõi / Bỏ theo dõi độc lập */}
+                  {friendshipStatus !== 'blocked' && !isBlockedByMe && (
+                    <button
+                      onClick={handleToggleFollow}
+                      disabled={isFollowLoading}
+                      title={isFollowingUser ? t('profile.unfollow') : t('profile.follow')}
+                      className={`flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold rounded-xl transition cursor-pointer border ${
+                        isFollowingUser
+                          ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 border-indigo-200 dark:border-indigo-800 hover:border-rose-200'
+                          : 'bg-slate-100 dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 text-slate-700 dark:text-slate-200 hover:text-indigo-600 dark:hover:text-indigo-400 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {isFollowLoading ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : isFollowingUser ? (
+                        <Check className="w-4 h-4" />
+                      ) : (
+                        <Plus className="w-4 h-4" />
+                      )}
+                      <span>{isFollowingUser ? t('profile.following_btn') : t('profile.follow')}</span>
                     </button>
                   )}
 

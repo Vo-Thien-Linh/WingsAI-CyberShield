@@ -1,20 +1,22 @@
 const API_URL = import.meta.env.VITE_API_URL || '';
 
+function getAutoUserHeader() {
+  try {
+    const rawUser = localStorage.getItem('nexussocial_current_user') || localStorage.getItem('nexussocial_user');
+    if (!rawUser) return {};
+    const parsedUser = JSON.parse(rawUser);
+    return parsedUser?.id ? { 'x-user-id': parsedUser.id } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function request(path, options = {}) {
   const token = localStorage.getItem('nexussocial_token');
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
 
   // Tự động bổ sung x-user-id từ phiên đăng nhập nếu chưa có trong headers
-  let autoUserHeader = {};
-  try {
-    const rawUser = localStorage.getItem('nexussocial_current_user') || localStorage.getItem('nexussocial_user');
-    if (rawUser) {
-      const parsedUser = JSON.parse(rawUser);
-      if (parsedUser?.id) {
-        autoUserHeader = { 'x-user-id': parsedUser.id };
-      }
-    }
-  } catch { }
+  const autoUserHeader = getAutoUserHeader();
 
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
@@ -313,11 +315,11 @@ export async function fetchPostById({ postId, userId } = {}) {
   });
 }
 
-export async function createPost({ userId, content, imageUrl, privacy = 'public', forcePost }) {
+export async function createPost({ userId, content, imageUrl, videoUrl = null, videoThumbnailUrl = null, videoDurationSeconds = null, videoWidth = null, videoHeight = null, privacy = 'public', forcePost }) {
   return request('/api/posts', {
     method: 'POST',
     headers: userId ? { 'x-user-id': userId } : {},
-    body: JSON.stringify({ content, imageUrl, privacy: privacy || 'public', forcePost: Boolean(forcePost) }),
+    body: JSON.stringify({ content, imageUrl, videoUrl, videoThumbnailUrl, videoDurationSeconds, videoWidth, videoHeight, privacy: privacy || 'public', forcePost: Boolean(forcePost) }),
   });
 }
 
@@ -451,6 +453,23 @@ async function uploadPostImageAsset(file) {
 
 export async function uploadPostImage(file) {
   return (await uploadPostImageAsset(file)).url;
+}
+
+export async function uploadPostVideo(file, { durationSeconds, width, height } = {}) {
+  const formData = new FormData();
+  formData.append('video', file);
+  if (durationSeconds != null) formData.append('durationSeconds', String(durationSeconds));
+  if (width != null) formData.append('width', String(width));
+  if (height != null) formData.append('height', String(height));
+  const token = localStorage.getItem('nexussocial_token');
+  const response = await fetch(`${API_URL}/api/upload/video`, {
+    method: 'POST',
+    headers: { ...getAutoUserHeader(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: formData,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) throw new Error(data.error || data.message || 'Tải video thất bại');
+  return data;
 }
 
 export async function uploadCommunityGroupPostImage(file) {
@@ -680,9 +699,12 @@ export async function fetchUserTrustHistory(userId) {
 // STORIES APIS (Chức năng đăng tin 24h chuẩn Facebook)
 // =====================================================
 
-export async function uploadStoryMedia(file) {
+export async function uploadStoryMedia(file, { durationSeconds, width, height } = {}) {
   const formData = new FormData();
   formData.append('media', file);
+  if (durationSeconds != null) formData.append('durationSeconds', String(durationSeconds));
+  if (width != null) formData.append('width', String(width));
+  if (height != null) formData.append('height', String(height));
 
   const token = localStorage.getItem('nexussocial_token');
   const isImage = file && typeof file.type === 'string' && file.type.startsWith('image/');
@@ -699,7 +721,7 @@ export async function uploadStoryMedia(file) {
     const response = await fetch(`${API_URL}/api/upload/story-media`, {
       method: 'POST',
       headers: {
-        ...autoUserHeader(),
+        ...getAutoUserHeader(),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: formData,
@@ -717,6 +739,10 @@ export async function uploadStoryMedia(file) {
     return {
       url: data.url,
       mediaType: data.mediaType || (file.type?.startsWith('video/') ? 'video' : 'image'),
+      thumbnailUrl: data.thumbnailUrl || null,
+      durationSeconds: data.durationSeconds ?? durationSeconds ?? null,
+      width: data.width ?? width ?? null,
+      height: data.height ?? height ?? null,
     };
   } catch (err) {
     // Dự phòng trên điện thoại khi mạng di động / Cloudflare tunnel ngắt kết nối multipart upload
@@ -747,6 +773,10 @@ export async function createStoryApi({
   backgroundStyle = null,
   privacy = 'public',
   forcePost = false,
+  videoDurationSeconds = null,
+  videoWidth = null,
+  videoHeight = null,
+  videoThumbnailUrl = null,
 }) {
   return request('/api/stories', {
     method: 'POST',
@@ -757,6 +787,10 @@ export async function createStoryApi({
       backgroundStyle,
       privacy,
       forcePost: Boolean(forcePost),
+      videoDurationSeconds,
+      videoWidth,
+      videoHeight,
+      videoThumbnailUrl,
     }),
   });
 }

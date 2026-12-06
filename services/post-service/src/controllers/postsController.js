@@ -60,6 +60,18 @@ export function mapPostToResponse(post, viewerId = null) {
     id: String(post.id),
     content: post.content,
     image: post.image_url || null,
+    ...(post.video_url ? { mediaType: post.media_type || 'video' } : {}),
+    ...(post.video_url ? { video: {
+      url: post.video_url,
+      thumbnailUrl: post.video_thumbnail_url || null,
+      durationSeconds: post.video_duration_seconds == null ? null : Number(post.video_duration_seconds),
+      width: post.video_width == null ? null : Number(post.video_width),
+      height: post.video_height == null ? null : Number(post.video_height),
+      processingStatus: post.video_processing_status || null,
+      moderationStatus: post.video_moderation_status || null,
+      moderationLabel: post.video_moderation_label || null,
+      moderationSummary: post.video_moderation_summary || null,
+    } } : {}),
     ...(Object.prototype.hasOwnProperty.call(post, 'privacy') ? { privacy: post.privacy || 'public' } : {}),
     imageModeration,
     createdAt: formatRelativeTime(post.created_at),
@@ -174,6 +186,11 @@ export function createPostsController({ postService, postRepository, imageModera
           user: req.user,
           content: req.body?.content,
           imageUrl: req.body?.imageUrl,
+          videoUrl: req.body?.videoUrl,
+          videoThumbnailUrl: req.body?.videoThumbnailUrl,
+          videoDurationSeconds: req.body?.videoDurationSeconds,
+          videoWidth: req.body?.videoWidth,
+          videoHeight: req.body?.videoHeight,
           privacy: req.body?.privacy,
           forcePost: Boolean(req.body?.forcePost),
         });
@@ -191,7 +208,9 @@ export function createPostsController({ postService, postRepository, imageModera
 
         const mappedPost = mapPostToResponse(post, req.user?.id);
         const isHiddenPost = post.ai_status === 'hidden' || mappedPost.moderationStatus === 'hidden';
-        if (!isHiddenPost && !['pending_review', 'rejected_hold'].includes(mappedPost.imageModeration?.status)) {
+        if (!isHiddenPost
+          && !['pending_review', 'rejected_hold'].includes(mappedPost.imageModeration?.status)
+          && !['pending_review', 'rejected_hold'].includes(post.video_moderation_status)) {
           realtimeService.broadcast({
             type: 'POST_CREATED',
             post: mappedPost,

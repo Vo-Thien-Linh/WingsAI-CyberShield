@@ -16,6 +16,7 @@
     "test:integration:setup": "npm run test:integration:setup --prefix backend",
     "test:vitest:integration": "npm run test:vitest:integration --prefix backend",
     "test:frontend": "npm test --prefix frontend",
+    "test:api": "npx newman run tests/api/WINGS_API_Collection.postman_collection.json -e tests/api/WINGS_Local.postman_environment.json",
     "test": "npm test --prefix backend && npm test --prefix frontend",
     "build:frontend": "npm run build --prefix frontend"
   }

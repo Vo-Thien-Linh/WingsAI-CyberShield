@@ -15,7 +15,8 @@ export default function SearchBar({
   onSearchPosts,
   clientPosts = [],
   activeFilterQuery = '',
-  onClearFilter
+  onClearFilter,
+  currentUser = null
 }) {
   const { t, isEn } = useTranslation();
   const [inputValue, setInputValue] = useState(activeFilterQuery || '');
@@ -36,7 +37,7 @@ export default function SearchBar({
   useEffect(() => {
     let mounted = true;
     setTrendingLoading(true);
-    fetchTrendingHashtags({ limit: 6 })
+    fetchTrendingHashtags({ userId: currentUser?.id, limit: 6 })
       .then(res => {
         if (!mounted) return;
         const list = Array.isArray(res?.data) ? res.data : [];
@@ -50,7 +51,7 @@ export default function SearchBar({
         if (mounted) setTrendingLoading(false);
       });
     return () => { mounted = false; };
-  }, []);
+  }, [currentUser?.id]);
 
   const containerRef = useRef(null);
   const inputRef = useRef(null);

@@ -48,3 +48,15 @@ htmlcov-integration/
 # Binaries
 *.exe
 
+# E2E Selenium & Performance test artifacts
+tests/e2e/.venv/
+tests/e2e/reports/
+tests/e2e/.env
+tests/performance/*.jtl
+tests/performance/html-report/
+tests/performance/reports/
+
+# Microsoft Office temporary lock files
+~$*.xlsx
+~$*.docx
+

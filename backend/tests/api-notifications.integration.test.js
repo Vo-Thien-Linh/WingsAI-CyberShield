@@ -265,6 +265,7 @@ describe('Notifications, Upload Cleanup & Realtime SSE Integration', () => {
         const upStoryVid = await request(app)
           .post('/api/upload/story-media')
           .set('Authorization', authHeader('user'))
+          .field('durationSeconds', '10')
           .attach('media', Buffer.from([0x00, 0x00, 0x00, 0x18]), { filename: 's.mp4', contentType: 'video/mp4' });
         assert.equal(upStoryVid.status, 200);
         assert.equal(upStoryVid.body.mediaType, 'video');

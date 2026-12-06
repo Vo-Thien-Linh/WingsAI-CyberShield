@@ -1,5 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { appendCreatedComment, incrementPostCountOnce, prependCreatedPost, replacePostComments } from '../src/utils/creationFlowLogic.js';
 import { getProfilePosts } from '../src/utils/profilePostLogic.js';
 
@@ -39,5 +40,12 @@ describe('Post & Comment Creation Counter and Feed/Profile Sync', () => {
     const updated = replacePostComments(post, [post.comments[0], newComment, newComment], 2);
     assert.deepEqual(updated.comments.map((comment) => comment.id), ['c1', 'c2']);
     assert.equal(updated.commentsCount, 2);
+  });
+
+  test('post composer exposes a real busy state and spinner while uploading or creating', async () => {
+    const source = await readFile(new URL('../src/components/CreatePostCard.jsx', import.meta.url), 'utf8');
+    assert.match(source, /setSubmitStage\(videoFile \? 'Đang tải video lên\.\.\.'/);
+    assert.match(source, /aria-busy=\{isSubmitting \|\| isUploadingImage\}/);
+    assert.match(source, /Loader2 className="w-3\.5 h-3\.5 animate-spin/);
   });
 });

@@ -42,6 +42,20 @@ export const postSelect = `
     p.author_id,
     p.content,
     p.image_url,
+    p.media_type,
+    p.video_url,
+    p.video_thumbnail_url,
+    p.video_duration_seconds,
+    p.video_width,
+    p.video_height,
+    p.video_processing_status,
+    p.video_moderation_status,
+    p.video_moderation_label,
+    p.video_moderation_safe,
+    p.video_moderation_nsfw,
+    p.video_moderation_violence,
+    p.video_moderation_thresholds,
+    p.video_moderation_summary,
     p.image_moderation_status,
     p.image_moderation_label,
     p.image_moderation_safe,
@@ -277,7 +291,24 @@ export function createPostRepository({ pool }) {
       );
       return result.rows.map((row) => row.user_id);
     },
-    async createPost({ authorId, content, imageUrl, imageModeration, privacy, aiLabel = 'Normal', aiConfidence = 1.0, aiStatus = 'approved' }) {
+    async createPost({
+      authorId,
+      content,
+      imageUrl,
+      imageModeration,
+      privacy,
+      mediaType = null,
+      videoUrl = null,
+      videoThumbnailUrl = null,
+      videoDurationSeconds = null,
+      videoWidth = null,
+      videoHeight = null,
+      videoProcessingStatus = null,
+      videoModeration = null,
+      aiLabel = 'Normal',
+      aiConfidence = 1.0,
+      aiStatus = 'approved',
+    }) {
       const storedPrivacy = privacy ?? 'public';
       const imgScores = imageModeration?.scores || imageModeration?.images?.[0]?.scores || {};
       const safeScore = imgScores.safe ?? null;
@@ -286,16 +317,29 @@ export function createPostRepository({ pool }) {
       const imgLabel = nsfwScore >= 0.7 || imageModeration?.decision === 'sensitive' ? 'NSFW'
                      : violenceScore >= 0.8 || imageModeration?.decision === 'rejected' ? 'Violence'
                      : 'Safe';
+      const videoScores = videoModeration?.scores || videoModeration?.images?.[0]?.scores || {};
 
       const result = await runPostTransaction(pool, async (db) => {
         const insertResult = await db.query(
-          `INSERT INTO posts (author_id, content, image_url, privacy, image_moderation_status,
+          `INSERT INTO posts (author_id, content, image_url, media_type, video_url, video_thumbnail_url,
+                            video_duration_seconds, video_width, video_height, video_processing_status,
+                            video_moderation_status, video_moderation_label, video_moderation_safe,
+                            video_moderation_nsfw, video_moderation_violence, video_moderation_thresholds,
+                            video_moderation_summary, privacy, image_moderation_status,
                             image_moderation_label, image_moderation_safe, image_moderation_nsfw,
                             image_moderation_violence, image_moderation_thresholds,
                             ai_label, ai_confidence, ai_status)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+                 $19, $20, $21, $22, $23, $24, $25, $26, $27)
          RETURNING id`,
-          [authorId, content, imageUrl, storedPrivacy, imageModeration?.decision || null,
+          [authorId, content, imageUrl, mediaType, videoUrl, videoThumbnailUrl,
+            videoDurationSeconds, videoWidth, videoHeight, videoProcessingStatus,
+            videoModeration?.decision || null, videoModeration?.label || null,
+            videoScores.safe ?? null, videoScores.nsfw ?? null, videoScores.violence ?? null,
+            videoModeration?.thresholds || null,
+            videoModeration?.summary || null,
+            storedPrivacy,
+            imageModeration?.decision || null,
             imgLabel,
             safeScore,
             nsfwScore,
@@ -319,6 +363,20 @@ export function createPostRepository({ pool }) {
         author_id: authorId,
         content,
         image_url: imageUrl,
+        media_type: mediaType,
+        video_url: videoUrl,
+        video_thumbnail_url: videoThumbnailUrl,
+        video_duration_seconds: videoDurationSeconds,
+        video_width: videoWidth,
+        video_height: videoHeight,
+        video_processing_status: videoProcessingStatus,
+        video_moderation_status: videoModeration?.decision || null,
+        video_moderation_label: videoModeration?.label || null,
+        video_moderation_safe: videoScores.safe ?? null,
+        video_moderation_nsfw: videoScores.nsfw ?? null,
+        video_moderation_violence: videoScores.violence ?? null,
+        video_moderation_thresholds: videoModeration?.thresholds || null,
+        video_moderation_summary: videoModeration?.summary || null,
         ...(privacy !== undefined ? { privacy: storedPrivacy } : {}),
         image_moderation_status: imageModeration?.decision || null,
         image_moderation_safe: imageModeration?.images?.[0]?.scores?.safe || null,
@@ -328,7 +386,7 @@ export function createPostRepository({ pool }) {
         likes_count: 0,
         comments_count: 0,
         shares_count: 0,
-        ai_status: 'approved',
+        ai_status: aiStatus,
       };
     },
 

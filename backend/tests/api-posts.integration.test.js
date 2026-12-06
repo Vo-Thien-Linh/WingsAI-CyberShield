@@ -702,7 +702,7 @@ describe('Posts, Reactions, Hashtags & ImagePreview Routers Real HTTP + PostgreS
     const visCases = [
       { label: 'author', auth: authHeader('user'), params: { viewerId: USERS.regular.id, authorId: USERS.regular.id, privacy: 'friends' } },
       { label: 'accepted friend', auth: authHeader('user2'), params: { viewerId: USERS.regular2.id, authorId: USERS.regular.id, privacy: 'friends', friendshipStatus: 'accepted' } },
-      { label: 'pending non-friend', auth: authHeader('moderator'), params: { viewerId: USERS.moderator.id, authorId: USERS.regular.id, privacy: 'friends', friendshipStatus: 'pending' } },
+      { label: 'pending non-friend', auth: authHeader('cooldown'), params: { viewerId: USERS.cooldown.id, authorId: USERS.regular.id, privacy: 'friends', friendshipStatus: 'pending' } },
       { label: 'blocked user', auth: authHeader('bannedExpired'), params: { viewerId: USERS.bannedExpired.id, authorId: USERS.regular.id, privacy: 'friends', blocked: true } },
       { label: 'anonymous', auth: null, params: { viewerId: null, authorId: USERS.regular.id, privacy: 'friends' } },
     ];

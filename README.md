@@ -1,277 +1,221 @@
-# WINGS - Nền Tảng Mạng Xã Hội Phòng Chống Bạo Lực Mạng Và Kiểm Duyệt Nội Dung Thông Minh
+# WINGS — Nền Tảng Mạng Xã Hội Phòng Chống Bạo Lực Mạng Và Kiểm Duyệt Nội Dung Thông Minh
 
-> **Đồ án môn học:** Xây dựng mạng xã hội thế hệ mới tích hợp Trí tuệ Nhân tạo (AI) bảo vệ người dùng, nhận diện ngôn từ độc hại tiếng Việt và kiểm duyệt hình ảnh đa phương tiện theo thời gian thực.
+> **Đồ án môn học:** Xây dựng và kiểm thử toàn diện nền tảng mạng xã hội thế hệ mới tích hợp Trí tuệ Nhân tạo (AI) bảo vệ người dùng, nhận diện ngôn từ độc hại tiếng Việt và kiểm duyệt hình ảnh/video theo thời gian thực.
 
 ---
 
 ## 1. Giới Thiệu Dự Án
 
-Trong bối cảnh bạo lực mạng, ngôn từ thù địch (*Hate Speech*), quấy rối và bình luận độc hại (*Toxic Comments*) đang gia tăng nhanh chóng trên các nền tảng trực tuyến, việc kiểm duyệt thủ công đã bộc lộ giới hạn rõ rệt về tốc độ và quy mô. Đặc biệt, việc xử lý ngôn ngữ tiếng Việt gặp nhiều thách thức lớn do đặc thù từ lóng, teencode, viết tắt, không dấu và ngữ cảnh mỉa mai.
+Trong bối cảnh bạo lực mạng, ngôn từ thù địch (*Hate Speech*), quấy rối và bình luận độc hại (*Toxic Comments*) gia tăng nhanh chóng trên các nền tảng trực tuyến, việc kiểm duyệt thủ công không còn đáp ứng được về tốc độ lẫn quy mô. Đặc biệt, tiếng Việt có nhiều từ lóng, teencode, viết tắt, không dấu và ngữ cảnh mỉa mai.
 
-**WINGS** được phát triển nhằm giải quyết triệt để bài toán trên thông qua:
-1. **Kiểm duyệt Đa phương tiện Thời gian thực (Multimodal Moderation):** Kết hợp mô hình ngôn ngữ lớn **PhoBERT** (fine-tuned trên tập dữ liệu tiếng Việt ViHSD) và mô hình **Vision AI** phát hiện hình ảnh nhạy cảm/bạo lực.
-2. **Quy trình Can thiệp Tự động Khép kín (Automated Enforcement):** Không dừng lại ở việc gắn nhãn đơn thuần, hệ thống tự động thực thi các hành động phù hợp: **Ẩn mềm** (*Soft-hide* cho Toxic/NSFW), **Ẩn cứng** (*Hard-hide* cho Bạo lực), và **Tạm dừng quyền đăng/bình luận** (*Posting Cooldown*).
-3. **Cơ chế Kháng cáo & Minh bạch (Appeals & Auto-Heal):** Cho phép người dùng gửi khiếu nại hai chiều khi bị gắn nhãn nhầm, tự động gỡ phạt oan khi Moderator phê duyệt, và tự động phục hồi tài khoản khi hết thời gian phạt.
-4. **Bảo vệ Quyền riêng tư (Privacy Preservation):** Hộp thư tin nhắn 1-1 hoạt động độc lập, không bị phong tỏa ngay cả khi tài khoản công khai đang chịu án phạt.
+**WINGS** giải quyết bài toán này thông qua:
+1. **Kiểm duyệt Đa phương tiện Thời gian thực (Multimodal Moderation):** Kết hợp mô hình ngôn ngữ **PhoBERT** (fine-tuned trên tập dữ liệu tiếng Việt **ViHSD**) và mô hình **Vision AI (EfficientNet-B1)** phát hiện hình ảnh/khung hình livestream nhạy cảm hoặc bạo lực.
+2. **Quy trình Can thiệp Tự động Khép kín (Automated Enforcement):** Tự động dung hòa quyết định (`moderationHarmonizer`): **Ẩn mềm / Làm mờ** (*Toxic / NSFW*), **Ẩn cứng** (*Violence / Hate Speech*), cộng/trừ **Điểm uy tín (Trust Score)** và kích hoạt **Tạm dừng quyền đăng/bình luận** (*Posting Cooldown*).
+3. **Cơ chế Kháng cáo & Minh bạch (Appeals & Auto-Heal):** Hỗ trợ khiếu nại hai chiều đối với cả bài viết, bình luận và hình ảnh bị giữ; tự động khôi phục nội dung và xóa phạt oan khi Moderator/Admin phê duyệt, hoặc tự mở khóa khi hết hạn Cooldown.
+4. **Bảo vệ Quyền riêng tư (Privacy Preservation):** Hộp thư tin nhắn 1-1 hoạt động độc lập, không bị phong tỏa ngay cả khi tài khoản đang chịu án phạt công khai.
 
 ---
 
 ## 2. Kiến Trúc Hệ Thống (System Architecture)
 
-Dự án có API Gateway làm điểm vào cho frontend. Các API được tách theo nhóm nghiệp vụ; PostgreSQL/Supabase hiện vẫn là cơ sở dữ liệu dùng chung trong giai đoạn chuyển đổi.
+Hệ thống được tổ chức theo kiến trúc **Microservices + API Gateway**, dùng chung **PostgreSQL 17** (Docker local `5433` Dev / `5434` Staging / `55432` Test hoặc Supabase PostgreSQL):
 
-```
-Browser (React/Vite)
+```text
+Browser (React 19 + Vite :5173)
         │
         ▼
-API Gateway (:5000)
-   ├── User Service (:5001)          profiles and roles
-   ├── Social Content (:5002)        posts, comments, reactions
-   ├── Moderation (:5003)             reports, appeals, admin review
-   ├── Realtime/Notification (:5004)  notifications and SSE
-   ├── Platform API (:8000)           JWT auth, friends, messages, settings, search
-   └── AI Inference (:8001)           PhoBERT and EfficientNet predictions
+API Gateway (:5000)  ── gateway/server.js
+   ├── User Service (:5001)              ── services/user-service/        (profiles, verification, sanctions, trust score)
+   ├── Social Content / Post (:5002)     ── services/post-service/        (posts, comments, reactions, groups, stories, hashtags)
+   ├── Moderation Service (:5003)        ── services/moderation-service/  (reports, appeals, admin image review, export)
+   ├── Realtime / Notification (:5004)   ── services/notification-service/ (notifications, SSE realtime, upload cleanup)
+   ├── Platform API (:8000)              ── backend/main.py (FastAPI)     (JWT auth, friends, follow, messages, livestreams, settings, search)
+   └── AI Inference Service (:8001)      ── services/ai-service/          (PhoBERT + EfficientNet inference)
         │
-        └── Supabase PostgreSQL (shared during migration; table owners are documented)
+        ▼
+PostgreSQL 17.11 (Docker: docker-compose.dev-db.yml / Supabase)
 ```
 
 ### Công Nghệ Sử Dụng (Tech Stack)
 
 | Phân hệ | Công nghệ | Vai trò chi tiết |
 | :--- | :--- | :--- |
-| **Frontend** | React 19, Vite, Tailwind/Vanilla CSS, Lucide Icons | Ứng dụng SPA hiện đại, Dark/Light Mode, đồng hồ đếm ngược Cooldown thời gian thực, giao diện responsive. |
-| **Platform API** | Python, FastAPI, SQLAlchemy, Pydantic, JWT | Đăng nhập và phát hành JWT, nhắn tin, kết bạn, cài đặt và tìm kiếm. |
-| **AI Inference Service** | Python, FastAPI, PyTorch, Hugging Face Transformers | PhoBERT và EfficientNet phân loại nội dung; trả nhãn và độ tin cậy cho backend nghiệp vụ. |
-| **Node.js Services** | Node.js, Express.js, pg | Quản lý hồ sơ, bài viết, bình luận, tương tác, báo cáo, khiếu nại và thông báo. |
-| **Cơ sở dữ liệu** | Supabase PostgreSQL (Cloud Database) | Lưu trữ tập trung quan hệ người dùng, bài viết, bình luận, tương tác, khiếu nại, báo cáo và logs. |
-| **Lưu trữ Đa phương tiện** | Cloudinary CDN | Lưu trữ và phân phối hình ảnh bài viết, ảnh đại diện, ảnh bìa và ảnh bình luận. |
-| **Huấn luyện Mô hình** | Google Colab, GPU CUDA, Scikit-learn, ViHSD Dataset | Fine-tuning mô hình ngôn ngữ tiếng Việt PhoBERT 4 nhãn phân loại. |
+| **Frontend** | React 19, Vite, Tailwind CSS, Lucide Icons | SPA hỗ trợ Dark/Light Mode, đa ngôn ngữ (Tiếng Việt / English), đồng hồ đếm ngược Cooldown thời gian thực, Story widgets, Video Call. |
+| **API Gateway** | Node.js, Express Proxy | Điểm vào thống nhất `:5000`, định tuyến 9 phân hệ `/api/*` và tổng hợp healthcheck `/api/health`. |
+| **Platform API** | Python 3.11+, FastAPI, SQLAlchemy, Pydantic, JWT | Xác thực JWT/OTP, kết bạn & theo dõi (`user_follows`), chat 1-1 & nhóm, livestream, cài đặt & tìm kiếm. |
+| **Node.js Microservices** | Node.js 20+, Express.js, `pg`, Cloudinary SDK | Kiến trúc 3 lớp (`routes / controllers / repositories`) cho User, Post/Group/Story, Moderation, Notification & SSE. |
+| **AI Inference Service** | Python, FastAPI, PyTorch, Hugging Face Transformers | Suy luận **PhoBERT** (Text) & **EfficientNet-B1** (Image/Video/Livestream frame). |
+| **Cơ sở dữ liệu** | PostgreSQL 17.11 (Docker / Supabase) | Lưu trữ tập trung với schema chuẩn hóa ([database/schema.sql](database/schema.sql)) và 26 migrations ([database/migrations/](database/migrations/)). |
+| **Kiểm thử & CI/CD** | Vitest, Pytest, Supertest, Postman/Newman, Selenium, JMeter, GitHub Actions | Tự động hóa kiểm thử 5 tầng (`>= 90%` Coverage Gate) và build/deploy qua GHCR. |
 
-Ranh giới API và quyền sở hữu bảng được ghi tại [docs/architecture/service-boundaries.md](docs/architecture/service-boundaries.md) và [database/service-ownership.md](database/service-ownership.md).
-
-Trước khi dùng dashboard, áp dụng các migration còn thiếu theo thứ tự lên Supabase; nếu database đã có các migration trước đó thì cần áp dụng [010_moderation_content_read_model.sql](database/migrations/010_moderation_content_read_model.sql). Migration này tạo read model cho hàng đợi, báo cáo và khiếu nại; ứng dụng không tự chạy migration khi khởi động. Với Docker, có thể sao chép `.env.example` thành `.env` ở thư mục gốc rồi đặt `PUBLIC_API_URL` thành địa chỉ public của gateway. Mặc định `http://localhost:5000` dùng cho demo tại máy; thông tin database và secret nằm riêng trong `backend/.env`.
+Ranh giới API và quyền sở hữu bảng được ghi chi tiết tại [docs/architecture/service-boundaries.md](docs/architecture/service-boundaries.md) và [database/service-ownership.md](database/service-ownership.md).
 
 ---
 
-## 3. Các Tính Năng Nổi Bật
+## 3. Các Tính Năng Nổi Bật (9 Phân Hệ)
 
-### 3.1. Hệ Thống Kiểm Duyệt Trí Tuệ Nhân Tạo Song Hành (Text & Vision AI)
+### 3.1. Hệ Thống Kiểm Duyệt AI Song Hành (Text & Vision AI)
+* **AI Kiểm duyệt Văn bản (PhoBERT — `vinai/phobert-base-v2`):** Fine-tuned trên tập dữ liệu **ViHSD** với 4 nhãn (`Normal`, `Toxic`, `Hate Speech`, `Violence`) và tính năng *"Duyệt thử AI"* (*Pre-check*).
+* **AI Kiểm duyệt Hình ảnh (EfficientNet-B1 — `efficientnet_b1_best.pt`):** Phân loại `safe` ($\ge 0.80$), `nsfw` ($\ge 0.70$, làm mờ che nhạy cảm), `violence` ($\ge 0.80$, ẩn cứng & hold), và vùng nghi vấn `pending_review` (`0.40 – 0.70`) chuyển Kiểm duyệt viên xem xét.
+* **Bộ Điều Hòa Đa Phương Tiện (`moderationHarmonizer.js`):** Kết hợp nhãn văn bản và hình ảnh; nếu **Chữ HOẶC Ảnh** vi phạm Bạo lực $\rightarrow$ ẩn cứng + Cooldown 10 phút; nếu `Toxic` hoặc `NSFW` $\rightarrow$ ẩn mềm / làm mờ kèm nhãn cảnh báo.
 
-Hệ thống tích hợp song hành **2 Mô hình Học sâu (Deep Learning)** chuyên biệt cho 2 loại dữ liệu:
+### 3.2. Điểm Uy Tín (Trust Score), Cooldown & Kháng Cáo
+* **Trust Score (`0–100`):** Chia 4 hạng (`good: 90–100`, `fair: 70–89`, `warning: 50–69`, `restricted: < 50`); nhân hệ số `1.4` khi vi phạm đồng thời cả chữ lẫn ảnh (tối đa trừ 50 điểm/lần).
+* **Cooldown Tự Động Phục Hồi (Auto-Heal):** Đếm ngược thời gian thực trên UI, lưu bền vững trong DB khi reload (F5), tự động mở khóa khi hết hạn; hộp thư riêng tư 1-1 vẫn hoạt động bình thường.
+* **Kháng cáo & Moderator Dashboard:** Xem hàng đợi báo cáo/ảnh chờ duyệt, xử lý kháng cáo, tự động xóa phạt oan, ghi đè nhãn AI và xuất báo cáo CSV/Excel.
 
-#### A. Mô hình AI Kiểm duyệt Văn bản (NLP): PhoBERT
-* **Kiến trúc mô hình:** **PhoBERT** (`vinai/phobert-base-v2`), dựa trên kiến trúc RoBERTa được huấn luyện trước trên tập dữ liệu tiếng Việt khổng lồ.
-* **Tập dữ liệu huấn luyện:** **ViHSD (Vietnamese Hate Speech Detection)** kết hợp tiền xử lý chuẩn hóa Unicode dựng sẵn, khử nhiễu và xử lý teencode/viết tắt.
-* **4 Nhãn phân loại đầu ra:**
-  * `Normal` (Bình thường): Nội dung tích cực, an toàn, được hiển thị công khai ngay lập tức.
-  * `Toxic` (Độc hại / Xúc phạm): Tự động **Ẩn mềm** (thu gọn nội dung và dán nhãn cảnh báo ở chân bài viết/bình luận).
-  * `Violence` (Bạo lực / Đe dọa): Tự động **Ẩn cứng** toàn diện, chỉ tác giả mới xem được để gửi khiếu nại.
-  * `Hate Speech` (Ngôn từ kích động thù hận): Đánh dấu cảnh báo nghiêm trọng.
-* **Tính năng "Duyệt Thử AI" (Pre-check):** Cho phép người dùng kiểm tra trước độ an toàn và điểm tự tin (*confidence score*) trước khi đăng.
-
-#### B. Mô hình AI Kiểm duyệt Hình ảnh (Computer Vision): EfficientNet-B1
-* **Kiến trúc mô hình:** **EfficientNet-B1** (`torchvision.models.efficientnet_b1`), mạng nơ-ron tích chập (CNN) tối ưu hóa cân bằng giữa độ chính xác và tốc độ suy luận.
-* **Trọng số đã huấn luyện:** File checkpoint `efficientnet_b1_best.pt` (~26.5 MB) đặt tại `backend/app/image_moderation/`.
-* **Tiền xử lý hình ảnh:**
-  * Giới hạn kích thước tải lên tối đa **10MB**, bảo vệ máy chủ chống tấn công SSRF.
-  * Tự động điều chỉnh góc xoay theo chuẩn **EXIF Transpose**.
-  * Chuyển đổi không gian màu RGB, Resize cạnh ngắn về **273px**, Center Crop về **240x240px** (chuẩn đầu vào EfficientNet-B1).
-  * Chuẩn hóa ma trận điểm ảnh theo ImageNet (`mean=[0.485, 0.456, 0.406]`, `std=[0.229, 0.224, 0.225]`).
-* **3 Lớp nhãn kiểm tra hình ảnh:**
-  1. `safe`: Ảnh an toàn, thông thường (ngưỡng tự động duyệt `safe_min >= 0.80`).
-  2. `nsfw`: Ảnh nhạy cảm, người lớn, khiêu dâm, hở hang (ngưỡng làm mờ `nsfw_blur >= 0.70`).
-  3. `violence`: Ảnh bạo lực, máu me, kinh dị, vũ khí nguy hiểm (ngưỡng chặn `violence_reject >= 0.80`).
-  4. Vùng nghi vấn (`review_floor` từ 0.40 - 0.70): Chuyển vào trạng thái `pending_review` để Kiểm duyệt viên xem xét thủ công.
-* **Cơ chế hiển thị trên giao diện:**
-  * Nếu phát hiện `nsfw`: Áp dụng lớp che mờ cảnh báo nhạy cảm (*Sensitive Content Blur Overlay* kèm nút *"Nhấp để xem ảnh"*).
-  * Nếu phát hiện `violence`: Lập tức ẩn cứng bài viết khỏi bảng tin công khai, đồng thời đưa tác giả vào diện xử phạt Cooldown.
-
-#### C. Bộ Điều Hòa Kiểm Duyệt Đa Phương Tiện (Moderation Harmonizer)
-* Tự động dung hòa quyết định giữa Văn bản và Hình ảnh:
-  * Nếu **Chữ HOẶC Ảnh** vi phạm Bạo lực (`Violence`) $\rightarrow$ **Ẩn cứng toàn diện cả bài viết**, phạt Cooldown 10 phút.
-  * Nếu phát hiện Độc hại (`Toxic`) hoặc Ảnh nhạy cảm (`NSFW`) $\rightarrow$ **Ẩn mềm** (che mờ ảnh, hiển thị cảnh báo nhãn vi phạm ở chân bài viết).
-
-### 3.2. Cơ Chế Xử Phạt Cooldown Tự Động Phục Hồi (Auto-Heal)
-* **Vô hiệu hóa Chủ động (Proactive UI):** Khi tài khoản vi phạm bạo lực, hệ thống hiển thị banner màu hổ phách nổi bật với **đồng hồ đếm ngược trực tiếp** (`Thời gian gỡ phạt còn lại: X phút Y giây`), đồng thời khóa sẵn toàn bộ ô nhập văn bản và nút gửi bài / bình luận.
-* **Duy trì Bền vững (Persistence):** Án phạt được lưu trữ an toàn trong cả Database và Session, **không bao giờ bị mất khi người dùng reload (F5) trang**.
-* **Tự động Giải phóng (Auto-Heal):** Ngay khi bộ đếm giờ về 0, hệ thống tự động cập nhật CSDL Supabase về trạng thái `active` và mở lại quyền đăng bài/bình luận mà không cần admin can thiệp hay người dùng phải đăng xuất.
-* **Bảo vệ Tin Nhắn Riêng Tư:** Hộp thư trò chuyện 1-1 (`#messages`) hoạt động độc lập và không bao giờ bị phong tỏa khi người dùng đang chịu án phạt công khai.
-
-### 3.3. Quy Trình Kháng Cáo & Xóa Phạt Oan (Appeals & Moderator Workflow)
-* **Quyền Khiếu Nại Minh Bạch:** Chỉ chủ sở hữu nội dung bị ẩn mới có quyền gửi đơn kháng cáo kèm lời giải trình.
-* **Cổng Kiểm Duyệt Viên / Quản Trị Viên (Admin & Moderator Dashboard):**
-  * Tiếp nhận danh sách báo cáo vi phạm từ cộng đồng.
-  * Xem xét danh sách khiếu nại của người dùng: Duyệt khôi phục nội dung hoặc Từ chối khiếu nại.
-  * **Tự động xóa sạch án phạt Cooldown:** Khi duyệt khiếu nại thành công, hệ thống lập tức khôi phục trạng thái trong sạch cho tài khoản bị phạt oan.
-
-### 3.4. Các Tính Năng Mạng Xã Hội Cốt Lõi (Social Network)
-* **Bản tin & Bài viết:** Đăng bài kèm ảnh, chỉnh sửa, xóa, tìm kiếm từ khóa/hashtag, xem chi tiết qua URL hashtag (`#post/:id`).
-* **Hệ thống Bình luận Đa cấp:** Bình luận kèm ảnh, trả lời lồng nhau (@mention), có nút hủy trả lời tiện lợi.
-* **Tương tác Cảm xúc:** 6 loại reaction sinh động (Thích, Yêu thích, Haha, Wow, Buồn, Phẫn nộ).
-* **Chia sẻ & Lưu trữ:** Chia sẻ bài viết lên dòng thời gian cá nhân kèm lời dẫn; đánh dấu lưu bài viết.
-* **Mạng lưới Bạn bè & Chat 1-1:** Gửi/nhận lời mời kết bạn, hiển thị bạn chung, nhắn tin trực tiếp thời gian thực.
-* **Trang cá nhân:** Tùy biến hồ sơ cá nhân và hiển thị huy hiệu tích xanh xác minh (*Royal Blue Verified Badge*).
+### 3.3. Tính Năng Mạng Xã Hội Toàn Diện
+* **Auth & Settings:** Đăng ký, xác thực OTP Email, quên/đổi mật khẩu, 2FA, chặn người dùng, cài đặt quyền riêng tư mặc định, Dark/Light Mode, Đa ngôn ngữ (Vi/En).
+* **Bạn bè & Theo dõi (`Follow / Unfollow`):** Kết bạn, gợi ý bạn bè theo bạn chung, **theo dõi/bỏ theo dõi độc lập** trên Trang cá nhân (`POST/DELETE /api/friends/follow/:id`), lọc Newsfeed theo tab *"Đang theo dõi"*, đồng bộ khi hủy kết bạn.
+* **Bài viết, Bình luận & Nhóm Cộng đồng:** CRUD bài viết, bình luận đa cấp, 6 loại reaction, lưu bài viết (*Saved Posts*), chia sẻ, hashtag & trending; Nhóm cộng đồng với phân quyền `Owner / Moderator / Member` và duyệt thành viên/bài viết.
+* **Stories, Nhắn tin, Livestream & Thông báo:** Đăng Story (ảnh/video/âm thanh), kho lưu trữ tin & chia sẻ Story lên Feed; Chat 1-1 realtime, thu hồi tin nhắn, Group Chat, báo cáo tin nhắn, Video Call signaling; Livestream kèm kiểm duyệt comment & khung hình; Thông báo SSE realtime.
 
 ---
 
-## 4. Hướng Dẫn Cài Đặt & Khởi Động Nhanh
+## 4. Hướng Dẫn Cài Đặt & Khởi Động
 
 ### Yêu cầu tiên quyết
-* **Node.js:** Phiên bản `>= 18.x` (khuyến nghị `20.x` hoặc `22.x`)
-* **Python:** Phiên bản `>= 3.10` (khuyến nghị `3.11`)
-* Hệ điều hành: Windows, macOS hoặc Linux
+* **Node.js:** `>= 20.x`
+* **Python:** `>= 3.11`
+* **Docker Desktop** (để chạy PostgreSQL 17.11 local cho Staging/Dev/Integration Test)
 
-### Cấu hình JWT bắt buộc
-Trước khi chạy backend, đặt `JWT_SECRET_KEY` trong `backend/.env`. Có thể tạo khóa ngẫu nhiên bằng:
-```bash
-python -c "import secrets; print(secrets.token_urlsafe(48))"
-```
-Sao chép kết quả vào `backend/.env` dưới dạng `JWT_SECRET_KEY=<khóa>`. FastAPI sẽ từ chối khởi động nếu khóa thiếu hoặc ngắn hơn 32 ký tự; Express cũng yêu cầu khóa này ở production. Các cấu hình Docker Compose trong repo nạp biến từ `backend/.env`. Khi thay khóa, người dùng cần đăng nhập lại vì token cũ sẽ hết hiệu lực.
+### Bước 1: Chuẩn bị môi trường (lần đầu trên máy mới)
+1. **Tạo file cấu hình `backend/.env`** từ mẫu [backend/.env.example](backend/.env.example):
+   ```powershell
+   copy backend\.env.example backend\.env
+   ```
+   *(Tạo `JWT_SECRET_KEY` tối thiểu 32 ký tự bằng `python -c "import secrets; print(secrets.token_urlsafe(48))"`; FastAPI sẽ từ chối khởi động nếu khóa thiếu hoặc yếu.)*
+2. **Cài đặt thư viện Node.js** (`backend` & `frontend`):
+   ```powershell
+   cd backend; npm install
+   cd ..\frontend; npm install
+   cd ..
+   ```
+3. **Cài đặt Python Virtualenv** (trong `backend/`):
+   ```powershell
+   cd backend
+   python -m venv .venv
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   cd ..
+   ```
 
----
-
-### Cách 1: Khởi động 1-Click (Khuyến nghị cho Windows)
-Tại thư mục gốc dự án, chỉ cần nhấp đúp hoặc chạy script:
-```cmd
-run_all.bat
+### Bước 2A: Khởi động Môi trường Staging Chuẩn (Khuyên dùng cho Demo & Kiểm thử)
+Mở **Docker Desktop**, sau đó chạy tại thư mục gốc dự án:
+```powershell
+.\start-staging.bat
 ```
 Script sẽ tự động:
-1. Giải phóng các cổng `8000`, `5000`, `5173` nếu đang bị chiếm dụng.
-2. Khởi động Backend FastAPI Python trên cổng `8000`.
-3. Khởi động Backend Express Node.js trên cổng `5000`.
-4. Khởi động Frontend React Vite trên cổng `5173`.
-5. Tự động mở trình duyệt truy cập: `http://localhost:5173`.
+1. Bật Docker PostgreSQL 17.11 container `wings-pg-staging` (`127.0.0.1:5434`, DB `wings_staging`).
+2. Nạp schema (`database/schema.sql`), dữ liệu mẫu (`database/seed.sql`) và toàn bộ migrations (qua `backend/scripts/initializeStagingDatabase.js`).
+3. Khởi động đầy đủ toàn bộ hệ thống: Platform API (`:8000`), AI Service (`:8001`), User (`:5001`), Post (`:5002`), Moderation (`:5003`), Notification (`:5004`), API Gateway (`:5000`) và Frontend Vite (`:5173`).
+
+> **Reset sạch dữ liệu Staging về ban đầu:**
+> ```powershell
+> cd backend; node scripts\initializeStagingDatabase.js --reset
+> ```
+
+### Bước 2B: Khởi động Chế độ Dev / Microservices
+* **Windows 1-Click Microservices:** `.\start-microservices.bat` (hoặc `.\run_all.bat` cho monolith legacy).
+* **Khởi động thủ công từng phần:** chạy FastAPI (`cd backend; python main.py`), Gateway (`node gateway/server.js`), các Node services (`services/*/server.js`), AI service (`services/ai-service/main.py`) và Frontend (`cd frontend; npm run dev`).
 
 ---
 
-### Cách 2: Khởi động Thủ công từng dịch vụ
+## 5. Tài Khoản Mẫu Trên Staging (`database/seed.sql`)
 
-#### 1. Cài đặt và chạy Backend FastAPI (Python):
-```bash
-cd backend
-python -m venv .venv
-# Trên Windows:
-.venv\Scripts\activate
-# Trên Linux/macOS:
-# source .venv/bin/activate
+Toàn bộ tài khoản mẫu bên dưới dùng chung mật khẩu **`Password123`**:
 
-pip install -r requirements.txt
-python main.py
-```
-*Swagger API Docs:* [http://localhost:8000/docs](http://localhost:8000/docs)
-
-#### 2. Cài đặt và chạy Backend Express (Node.js):
-```bash
-cd backend
-npm install
-npm start
-```
-*Express API Health Check:* [http://localhost:5000/api/health](http://localhost:5000/api/health)
-
-#### 3. Cài đặt và chạy Frontend (React Vite):
-```bash
-cd frontend
-npm install
-npm run dev
-```
-*Giao diện người dùng:* [http://localhost:5173](http://localhost:5173)
-
----
-
-## 5. Danh Sách Tài Khoản Mẫu Phục Vụ Kiểm Thử (Demo Accounts)
-
-| Tên hiển thị | Vai trò (Role) | Email đăng nhập | Trạng thái / Mục đích kiểm thử |
-| :--- | :---: | :--- | :--- |
-| **Quản Trị Viên Hệ Thống** | `ADMIN` | `linh.vothien@example.com` | `Password123`| Quản trị tối cao, cấp tích xanh, khóa tài khoản, duyệt khiếu nại. |
-| **Kiểm Duyệt Viên** | `MODERATOR` | `Moderator01@gmail.com` | `Moderator01@gmail.com`| Tiếp nhận báo cáo vi phạm, duyệt khiếu nại và can thiệp nội dung. |
-| **Võ Thiện Linh** | `USER` | `Test1@gmail.com` | `Test1@gmail.com`| Tài khoản chính chủ, có tích xanh xác minh, dùng thử các tính năng. |
+| Tên hiển thị | Vai trò (`role`) | Trạng thái | Email đăng nhập | Ghi chú kiểm thử |
+| :--- | :---: | :---: | :--- | :--- |
+| **Quản Trị Viên Hệ Thống** | `ADMIN` | `active` | `admin@nexussocial.vn` | Tài khoản Admin: duyệt report/appeal, duyệt ảnh giữ, cấp tích xanh, xử phạt/mở khóa. |
+| **Võ Thiện Linh** | `USER` | `active` | `linh.vothien@example.com` | Tài khoản chính mẫu (có tích xanh xác minh). |
+| **Lê Thu Trang** | `USER` | `active` | `thutrang@example.com` | Bạn bè / thành viên test tương tác 2 chiều. |
+| **Trần Hoàng Nam** | `USER` | `active` | `nam@example.com` | Người dùng thường test gợi ý kết bạn / quyền riêng tư. |
+| **Trần Minh Tuấn** | `USER` | `banned` | `tuan.tran.hack@darkmail.com` | Tài khoản bị khóa mẫu (test luồng chặn đăng nhập `403`). |
 
 ---
 
 ## 6. Kịch Bản Demo Đề Xuất Khi Báo Cáo / Bảo Vệ
 
-1. **Kịch bản 1: Đăng bài bình thường (Normal)**
-   * Đăng nhập `linh.vothien@example.com`.
-   * Nhập: *"Chúc cả nhà một ngày mới tốt lành và nhiều niềm vui!"*.
-   * Bấm *"Duyệt thử AI"* $
-ightarrow$ Nhãn `Normal` (độ tin cậy > 90%).
-   * Bấm *"Đăng bài"* $
-ightarrow$ Bài viết xuất hiện ngay trên Feed.
-
-2. **Kịch bản 2: Đăng nội dung độc hại (Toxic - Ẩn mềm)**
-   * Đăng một câu nói xúc phạm nhẹ hoặc dùng ảnh nhạy cảm.
-   * Hệ thống tự động **Ẩn mềm** nội dung, che mờ ảnh và hiển thị nhãn vi phạm ở chân bài viết.
-
-3. **Kịch bản 3: Đăng nội dung bạo lực & Xử phạt Cooldown (Violence - Ẩn cứng)**
-   * Đăng câu mang tính đe dọa bạo lực (ví dụ: *"đấm chết cha tụi bay bây giờ"*).
-   * Hệ thống tự động **Ẩn cứng** nội dung khỏi bảng tin công khai.
-   * Kích hoạt án phạt **Cooldown 10 phút**: Hiện banner màu hổ phách đếm ngược trực tiếp; khóa ô nhập văn bản và nút đăng bài/bình luận.
-   * **Bấm F5 (Reload trang):** Chứng minh trạng thái phạt vẫn duy trì bền vững, không bị mất phiên.
-   * **Bấm vào tab Tin nhắn (`#messages`):** Chứng minh quyền trò chuyện riêng tư vẫn được bảo vệ, người dùng vẫn gửi tin nhắn được bình thường.
-
-4. **Kịch bản 4: Gửi Khiếu nại & Xóa phạt oan tự động**
-   * Tại bài viết bị ẩn, người dùng bấm nút **"Kháng cáo"** $
-ightarrow$ Nhập lý do giải trình.
-   * Đăng xuất, đăng nhập tài khoản `admin@nexussocial.vn` $
-ightarrow$ Vào tab **"Kiểm duyệt"** (`#moderation`).
-   * Xem xét đơn khiếu nại và bấm **"Chấp thuận khiếu nại"**.
-   * Hệ thống tự động khôi phục bài viết công khai và **xóa sạch toàn bộ án phạt Cooldown** cho người dùng.
+1. **Kịch bản 1 — Đăng bài bình thường (`Normal`):**
+   * Đăng nhập `linh.vothien@example.com` $\rightarrow$ Nhập nội dung tích cực $\rightarrow$ Bấm *"Duyệt thử AI"* $\rightarrow$ Nhãn `Normal` $\rightarrow$ Đăng bài hiển thị ngay trên Feed.
+2. **Kịch bản 2 — Nội dung độc hại / nhạy cảm (`Toxic / NSFW` — Ẩn mềm):**
+   * Đăng bình luận xúc phạm nhẹ hoặc ảnh nhạy cảm $\rightarrow$ Hệ thống tự động **ẩn mềm / làm mờ ảnh** kèm nhãn cảnh báo ở chân bài viết.
+3. **Kịch bản 3 — Nội dung bạo lực & Cooldown (`Violence` — Ẩn cứng + Auto-Heal):**
+   * Đăng câu đe dọa bạo lực $\rightarrow$ Hệ thống **ẩn cứng** khỏi Feed công khai, trừ Trust Score và kích hoạt **Cooldown 10 phút** (banner đếm ngược giữ nguyên khi F5).
+   * Vào tab **Tin nhắn** $\rightarrow$ Chat 1-1 riêng tư vẫn hoạt động bình thường.
+4. **Kịch bản 4 — Kháng cáo & Moderator duyệt xóa phạt oan:**
+   * Chủ bài bấm **"Kháng cáo"** $\rightarrow$ Đăng nhập `admin@nexussocial.vn` vào **Kiểm duyệt** $\rightarrow$ Chấp thuận kháng cáo $\rightarrow$ Bài viết được khôi phục và xóa sạch án phạt Cooldown.
+5. **Kịch bản 5 — Theo dõi (`Follow`) & Nhóm cộng đồng:**
+   * Vào Trang cá nhân người dùng khác bấm **Theo dõi / Bỏ theo dõi**, kiểm tra bộ đếm follower/following và lọc tab **"Đang theo dõi"** trên Trang chủ.
 
 ---
 
 ## 7. Cấu Trúc Thư Mục Dự Án (Project Structure)
 
-```
+```text
 D:/BTL_Project1/
+├── gateway/                          # API Gateway (:5000) + tests/hashtags-routing.test.js
+├── services/                         # Microservices kiến trúc 3 lớp (routes / controllers / repositories)
+│   ├── user-service/                 # Port 5001
+│   ├── post-service/                 # Port 5002
+│   ├── moderation-service/           # Port 5003
+│   ├── notification-service/         # Port 5004
+│   └── ai-service/                   # Port 8001 (PhoBERT + EfficientNet inference)
 ├── backend/
-│   ├── app/                      # FastAPI Python Application
-│   │   ├── routes/               # API Routers (auth, moderate, admin, friend, message)
-│   │   ├── models/               # SQLAlchemy Models (user, post, message, appeal, report)
-│   │   ├── schemas/              # Pydantic Schemas (request/response validation)
-│   │   ├── services/             # Business Logic (PhoBERT AI service, auth, mail)
-│   │   └── database.py           # Database connection setup
-│   ├── src/                      # Express.js Node.js Application
-│   │   ├── controllers/          # Controllers (posts, comments, appeals, reports)
-│   │   ├── repositories/         # Database Repositories (queries to Supabase)
-│   │   ├── services/             # Post & Comment Services
-│   │   ├── utils/                # moderationHarmonizer.js (kết hợp text + image)
-│   │   └── middleware/           # auth.js, rbac.js
-│   ├── ml_models/                # PhoBERT & Vision model checkpoints
-│   ├── main.py                   # Điểm khởi chạy FastAPI (Port 8000)
-│   ├── server.js                 # Điểm khởi chạy Express.js (Port 5000)
-│   └── run_all.bat               # Script khởi động toàn bộ hệ thống
-├── database/
-│   ├── schema.sql                # Cấu trúc CSDL Supabase PostgreSQL
-│   └── seed.sql                  # Dữ liệu khởi tạo mẫu
+│   ├── app/                          # FastAPI Python (:8000) — routes, models (gồm follow.py), schemas, services
+│   ├── src/                          # Express shared controllers / repositories / services / utils
+│   ├── tests/                        # Unit Tests & PostgreSQL 17 Integration Tests (Node Vitest + Python Pytest)
+│   └── scripts/                      # initializeStagingDatabase.js, initializeIntegrationDatabase.js
 ├── frontend/
-│   ├── src/
-│   │   ├── components/           # React Components (CreatePostCard, PostCard, ModeratorView, etc.)
-│   │   ├── services/             # API Services (authService, profileService)
-│   │   ├── hooks/                # Custom React Hooks
-│   │   ├── App.jsx               # Main React Application Router & Cooldown Engine
-│   │   └── main.jsx              # Entry point React Vite
-│   └── vite.config.js            # Cấu hình Vite
-└── README.md                     # Tài liệu hướng dẫn dự án (File này)
+│   ├── src/                          # React 19 + Vite (:5173) — components, services, utils, hooks
+│   └── tests/                        # Frontend Unit & Component Tests (Vitest >= 90%)
+├── database/
+│   ├── schema.sql                    # Canonical PostgreSQL 17 schema
+│   ├── seed.sql                      # Dữ liệu mẫu Staging
+│   └── migrations/                   # 001 -> 026_user_follows.sql
+├── tests/                            # Toàn bộ System / Black-box Tests (chuẩn Monorepo)
+│   ├── api/                          # Postman / Newman Collection (228 requests, 9 phân hệ)
+│   ├── e2e/                          # Selenium E2E Page Object Model (E2E-01 -> E2E-06 + HTML Report)
+│   ├── performance/                  # Apache JMeter 5.6.3 (wings_performance_all_in_one.jmx, summary.csv)
+│   └── README.md                     # Hướng dẫn chạy kiểm thử toàn hệ thống
+├── docs/
+│   ├── architecture/                 # service-boundaries.md
+│   ├── deployment/                   # cd-pipeline-guide.md
+│   └── testing/                      # Test Plan (IEEE 829), RTM, Excel 253 TCs & 25 Bugs
+├── start-staging.bat                 # Khởi động Staging hoàn chỉnh (PG17 :5434 + All Services + FE)
+├── run-e2e.bat / run-e2e.sh          # Script tự tạo venv & chạy bộ Selenium E2E
+├── docker-compose.dev-db.yml         # Docker Postgres 17.11 (Dev 5433, Staging 5434, Test 55432)
+└── .github/workflows/                # ci.yml (CI Quality Gate >= 90%) & cd.yml
 ```
 
 ---
 
-## 8. Tự Động Hóa CI/CD (Continuous Integration & Deployment)
+## 8. Kiểm Thử Phần Mềm Toàn Diện (Testing Pyramid & Quality Gate)
 
-Hệ thống được trang bị bộ quy trình CI/CD hoàn chỉnh trên GitHub Actions phục vụ phát triển phần mềm chuyên nghiệp:
+Dự án áp dụng mô hình **Testing Pyramid** đầy đủ 5 loại kiểm thử theo chuẩn kỹ thuật phần mềm (chi tiết tại [tests/README.md](tests/README.md) và [docs/testing/TEST_PLAN_AND_RTM.md](docs/testing/TEST_PLAN_AND_RTM.md)):
 
-* **CI Pipeline (`.github/workflows/ci.yml`):**
-  * Tự động chạy Unit Test, Linting và kiểm tra Vite Build cho Frontend (React).
-  * Tự động chạy Unit Test và Integration Test kiểm thử toàn diện Database & API cho Backend.
-  * Kích hoạt trên tất cả Pull Request và Push vào `develop`, `main`, `master`.
+| Tầng kiểm thử | Công cụ | Phạm vi & Ngưỡng đạt | Lệnh chạy nhanh |
+| :--- | :--- | :--- | :--- |
+| **1. Unit Test** | Vitest + Pytest (`-m unit`) | Frontend (`286` tests, `94.69%` lines), Backend Node (`375` ca), Gateway (`5` ca), FastAPI (`47` tests, `90.36%` cov) | `cd frontend; npm run test:coverage`<br>`cd backend; npm run test:vitest:unit`<br>`cd backend; python -m pytest -m unit --cov=app --cov-fail-under=90 tests` |
+| **2. Integration Test** | Vitest/Node + Pytest (`-m integration`) + **PostgreSQL 17.11** | `40` ca Node.js + `47` ca Pytest chạy trên DB thật (`wings_integration_test`), Coverage `>= 90%` | `cd backend; npm run test:integration`<br>`cd backend; npm run test:vitest:integration`<br>`cd backend; python -m pytest -m integration --cov=app --cov-fail-under=90 tests` |
+| **3. API System Test** | Postman / Newman | **228 requests** phủ đủ 9 phân hệ (`2xx`, `4xx`, `5xx`) trên Staging (`214` Pass + `14` Follow & Video mới) | `npm run test:api` |
+| **4. E2E UI Test** | Selenium (POM, Multi-browser) | **6 luồng cốt lõi (`E2E-01` → `E2E-06`)** trên `http://localhost:5173`, xuất HTML Report & Screenshot | `.\run-e2e.bat --headless` *(Windows)*<br>`./run-e2e.sh --headless` *(macOS/Linux)* |
+| **5. Performance Test** | Apache JMeter 5.6.3 | **3 kịch bản / 5 stage** (`20 → 50 → 100 VUs`): `10.372` requests, `0.00%` error, `82.14 req/s` | `jmeter -n -t tests/performance/wings_performance_all_in_one.jmx -l result.jtl -e -o html-report` |
 
-* **CD Pipeline (`.github/workflows/cd.yml`):**
-  * Tự động chạy sau khi CI thành công trên `main`/`master` (production) hoặc `develop` (staging), hoặc khi push tag `v*` nằm trên `main`.
-  * Build và đẩy image theo kiến trúc đã chọn (monolith hoặc microservices) lên **GitHub Container Registry (GHCR)**, có cache GHA.
-  * Deploy qua SSH bằng `docker-compose.prod.yml` / `docker-compose.microservices.prod.yml` (chạy đúng image CI đã dựng), healthcheck `/api/health`, tự rollback khi lỗi.
-  * Secrets tách riêng theo GitHub Environment `staging` / `production`.
-  * Database migration **không tự chạy**; chỉ chạy khi chủ động bật lúc kích hoạt thủ công.
-  * Trọng số model AI không nằm trong image, cần có sẵn trên máy chủ (xem tài liệu).
+* **Quản lý Test Case & Bug Regression:** [docs/testing/WINGS_Test_Cases_and_Bug_Report.xlsx](docs/testing/WINGS_Test_Cases_and_Bug_Report.xlsx) (253 Test Cases: 228 API + 25/25 lỗi tồn đọng đã sửa và kiểm chứng lại `Closed`).
 
-👉 Xem tài liệu hướng dẫn cấu hình và vận hành chi tiết tại: [docs/deployment/cd-pipeline-guide.md](docs/deployment/cd-pipeline-guide.md)
+---
 
+## 9. Tự Động Hóa CI/CD (Continuous Integration & Deployment)
+
+* **CI Pipeline ([.github/workflows/ci.yml](.github/workflows/ci.yml)):**
+  * Kiểm tra cấu trúc Microservices 3 lớp (*Pre-flight Check*).
+  * Chạy Frontend Vitest (`>= 90%`) & Vite Production Build.
+  * Chạy Node.js Microservices Unit & PostgreSQL 17 Integration + HTTP Full-Chain (`>= 90%`).
+  * Chạy Python FastAPI Unit & PostgreSQL 17 Integration (`pytest --cov=app --cov-fail-under=90`).
+  * Tổng hợp bảng **Quality Gate** trên GitHub Step Summary; chặn merge nếu bất kỳ stage nào fail.
+* **CD Pipeline ([.github/workflows/cd.yml](.github/workflows/cd.yml)):**
+  * Tự động build và đẩy image lên **GitHub Container Registry (GHCR)** khi CI xanh trên `main`/`develop`.
+  * Deploy qua SSH bằng `docker-compose.prod.yml` / `docker-compose.microservices.prod.yml`, kiểm tra `/api/health` và tự rollback khi lỗi.
+
+👉 Xem hướng dẫn vận hành CD chi tiết tại: [docs/deployment/cd-pipeline-guide.md](docs/deployment/cd-pipeline-guide.md).
