@@ -20,7 +20,7 @@ from requests.adapters import HTTPAdapter
 from selenium.webdriver.remote.webdriver import WebDriver
 from urllib3.util.retry import Retry
 
-# Đảm bảo import nội bộ trong thư mục e2e/ luôn hoạt động dù đứng ở thư mục nào chạy lệnh pytest
+# Đảm bảo import nội bộ trong thư mục tests/e2e/ luôn hoạt động dù đứng ở thư mục nào chạy lệnh pytest
 E2E_ROOT = Path(__file__).resolve().parent
 if str(E2E_ROOT) not in sys.path:
     sys.path.insert(0, str(E2E_ROOT))
@@ -47,7 +47,7 @@ def _flow_folder_name(node: pytest.Item) -> str:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config: pytest.Config) -> None:
-    """Chuẩn hóa đường dẫn xuất báo cáo luôn nằm gọn trong e2e/reports/ bất kể thư mục chạy lệnh."""
+    """Chuẩn hóa đường dẫn xuất báo cáo luôn nằm gọn trong tests/e2e/reports/ bất kể thư mục chạy lệnh."""
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -208,8 +208,8 @@ def reset_seed_account_hygiene_after_test(request: pytest.FixtureRequest) -> Gen
 
 class EvidenceRecorder:
     """
-    Ghi lại ảnh chụp màn hình theo cấu trúc `e2e/reports/screenshots/<luồng>/<timestamp>_<bước>.png`
-    và nhúng base64 trực tiếp vào báo cáo HTML (`e2e/reports/e2e_report.html`).
+    Ghi lại ảnh chụp màn hình theo cấu trúc `tests/e2e/reports/screenshots/<luồng>/<timestamp>_<bước>.png`
+    và nhúng base64 trực tiếp vào báo cáo HTML (`tests/e2e/reports/e2e_report.html`).
     """
 
     def __init__(self, node: pytest.Item) -> None:
@@ -282,7 +282,7 @@ def driver(browser_factory: Callable[[str], WebDriver]) -> WebDriver:
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo):
     """
     Tự động chụp ảnh màn hình cuối mỗi luồng (cả khi PASS lẫn khi FAIL) cho mọi trình duyệt đang mở,
-    lưu file PNG vào e2e/reports/screenshots/<luồng>/ và nhúng trực tiếp vào báo cáo HTML.
+    lưu file PNG vào tests/e2e/reports/screenshots/<luồng>/ và nhúng trực tiếp vào báo cáo HTML.
     """
     outcome = yield
     report = outcome.get_result()

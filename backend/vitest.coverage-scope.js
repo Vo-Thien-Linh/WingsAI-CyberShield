@@ -15,9 +15,9 @@ export const coverageExclude = [
   'migrations/**',
   'scripts/**',
   '**/*.config.js',
-  // External long-running PG LISTEN/NOTIFY reconnect daemon (documented in docs/coverage-exclusions.md)
+  // External long-running PG LISTEN/NOTIFY reconnect daemon (documented in docs/testing/coverage-exclusions.md)
   'src/services/postgresRealtimeBridge.js',
-  // Empty future Kafka/AI no-op hook placeholder (documented in docs/coverage-exclusions.md)
+  // Empty future Kafka/AI no-op hook placeholder (documented in docs/testing/coverage-exclusions.md)
   'src/services/moderationHook.js',
 ];
 
