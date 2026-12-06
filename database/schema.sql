@@ -209,6 +209,20 @@ ON friendships (LEAST(requester_id, addressee_id), GREATEST(requester_id, addres
 
 CREATE INDEX IF NOT EXISTS idx_friendships_status ON friendships(status);
 
+-- Quan hệ theo dõi có hướng. Gửi lời mời kết bạn tạo follow một chiều;
+-- chấp nhận lời mời tạo follow hai chiều.
+CREATE TABLE IF NOT EXISTS user_follows (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    follower_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    followed_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_user_follows_pair UNIQUE (follower_id, followed_id),
+    CONSTRAINT chk_user_follows_not_self CHECK (follower_id <> followed_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_follows_follower ON user_follows (follower_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_follows_followed ON user_follows (followed_id, created_at DESC);
+
 
 -- ========================================================
 -- 6. BẢNG NOTIFICATIONS (Thông báo)

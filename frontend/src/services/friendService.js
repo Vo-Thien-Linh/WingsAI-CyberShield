@@ -95,6 +95,57 @@ export const friendService = {
     }
   },
 
+  async getFollowingIds() {
+    if (!hasValidToken()) return null;
+    const res = await fetch(`${API_BASE_URL}/following`, { headers: getAuthHeaders() });
+    if (!res.ok) throw new Error('Không thể tải danh sách đang theo dõi');
+    const data = await res.json();
+    return Array.isArray(data) ? data.map(String) : [];
+  },
+
+  async getFollowerIds() {
+    if (!hasValidToken()) return null;
+    const res = await fetch(`${API_BASE_URL}/followers`, { headers: getAuthHeaders() });
+    if (!res.ok) throw new Error('Không thể tải danh sách người theo dõi');
+    const data = await res.json();
+    return Array.isArray(data) ? data.map(String) : [];
+  },
+
+  async getFollowStatus(targetUserId) {
+    if (!hasValidToken()) return { is_following: false, followers_count: 0, following_count: 0 };
+    try {
+      const res = await fetch(`${API_BASE_URL}/follow-status/${targetUserId}`, {
+        headers: getAuthHeaders()
+      });
+      if (!res.ok) return { is_following: false, followers_count: 0, following_count: 0 };
+      return await res.json();
+    } catch {
+      return { is_following: false, followers_count: 0, following_count: 0 };
+    }
+  },
+
+  async followUser(targetUserId) {
+    friendService.clearCache();
+    const res = await fetch(`${API_BASE_URL}/follow/${targetUserId}`, {
+      method: 'POST',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Không thể theo dõi người dùng');
+    return data;
+  },
+
+  async unfollowUser(targetUserId) {
+    friendService.clearCache();
+    const res = await fetch(`${API_BASE_URL}/follow/${targetUserId}`, {
+      method: 'DELETE',
+      headers: getAuthHeaders()
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Không thể bỏ theo dõi người dùng');
+    return data;
+  },
+
   /**
    * Gửi lời mời kết bạn
    */

@@ -282,6 +282,7 @@ export default function HomeView({
     return strP === strT || strP === strT.replace(/^post-/, '') || `post-${strP}` === strT;
   };
   const [friendsList, setFriendsList] = useState([]);
+  const [followingIds, setFollowingIds] = useState([]);
   const [friendsLoading, setFriendsLoading] = useState(false);
   const [friendsCount, setFriendsCount] = useState(currentUser?.friendsCount ?? 0);
 
@@ -289,6 +290,7 @@ export default function HomeView({
     let mounted = true;
     if (!currentUser?.id) {
       setFriendsList([]);
+      setFollowingIds([]);
       setFriendsCount(0);
       return;
     }
@@ -330,6 +332,10 @@ export default function HomeView({
         if (mounted) setFriendsLoading(false);
       });
 
+    friendService.getFollowingIds()
+      .then(ids => { if (mounted && Array.isArray(ids)) setFollowingIds(ids); })
+      .catch(err => console.warn('Lỗi tải danh sách đang theo dõi:', err.message));
+
     friendService.getFriendsList('', true)
       .then(list => {
         if (!mounted) return;
@@ -347,12 +353,21 @@ export default function HomeView({
   }, [currentUser?.id, refreshKey]);
 
   useEffect(() => {
+    if (feedFilter !== 'following' || !currentUser?.id) return;
+    let mounted = true;
+    friendService.getFollowingIds()
+      .then(ids => { if (mounted && Array.isArray(ids)) setFollowingIds(ids); })
+      .catch(() => {});
+    return () => { mounted = false; };
+  }, [feedFilter, currentUser?.id]);
+
+  useEffect(() => {
     if (currentUser?.friendsCount !== undefined && currentUser?.friendsCount !== null) {
       setFriendsCount(currentUser.friendsCount);
     }
   }, [currentUser?.friendsCount]);
 
-  const toggleFollowFriend = async (id) => {
+  const toggleFriendRequest = async (id) => {
     const targetFriend = friendsList.find(f => f.id === id);
     if (!targetFriend) return;
 
@@ -364,8 +379,10 @@ export default function HomeView({
     try {
       if (willBeSent) {
         await friendService.sendFriendRequest(id);
+        setFollowingIds(prev => prev.includes(String(id)) ? prev : [...prev, String(id)]);
       } else {
         await friendService.cancelSentRequest(id);
+        setFollowingIds(prev => prev.filter(followedId => followedId !== String(id)));
       }
     } catch (err) {
       console.warn('Lỗi cập nhật lời mời kết bạn:', err);
@@ -397,7 +414,7 @@ export default function HomeView({
   const activeHotIds = hotSnapshot.seed === refreshKey ? hotSnapshot.ids : null;
 
   let filteredPosts = feedFilter === 'following'
-      ? mainFeedPosts.filter(p => !p.isGroupPost && (!currentUser || p.author?.id !== currentUser?.id))
+      ? mainFeedPosts.filter(p => !p.isGroupPost && followingIds.includes(String(p.author?.id)))
       : rankAndInterleaveFeed(mainFeedPosts, refreshKey, activeHotIds);
 
   if (trimmedSearch) {
@@ -916,7 +933,7 @@ export default function HomeView({
                     </div>
 
                     <button
-                      onClick={() => toggleFollowFriend(friend.id)}
+                      onClick={() => toggleFriendRequest(friend.id)}
                       className={`px-2.5 py-1 text-xs font-semibold rounded-lg shrink-0 transition cursor-pointer ${friend.requestSent
                           ? 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                           : 'bg-blue-600 hover:bg-blue-700 text-white shadow-2xs hover:shadow-xs'
