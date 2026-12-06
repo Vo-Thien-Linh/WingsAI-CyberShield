@@ -48,6 +48,12 @@ class FriendshipStatusResponse(BaseModel):
     status: str  # 'none' | 'pending_sent' | 'pending_received' | 'friends' | 'blocked'
     friendship_id: Optional[int] = None
 
+class FollowStatusResponse(BaseModel):
+    target_user_id: str
+    is_following: bool = False
+    followers_count: int = 0
+    following_count: int = 0
+
 class FriendshipActionResponse(BaseModel):
     success: bool
     message: str

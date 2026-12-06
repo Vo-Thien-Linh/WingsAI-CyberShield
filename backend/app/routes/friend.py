@@ -10,6 +10,7 @@ from ..schemas.friendship import (
     FriendItem,
     FriendSuggestionItem,
     FriendshipStatusResponse,
+    FollowStatusResponse,
     FriendshipActionResponse
 )
 
@@ -124,6 +125,67 @@ def get_friends(
     db: Session = Depends(get_db)
 ):
     return FriendService.get_friends_list(current_user_id, db, search)
+
+@router.get(
+    "/following",
+    summary="Danh sách ID tài khoản đang theo dõi",
+    description="Dùng để lọc bảng tin theo các tài khoản người dùng đang theo dõi"
+)
+def get_following_ids(
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db)
+):
+    return FriendService.get_following_ids(current_user_id, db)
+
+@router.get(
+    "/followers",
+    summary="Danh sách ID người đang theo dõi mình",
+    description="Lấy danh sách ID các tài khoản đang theo dõi người dùng hiện tại"
+)
+def get_follower_ids(
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db)
+):
+    return FriendService.get_follower_ids(current_user_id, db)
+
+@router.post(
+    "/follow/{target_user_id}",
+    response_model=FriendshipActionResponse,
+    summary="Theo dõi người dùng",
+    description="Tạo quan hệ theo dõi một chiều tới target_user_id"
+)
+def follow_user(
+    target_user_id: str,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db)
+):
+    return FriendService.follow_user(current_user_id, target_user_id, db)
+
+@router.delete(
+    "/follow/{target_user_id}",
+    response_model=FriendshipActionResponse,
+    summary="Bỏ theo dõi người dùng",
+    description="Xóa quan hệ theo dõi một chiều tới target_user_id"
+)
+def unfollow_user(
+    target_user_id: str,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db)
+):
+    return FriendService.unfollow_user(current_user_id, target_user_id, db)
+
+@router.get(
+    "/follow-status/{target_user_id}",
+    response_model=FollowStatusResponse,
+    summary="Kiểm tra trạng thái theo dõi và thống kê follower/following",
+    description="Trả về trạng thái is_following và số lượng followers_count / following_count"
+)
+def get_follow_status(
+    target_user_id: str,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db)
+):
+    return FriendService.get_follow_status(current_user_id, target_user_id, db)
 
 @router.get(
     "/suggestions",

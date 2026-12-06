@@ -104,6 +104,51 @@ def test_friends_lifecycle_suggestions_and_errors(client_and_users):
     assert client.delete(f"/api/friends/{u2}", headers=h1).status_code == 200
     assert client.delete(f"/api/friends/{u2}", headers=h1).status_code in (400, 404)
 
-    # Blocking u3 reports friendship status == "blocked"
+    # Blocking u3 reports friendship status == "blocked" & rejects direct follow (403)
     assert client.post(f"/api/settings/block/{u3}", headers=h1).status_code == 200
     assert client.get(f"/api/friends/status/{u3}", headers=h1).json()["status"] == "blocked"
+    assert client.post(f"/api/friends/follow/{u3}", headers=h1).status_code == 403
+
+
+def test_follow_and_unfollow_lifecycle_pg(client_and_users):
+    client, (u1, u2, u3) = client_and_users
+    h1 = {"Authorization": f"Bearer {create_access_token({'sub': u1})}"}
+    h2 = {"Authorization": f"Bearer {create_access_token({'sub': u2})}"}
+
+    # Guard cases: 400 self, 404 missing user, 404 unfollow when not following
+    assert client.post(f"/api/friends/follow/{u1}", headers=h1).status_code == 400
+    assert client.delete(f"/api/friends/follow/{u1}", headers=h1).status_code == 400
+    assert client.post("/api/friends/follow/99999999-9999-4999-8999-999999999999", headers=h1).status_code == 404
+    assert client.delete(f"/api/friends/follow/{u2}", headers=h1).status_code == 404
+
+    # Standalone follow u1 -> u2 (without friend request)
+    res_follow = client.post(f"/api/friends/follow/{u2}", headers=h1)
+    assert res_follow.status_code == 200
+    assert res_follow.json()["data"]["is_following"] is True
+
+    # Idempotent follow & verify following/followers lists + follow-status
+    assert client.post(f"/api/friends/follow/{u2}", headers=h1).status_code == 200
+    assert client.get("/api/friends/following", headers=h1).json() == [u2]
+    assert client.get("/api/friends/followers", headers=h2).json() == [u1]
+    stats = client.get(f"/api/friends/follow-status/{u2}", headers=h1).json()
+    assert stats["is_following"] is True
+    assert stats["followers_count"] == 1
+    assert stats["following_count"] == 0
+
+    # Unfollow removes relation cleanly
+    res_unfollow = client.delete(f"/api/friends/follow/{u2}", headers=h1)
+    assert res_unfollow.status_code == 200
+    assert res_unfollow.json()["data"]["is_following"] is False
+    assert client.get("/api/friends/following", headers=h1).json() == []
+    assert client.get(f"/api/friends/follow-status/{u2}", headers=h1).json()["is_following"] is False
+
+    # Friend lifecycle syncs follows & unfriend clears mutual follows
+    assert client.post(f"/api/friends/request/{u3}", headers=h1).status_code == 200
+    assert u3 in client.get("/api/friends/following", headers=h1).json()
+    req_id = client.get("/api/friends/requests", headers={"Authorization": f"Bearer {create_access_token({'sub': u3})}"}).json()[0]["id"]
+    h3 = {"Authorization": f"Bearer {create_access_token({'sub': u3})}"}
+    assert client.post(f"/api/friends/accept/{req_id}", headers=h3).status_code == 200
+    assert u1 in client.get("/api/friends/following", headers=h3).json()
+    assert client.delete(f"/api/friends/{u3}", headers=h1).status_code == 200
+    assert u3 not in client.get("/api/friends/following", headers=h1).json()
+    assert u1 not in client.get("/api/friends/following", headers=h3).json()

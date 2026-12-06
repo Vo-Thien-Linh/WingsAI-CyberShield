@@ -7,6 +7,7 @@ from ..models.user import User
 from ..models.friendship import Friendship
 from ..models.message import Conversation
 from ..models.user_settings import UserSettings
+from ..models.follow import Follow
 from ..schemas.friendship import (
     UserFriendSummary,
     MutualFriendSummary,
@@ -14,10 +15,116 @@ from ..schemas.friendship import (
     FriendItem,
     FriendSuggestionItem,
     FriendshipStatusResponse,
+    FollowStatusResponse,
     FriendshipActionResponse
 )
 
 class FriendService:
+
+    @staticmethod
+    def _ensure_follow(follower_id: str, followed_id: str, db: Session) -> None:
+        if follower_id == followed_id:
+            return
+        exists = db.query(Follow.id).filter(
+            Follow.follower_id == follower_id,
+            Follow.followed_id == followed_id
+        ).first()
+        if not exists:
+            db.add(Follow(follower_id=follower_id, followed_id=followed_id))
+
+    @staticmethod
+    def get_following_ids(user_id: str, db: Session) -> List[str]:
+        return [str(row[0]) for row in db.query(Follow.followed_id)
+                .filter(Follow.follower_id == user_id)
+                .order_by(Follow.created_at.desc()).all()]
+
+    @staticmethod
+    def get_follower_ids(user_id: str, db: Session) -> List[str]:
+        return [str(row[0]) for row in db.query(Follow.follower_id)
+                .filter(Follow.followed_id == user_id)
+                .order_by(Follow.created_at.desc()).all()]
+
+    @staticmethod
+    def follow_user(current_user_id: str, target_user_id: str, db: Session) -> FriendshipActionResponse:
+        """Theo dõi một người dùng (không bắt buộc kết bạn)"""
+        if current_user_id == target_user_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Không thể tự theo dõi chính mình"
+            )
+
+        target_user = db.query(User).filter(User.id == target_user_id).first()
+        if not target_user:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Không tìm thấy người dùng này"
+            )
+
+        blocked = db.query(Friendship).filter(
+            or_(
+                and_(Friendship.requester_id == current_user_id, Friendship.addressee_id == target_user_id),
+                and_(Friendship.requester_id == target_user_id, Friendship.addressee_id == current_user_id)
+            ),
+            Friendship.status == "blocked"
+        ).first()
+        if blocked:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Không thể theo dõi do tài khoản đã bị chặn"
+            )
+
+        FriendService._ensure_follow(current_user_id, target_user_id, db)
+        db.commit()
+        return FriendshipActionResponse(
+            success=True,
+            message="Đã theo dõi người dùng",
+            data={"target_user_id": target_user_id, "is_following": True}
+        )
+
+    @staticmethod
+    def unfollow_user(current_user_id: str, target_user_id: str, db: Session) -> FriendshipActionResponse:
+        """Bỏ theo dõi một người dùng"""
+        if current_user_id == target_user_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Không thể bỏ theo dõi chính mình"
+            )
+
+        deleted = db.query(Follow).filter(
+            Follow.follower_id == current_user_id,
+            Follow.followed_id == target_user_id
+        ).delete(synchronize_session=False)
+        if not deleted:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Bạn chưa theo dõi người dùng này"
+            )
+
+        db.commit()
+        return FriendshipActionResponse(
+            success=True,
+            message="Đã bỏ theo dõi người dùng",
+            data={"target_user_id": target_user_id, "is_following": False}
+        )
+
+    @staticmethod
+    def get_follow_status(current_user_id: str, target_user_id: str, db: Session) -> FollowStatusResponse:
+        """Lấy trạng thái đang theo dõi và số lượng followers/following của target_user_id"""
+        is_following = False
+        if current_user_id != target_user_id:
+            is_following = db.query(Follow.id).filter(
+                Follow.follower_id == current_user_id,
+                Follow.followed_id == target_user_id
+            ).first() is not None
+
+        followers_count = db.query(Follow).filter(Follow.followed_id == target_user_id).count()
+        following_count = db.query(Follow).filter(Follow.follower_id == target_user_id).count()
+        return FollowStatusResponse(
+            target_user_id=target_user_id,
+            is_following=is_following,
+            followers_count=followers_count,
+            following_count=following_count,
+        )
 
     @staticmethod
     def _get_friend_ids(user_id: str, db: Session) -> Set[str]:
@@ -100,6 +207,8 @@ class FriendService:
                     )
                 else:
                     existing.status = "accepted"
+                    FriendService._ensure_follow(current_user_id, target_user_id, db)
+                    FriendService._ensure_follow(target_user_id, current_user_id, db)
 
                     # Nếu đã có cuộc trò chuyện từ trước, cập nhật sang 'accepted'
                     partner_id = str(existing.requester_id)
@@ -136,6 +245,7 @@ class FriendService:
             existing.requester_id = current_user_id
             existing.addressee_id = target_user_id
             existing.status = "pending"
+            FriendService._ensure_follow(current_user_id, target_user_id, db)
             db.commit()
             return FriendshipActionResponse(
                 success=True,
@@ -149,6 +259,7 @@ class FriendService:
             status="pending"
         )
         db.add(new_request)
+        FriendService._ensure_follow(current_user_id, target_user_id, db)
         db.commit()
 
         return FriendshipActionResponse(
@@ -173,6 +284,8 @@ class FriendService:
             )
 
         friendship.status = "accepted"
+        FriendService._ensure_follow(str(friendship.requester_id), current_user_id, db)
+        FriendService._ensure_follow(current_user_id, str(friendship.requester_id), db)
 
         # Nếu đã có cuộc trò chuyện từ trước, cập nhật sang 'accepted'
         partner_id = str(friendship.requester_id)
@@ -210,6 +323,10 @@ class FriendService:
                 detail="Không tìm thấy lời mời kết bạn để xóa"
             )
 
+        db.query(Follow).filter(
+            Follow.follower_id == str(friendship.requester_id),
+            Follow.followed_id == current_user_id
+        ).delete(synchronize_session=False)
         db.delete(friendship)
         db.commit()
 
@@ -234,6 +351,10 @@ class FriendService:
                 detail="Không tìm thấy lời mời kết bạn đã gửi"
             )
 
+        db.query(Follow).filter(
+            Follow.follower_id == current_user_id,
+            Follow.followed_id == target_user_id
+        ).delete(synchronize_session=False)
         db.delete(friendship)
         db.commit()
 
@@ -260,6 +381,12 @@ class FriendService:
                 detail="Hai bạn chưa phải là bạn bè để hủy kết bạn"
             )
 
+        db.query(Follow).filter(
+            or_(
+                and_(Follow.follower_id == current_user_id, Follow.followed_id == target_user_id),
+                and_(Follow.follower_id == target_user_id, Follow.followed_id == current_user_id)
+            )
+        ).delete(synchronize_session=False)
         db.delete(friendship)
         db.commit()
 

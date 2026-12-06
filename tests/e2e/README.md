@@ -1,6 +1,6 @@
 # Bộ Kiểm Thử Tự Động E2E Selenium — WINGS CyberShield
 
-Bộ test End-to-End (E2E) phủ đầy đủ 6 luồng nghiệp vụ trọng tâm của hệ thống **WINGS** trên môi trường **Staging**, áp dụng **Page Object Model (Locator / Page / Test)**, **Explicit Wait (`WebDriverWait`)**, **0 `time.sleep`**, tự động chụp ảnh bằng chứng theo từng luồng và xuất **HTML Report** tự chứa (`e2e/reports/e2e_report.html`).
+Bộ test End-to-End (E2E) phủ đầy đủ 6 luồng nghiệp vụ trọng tâm của hệ thống **WINGS** trên môi trường **Staging**, áp dụng **Page Object Model (Locator / Page / Test)**, **Explicit Wait (`WebDriverWait`)**, **0 `time.sleep`**, tự động chụp ảnh bằng chứng theo từng luồng và xuất **HTML Report** tự chứa (`tests/e2e/reports/e2e_report.html`).
 
 ---
 
@@ -20,7 +20,7 @@ Bộ test End-to-End (E2E) phủ đầy đủ 6 luồng nghiệp vụ trọng t�
 ## 2. Cấu trúc thư mục
 
 ```text
-e2e/
+tests/e2e/
 ├── .env.example              # Mẫu biến môi trường (URL, trình duyệt, tài khoản, timeout)
 ├── config.py                 # Đọc cấu hình & tài khoản từ .env / biến môi trường
 ├── conftest.py               # Pre-flight health check (Retry), hygiene reset, EvidenceRecorder
@@ -57,7 +57,7 @@ e2e/
 2. Mở **Docker Desktop** và khởi động toàn bộ môi trường Staging từ thư mục gốc dự án:
    - Windows: `.\start-staging.bat`
    - macOS / Linux: `./start-staging.sh`
-3. (Tùy chọn) Nếu muốn tùy biến URL, trình duyệt hoặc tài khoản, copy `e2e/.env.example` thành `e2e/.env` rồi chỉnh giá trị (không commit `e2e/.env`).
+3. (Tùy chọn) Nếu muốn tùy biến URL, trình duyệt hoặc tài khoản, copy `tests/e2e/.env.example` thành `tests/e2e/.env` rồi chỉnh giá trị (không commit `tests/e2e/.env`).
 
 ---
 
@@ -103,14 +103,14 @@ chmod +x ./run-e2e.sh
 
 ```powershell
 # PowerShell
-$env:HEADLESS="true"; .\e2e\.venv\Scripts\pytest.exe e2e
-$env:HEADLESS="true"; .\e2e\.venv\Scripts\pytest.exe e2e -k e2e_04
+$env:HEADLESS="true"; .\tests\e2e\.venv\Scripts\pytest.exe tests/e2e
+$env:HEADLESS="true"; .\tests\e2e\.venv\Scripts\pytest.exe tests/e2e -k e2e_04
 ```
 
 ```bash
 # macOS / Linux
-HEADLESS=true ./e2e/.venv/bin/pytest e2e
-HEADLESS=true ./e2e/.venv/bin/pytest e2e -m moderation
+HEADLESS=true ./tests/e2e/.venv/bin/pytest tests/e2e
+HEADLESS=true ./tests/e2e/.venv/bin/pytest tests/e2e -m moderation
 ```
 
 ---
@@ -118,6 +118,6 @@ HEADLESS=true ./e2e/.venv/bin/pytest e2e -m moderation
 ## 5. Xem báo cáo & Ảnh bằng chứng
 
 - **Báo cáo HTML (tự nhúng toàn bộ ảnh base64, mở được offline trên mọi máy):**
-  `e2e/reports/e2e_report.html`
+  `tests/e2e/reports/e2e_report.html`
 - **Thư mục ảnh chụp từng bước theo luồng:**
-  `e2e/reports/screenshots/<luồng>/<YYYYMMDD_HHMMSS>_<bước>.png`
+  `tests/e2e/reports/screenshots/<luồng>/<YYYYMMDD_HHMMSS>_<bước>.png`

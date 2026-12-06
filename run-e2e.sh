@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-E2E_DIR="$ROOT_DIR/e2e"
+E2E_DIR="$ROOT_DIR/tests/e2e"
 VENV_DIR="$E2E_DIR/.venv"
 PYTHON_EXE="$VENV_DIR/bin/python"
 PIP_EXE="$VENV_DIR/bin/pip"
@@ -42,15 +42,15 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 if [[ ! -x "$PYTHON_EXE" ]]; then
-  echo "[1/4] Tao moi truong ao Python tai e2e/.venv ..."
+  echo "[1/4] Tao moi truong ao Python tai tests/e2e/.venv ..."
   python3 -m venv "$VENV_DIR"
 fi
 
 if [[ ! -x "$PYTEST_EXE" ]]; then
-  echo "[2/4] Cai dat thu vien E2E tu e2e/requirements.txt ..."
+  echo "[2/4] Cai dat thu vien E2E tu tests/e2e/requirements.txt ..."
   "$PIP_EXE" install -r "$E2E_DIR/requirements.txt"
 else
-  echo "[1-2/4] Moi truong ao e2e/.venv da san sang."
+  echo "[1-2/4] Moi truong ao tests/e2e/.venv da san sang."
 fi
 
 if [[ "$DO_RESET_DB" -eq 1 ]]; then
@@ -58,14 +58,14 @@ if [[ "$DO_RESET_DB" -eq 1 ]]; then
   (cd "$ROOT_DIR/backend" && node scripts/initializeStagingDatabase.js --reset)
 fi
 
-echo "[3/4] Don anh chup man hinh cu trong e2e/reports/screenshots ..."
+echo "[3/4] Don anh chup man hinh cu trong tests/e2e/reports/screenshots ..."
 rm -rf "$E2E_DIR/reports/screenshots"
 mkdir -p "$E2E_DIR/reports/screenshots"
 
 echo "[4/4] Dang chay Selenium E2E Tests (can start-staging dang bat)..."
 echo ""
 set +e
-(cd "$ROOT_DIR" && "$PYTEST_EXE" e2e "${PYTEST_ARGS[@]}")
+(cd "$ROOT_DIR" && "$PYTEST_EXE" tests/e2e "${PYTEST_ARGS[@]}")
 TEST_EXIT=$?
 set -e
 

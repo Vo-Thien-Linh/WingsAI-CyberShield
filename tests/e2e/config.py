@@ -11,12 +11,12 @@ from dotenv import load_dotenv
 
 # Đường dẫn tương đối tính từ vị trí file này -> chạy được trên mọi máy / hệ điều hành
 E2E_DIR: Path = Path(__file__).resolve().parent
-PROJECT_ROOT: Path = E2E_DIR.parent
+PROJECT_ROOT: Path = E2E_DIR.parent.parent
 REPORTS_DIR: Path = E2E_DIR / "reports"
 SCREENSHOTS_DIR: Path = REPORTS_DIR / "screenshots"
 FIXTURES_DIR: Path = E2E_DIR / "fixtures"
 
-# Nạp e2e/.env nếu người chạy có tạo riêng (không ghi đè biến môi trường truyền từ terminal/CI)
+# Nạp tests/e2e/.env nếu người chạy có tạo riêng (không ghi đè biến môi trường truyền từ terminal/CI)
 load_dotenv(E2E_DIR / ".env", override=False)
 
 
@@ -77,7 +77,7 @@ settings = E2ESettings(
     skip_health_check=_env_bool("SKIP_HEALTH_CHECK", default=False),
 )
 
-# Mặc định khớp với database/seed.sql (Staging); mọi giá trị đều ghi đè được qua e2e/.env
+# Mặc định khớp với database/seed.sql (Staging); mọi giá trị đều ghi đè được qua tests/e2e/.env
 SEED_PASSWORD = _env_str("SEED_PASSWORD", "Password123")
 
 USER_A = SeedAccount(

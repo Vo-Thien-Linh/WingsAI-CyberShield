@@ -67,7 +67,7 @@ echo.
 echo ===================================================================
 echo   WINGS STAGING SAN SANG!
 echo   - Staging DB:  postgresql://wings_staging:***@127.0.0.1:5434/wings_staging
-echo   - API Gateway: http://127.0.0.1:5000 (dung voi WINGS_Local.postman_environment.json)
+echo   - API Gateway: http://127.0.0.1:5000 (dung voi tests\api\WINGS_Local.postman_environment.json)
 echo   - Frontend:    http://localhost:5173
 echo   - Reset DB:    cd backend ^&^& node scripts\initializeStagingDatabase.js --reset
 echo ===================================================================
