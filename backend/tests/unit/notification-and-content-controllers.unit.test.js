@@ -133,7 +133,14 @@ describe('Notifications, Stories, Posts, Reactions and Upload controllers unit t
       res = makeRes(); await uploadController.uploadImage({ user: { id: U1 } }, res); assert.equal(res.statusCode, 400);
       res = makeRes(); await uploadController.uploadImage({ user: { id: U1 }, file: { filename: 'nexussocial_uploads/a', path: 'https://res.cloudinary.com/a.png' } }, res); assert.equal(res.body.success, true);
       res = makeRes(); await uploadController.uploadImage({ user: { id: U1 }, file: { filename: 'bad/a', path: 'https://res.cloudinary.com/a.png' } }, res); assert.equal(res.statusCode, 503);
+      cloudinary.uploader.destroy = async () => { throw new Error('destroy unavailable'); };
+      res = makeRes(); await uploadController.uploadImage({ user: { id: U1 }, file: { filename: 'bad/b', path: 'https://res.cloudinary.com/b.png' } }, res); assert.equal(res.statusCode, 503);
+      cloudinary.uploader.destroy = origDestroy;
+      res = makeRes(); await uploadController.uploadVideo({}, res); assert.equal(res.statusCode, 400);
+      res = makeRes(); await uploadController.uploadVideo({ file: { filename: 'vbad', path: 'https://res.cloudinary.com/vbad.mp4' }, body: { durationSeconds: '0' } }, res); assert.equal(res.statusCode, 400);
+      res = makeRes(); await uploadController.uploadVideo({ file: { filename: 'v1', path: null, mimetype: 'video/mp4', size: 20 }, body: { durationSeconds: '5', width: 'invalid', height: '480' } }, res); assert.equal(res.body.mediaType, 'video'); assert.equal(res.body.thumbnailUrl, null); assert.equal(res.body.width, null); assert.equal(res.body.height, 480);
       res = makeRes(); uploadController.uploadStoryMedia({}, res); assert.equal(res.statusCode, 400);
+      res = makeRes(); uploadController.uploadStoryMedia({ file: { filename: 'sbad', path: 'https://res.cloudinary.com/sbad.mp4', mimetype: 'video/mp4', size: 20 }, body: { durationSeconds: '0' } }, res); assert.equal(res.statusCode, 400);
       res = makeRes(); uploadController.uploadStoryMedia({ file: { filename: 's1', path: 'https://res.cloudinary.com/s1.png', mimetype: 'image/png', size: 10 } }, res); assert.equal(res.body.mediaType, 'image');
       res = makeRes(); uploadController.uploadStoryMedia({ body: { durationSeconds: '5' }, file: { filename: 's2', path: 'https://res.cloudinary.com/s2.mp4', mimetype: 'video/mp4', size: 20 } }, res); assert.equal(res.body.mediaType, 'video');
     } finally {

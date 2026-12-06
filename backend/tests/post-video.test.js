@@ -11,6 +11,7 @@ import {
 test('video metadata validation enforces MIME, size and post duration limits', () => {
   assert.equal(validateVideoMetadata({ mediaType: 'video', mimetype: 'video/mp4', size: 1024, durationSeconds: 10, scope: 'post' }).valid, true);
   assert.equal(validateVideoMetadata({ mediaType: 'video', mimetype: 'video/mp4', size: 1024, durationSeconds: 121, scope: 'post' }).valid, false);
+  assert.equal(validateVideoMetadata({ mediaType: 'video', mimetype: 'video/mp4', size: 101 * 1024 * 1024, durationSeconds: 10, scope: 'post' }).valid, false);
   assert.equal(validateVideoMetadata({ mediaType: 'video', mimetype: 'image/png', size: 1024, durationSeconds: 10 }).valid, false);
 });
 
@@ -26,6 +27,9 @@ test('Cloudinary frame URL preserves the video asset and requested timestamp', (
   const url = buildCloudinaryFrameUrl('https://res.cloudinary.com/demo/video/upload/v1/clip.mp4', 2.5);
   assert.match(url, /video\/upload\/so_2\.5,w_720,c_limit,f_jpg\/v1\/clip\.mp4/);
   assert.throws(() => buildCloudinaryFrameUrl('https://example.com/video.mp4', 0), /Cloudinary/);
+  assert.throws(() => buildCloudinaryFrameUrl('not a url', 0), /URL video không hợp lệ/);
+  assert.deepEqual(sampleVideoTimestamps(0), []);
+  assert.deepEqual(sampleVideoTimestamps(1, 0), []);
 });
 
 test('video moderation rejects when one frame crosses the violence threshold', async () => {
@@ -113,4 +117,20 @@ test('video moderation fails closed on timeout, malformed scores or missing fram
   assert.equal(failed.failed, true);
   assert.equal((await moderateVideoFrames({ videoUrl: 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4', durationSeconds: 1 })).decision, 'pending_review');
   assert.equal((await moderateVideoFrames({ videoUrl: 'https://example.com/clip.mp4', durationSeconds: 1, imageModerationClient: async () => ({ scores: { safe: 1, nsfw: 0, violence: 0 } }) })).decision, 'pending_review');
+
+  let calls = 0;
+  const partial = await moderateVideoFrames({
+    videoUrl: 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4',
+    durationSeconds: 1,
+    imageModerationClient: async () => {
+      calls += 1;
+      if (calls === 1) return { scores: { safe: 0.8, nsfw: 0.1, violence: 0.1 } };
+      throw new Error('second frame timeout');
+    },
+  });
+  assert.equal(partial.decision, 'pending_review');
+  assert.equal(partial.frames.length, 1);
+  assert.equal(partial.summary.max_nsfw, 0.1);
+  assert.equal(partial.summary.max_violence, 0.1);
+  assert.equal(partial.summary.min_safe, 0.8);
 });
