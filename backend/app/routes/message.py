@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from typing import Optional, List
 from datetime import datetime, timezone
 import json
+import logging
 
 from ..database import get_db, SessionLocal
 from ..models.user import User
@@ -22,6 +23,7 @@ from ..schemas.message import (
 )
 
 router = APIRouter(prefix="/messages", tags=["Chức năng Nhắn tin (Messaging)"])
+logger = logging.getLogger(__name__)
 
 # Quản lý các phòng gọi video/thoại nhóm đang hoạt động: conversation_id -> dict
 active_group_calls: dict[int, dict] = {}
