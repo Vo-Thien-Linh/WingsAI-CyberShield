@@ -11,11 +11,11 @@ export default defineConfig({
   test: {
     environment: 'node',
     globalSetup: ['./tests/helpers/globalSetup.js'],
-    include: [
-      'tests/**/*.integration.test.js',
-      'tests/real-db*.test.js',
-      'tests/trust-penalty-integration.test.js',
-    ],
+    // The integration coverage gate runs the complete Node test suite so its
+    // thresholds measure the same production surface as the unit coverage gate.
+    // Integration files still run against the disposable PostgreSQL database
+    // initialized by globalSetup.
+    include: ['tests/**/*.test.js'],
     fileParallelism: false,
     sequence: {
       concurrent: false,
