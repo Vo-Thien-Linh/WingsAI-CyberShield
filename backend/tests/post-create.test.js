@@ -229,4 +229,69 @@ describe('Post Creation Service & Repository', () => {
       assert.equal(mapPostToResponse(post).id, '100');
     }
   });
+
+  test('post response preserves pending video playback fields for the owner', () => {
+    const response = mapPostToResponse({
+      id: 101,
+      author_id: 'author-1',
+      content: 'pending video',
+      video_url: 'https://res.cloudinary.com/demo/video/upload/clip.mp4',
+      video_thumbnail_url: 'https://res.cloudinary.com/demo/video/upload/so_0/clip.jpg',
+      video_duration_seconds: '8.250',
+      video_width: 1280,
+      video_height: 720,
+      video_processing_status: 'pending_review',
+      video_moderation_status: 'pending_review',
+      full_name: 'Author',
+      username: 'author',
+      avatar_url: null,
+      ai_status: 'approved',
+    }, 'author-1');
+
+    assert.equal(response.mediaType, 'video');
+    assert.equal(response.video.url, 'https://res.cloudinary.com/demo/video/upload/clip.mp4');
+    assert.equal(response.video.thumbnailUrl, 'https://res.cloudinary.com/demo/video/upload/so_0/clip.jpg');
+    assert.equal(response.video.processingStatus, 'pending_review');
+    assert.equal(response.video.moderationStatus, 'pending_review');
+    assert.equal(response.video.durationSeconds, 8.25);
+  });
+
+  test('NSFW video is persisted hidden instead of rejecting post creation', async () => {
+    let saved;
+    const service = createPostService({
+      postRepository: {
+        async createPost(input) {
+          saved = input;
+          return { id: 'post-hidden', author_id: 'author-1', ...input, ai_status: input.aiStatus };
+        },
+      },
+      moderationHook: { async afterPostCreated() {} },
+      imageModerationClient: async () => ({ scores: { safe: 0.1, nsfw: 0.75, violence: 0.15 } }),
+    });
+
+    const post = await service.createPost({
+      user: { id: 'author-1' },
+      content: 'video post',
+      videoUrl: 'https://res.cloudinary.com/demo/video/upload/v1/clip.mp4',
+      videoDurationSeconds: 1,
+    });
+
+    assert.equal(post.id, 'post-hidden');
+    assert.equal(saved.videoModeration.decision, 'hidden');
+    assert.equal(saved.videoProcessingStatus, 'hidden');
+    assert.equal(saved.aiStatus, 'hidden');
+  });
+
+  test('admin can read a hidden video post through the privileged path', async () => {
+    const hiddenPost = { id: 'post-hidden', author_id: 'author-1', ai_status: 'hidden', video_moderation_status: 'hidden' };
+    const service = createPostService({
+      postRepository: {
+        async findById() { return null; },
+        async findByIdForOwnerAction() { return hiddenPost; },
+      },
+      moderationHook: { async afterPostCreated() {} },
+    });
+
+    assert.equal(await service.getVisiblePost({ user: { id: 'moderator', role: 'MODERATOR' }, postId: 'post-hidden' }), hiddenPost);
+  });
 });

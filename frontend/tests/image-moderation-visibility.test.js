@@ -23,6 +23,18 @@ describe('Image & Text Moderation Visibility Rules for Author vs Viewer', () => 
     assert.equal(shouldHideContentForViewer({ isAuthor: true, status: 'sensitive', isSensitive: true }), false);
   });
 
+  test('post card renders the owner\'s pending video while keeping review media hidden from others', async () => {
+    const source = await readFile(new URL('../src/components/PostCard.jsx', import.meta.url), 'utf8');
+    assert.match(source, /post\.video\?\.url && \(!adminVideoReviewStatus \|\| \(isAuthor && postVideoStatus === 'pending_review'\)\)/);
+  });
+
+  test('admin image moderation queue renders video fields with an HTML5 player', async () => {
+    const source = await readFile(new URL('../src/components/ImageModerationQueue.jsx', import.meta.url), 'utf8');
+    assert.match(source, /const isVideo = item\.mediaType === 'video' \|\| Boolean\(item\.videoUrl\)/);
+    assert.match(source, /<video/);
+    assert.match(source, /poster=\{item\.videoThumbnailUrl/);
+  });
+
   // From other-viewer-sensitive-post-overlay.test.js
   test('other users still see the overlay for a sensitive post', () => {
     assert.equal(shouldHideContentForViewer({ isAuthor: false, status: 'sensitive', isSensitive: true }), true);

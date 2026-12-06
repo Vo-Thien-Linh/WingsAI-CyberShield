@@ -65,6 +65,20 @@ CREATE TABLE IF NOT EXISTS posts (
     title VARCHAR(200),
     content TEXT NOT NULL,
     image_url TEXT,
+    media_type VARCHAR(20),
+    video_url TEXT,
+    video_thumbnail_url TEXT,
+    video_duration_seconds NUMERIC(10, 3),
+    video_width INTEGER,
+    video_height INTEGER,
+    video_processing_status VARCHAR(30),
+    video_moderation_status VARCHAR(30),
+    video_moderation_label VARCHAR(30),
+    video_moderation_safe NUMERIC(8, 7),
+    video_moderation_nsfw NUMERIC(8, 7),
+    video_moderation_violence NUMERIC(8, 7),
+    video_moderation_thresholds JSONB,
+    video_moderation_summary JSONB,
     image_moderation_status VARCHAR(20) DEFAULT NULL,
     image_moderation_label VARCHAR(20) DEFAULT NULL,
     image_moderation_safe NUMERIC(8, 7) DEFAULT NULL,
@@ -483,6 +497,12 @@ CREATE TABLE IF NOT EXISTS stories (
     author_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     story_type VARCHAR(20) NOT NULL DEFAULT 'image', -- 'text', 'image', 'video'
     media_url TEXT DEFAULT NULL,
+    media_thumbnail_url TEXT DEFAULT NULL,
+    media_duration_seconds NUMERIC(10, 3) DEFAULT NULL,
+    media_width INTEGER DEFAULT NULL,
+    media_height INTEGER DEFAULT NULL,
+    media_processing_status VARCHAR(30) DEFAULT NULL,
+    media_moderation_summary JSONB DEFAULT NULL,
     text_content TEXT DEFAULT NULL,
     background_style JSONB DEFAULT NULL,
     privacy VARCHAR(20) NOT NULL DEFAULT 'public', -- 'public', 'friends', 'private'
@@ -538,31 +558,38 @@ CREATE INDEX IF NOT EXISTS idx_story_reactions_story_id ON story_reactions(story
 -- Moderation read models, including image_moderation_label used by review queues.
 CREATE OR REPLACE VIEW moderation_content_read_model AS
 SELECT 'post'::TEXT AS content_type, p.id::BIGINT AS content_id, NULL::BIGINT AS parent_post_id,
-       p.author_id, u.full_name AS author_name, p.content, p.image_url,
-       p.image_moderation_status, p.image_moderation_safe, p.image_moderation_nsfw,
-       p.image_moderation_violence, p.image_moderation_thresholds,
+       p.author_id, u.full_name AS author_name, p.content, COALESCE(p.image_url, p.video_thumbnail_url, p.video_url) AS image_url,
+       COALESCE(p.image_moderation_status, p.video_moderation_status)::VARCHAR(20) AS image_moderation_status,
+       COALESCE(p.image_moderation_safe, p.video_moderation_safe) AS image_moderation_safe,
+       COALESCE(p.image_moderation_nsfw, p.video_moderation_nsfw) AS image_moderation_nsfw,
+       COALESCE(p.image_moderation_violence, p.video_moderation_violence) AS image_moderation_violence,
+       COALESCE(p.image_moderation_thresholds, p.video_moderation_thresholds) AS image_moderation_thresholds,
        p.image_moderation_appealed_at, p.image_moderation_reviewed_by,
        p.image_moderation_reviewed_at, p.ai_label, p.ai_confidence, p.ai_status,
-       (p.ai_status = 'hidden') AS is_hidden, p.created_at, p.image_moderation_label
+       (p.ai_status = 'hidden') AS is_hidden, p.created_at,
+       COALESCE(p.image_moderation_label, p.video_moderation_label)::VARCHAR(20) AS image_moderation_label
 FROM posts p JOIN users u ON u.id = p.author_id
 UNION ALL
 SELECT 'comment'::TEXT AS content_type, c.id::BIGINT AS content_id, c.post_id AS parent_post_id,
        c.author_id, u.full_name AS author_name, c.content, c.image_url,
-       c.image_moderation_status, c.image_moderation_safe, c.image_moderation_nsfw,
+       c.image_moderation_status::VARCHAR(20) AS image_moderation_status,
+       c.image_moderation_safe, c.image_moderation_nsfw,
        c.image_moderation_violence, c.image_moderation_thresholds,
        c.image_moderation_appealed_at, c.image_moderation_reviewed_by,
        c.image_moderation_reviewed_at, c.ai_label, c.ai_confidence, c.ai_status,
-       c.is_hidden, c.created_at, c.image_moderation_label
+       c.is_hidden, c.created_at, c.image_moderation_label::VARCHAR(20) AS image_moderation_label
 FROM comments c JOIN users u ON u.id = c.author_id
 UNION ALL
 SELECT 'story'::TEXT AS content_type, s.id::BIGINT AS content_id, NULL::BIGINT AS parent_post_id,
        s.author_id, u.full_name AS author_name, COALESCE(s.text_content, '[Tin đa phương tiện]') AS content,
-       s.media_url AS image_url, s.media_moderation_status AS image_moderation_status,
+       COALESCE(s.media_thumbnail_url, s.media_url) AS image_url,
+       COALESCE(s.media_moderation_status, s.media_processing_status)::VARCHAR(20) AS image_moderation_status,
        s.media_moderation_safe AS image_moderation_safe, s.media_moderation_nsfw AS image_moderation_nsfw,
        s.media_moderation_violence AS image_moderation_violence, s.media_moderation_thresholds AS image_moderation_thresholds,
        s.media_moderation_appealed_at AS image_moderation_appealed_at, s.media_moderation_reviewed_by AS image_moderation_reviewed_by,
        s.media_moderation_reviewed_at AS image_moderation_reviewed_at, s.ai_label, s.ai_confidence, s.ai_status,
-       (s.ai_status = 'hidden' OR s.is_deleted = TRUE) AS is_hidden, s.created_at, s.media_moderation_label AS image_moderation_label
+       (s.ai_status = 'hidden' OR s.is_deleted = TRUE) AS is_hidden, s.created_at,
+       s.media_moderation_label::VARCHAR(20) AS image_moderation_label
 FROM stories s JOIN users u ON u.id = s.author_id;
 
 CREATE OR REPLACE VIEW moderation_report_read_model AS

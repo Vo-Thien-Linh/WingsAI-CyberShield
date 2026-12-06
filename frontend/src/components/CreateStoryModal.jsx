@@ -154,6 +154,7 @@ export default function CreateStoryModal({ currentUser, isOpen, onClose, onStory
   const [mediaFile, setMediaFile] = useState(null);
   const [mediaPreview, setMediaPreview] = useState(null);
   const [mediaType, setMediaType] = useState('image'); // 'image' | 'video'
+  const [videoMetadata, setVideoMetadata] = useState({ durationSeconds: null, width: null, height: null });
   const [zoomLevel, setZoomLevel] = useState(1); // 0.5 -> 2.5
   const [rotation, setRotation] = useState(0); // 0, 90, 180, 270
   const [hasTimeSticker, setHasTimeSticker] = useState(false);
@@ -307,6 +308,7 @@ export default function CreateStoryModal({ currentUser, isOpen, onClose, onStory
     setMediaFile(null);
     setMediaPreview(null);
     setMediaType('image');
+    setVideoMetadata({ durationSeconds: null, width: null, height: null });
     setZoomLevel(1);
     setRotation(0);
     setHasTimeSticker(false);
@@ -760,6 +762,24 @@ export default function CreateStoryModal({ currentUser, isOpen, onClose, onStory
     setMediaFile(safeFile);
     setMediaType(isVideo ? 'video' : 'image');
     setMediaPreview(URL.createObjectURL(safeFile));
+    if (isVideo) {
+      const probe = document.createElement('video');
+      probe.preload = 'metadata';
+      probe.onloadedmetadata = () => {
+        const durationSeconds = Number(probe.duration);
+        if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > 60) {
+          setErrorMsg('Video Tin không được dài quá 60 giây');
+          setMediaFile(null);
+          setMediaPreview(null);
+          return;
+        }
+        setVideoMetadata({ durationSeconds, width: probe.videoWidth || null, height: probe.videoHeight || null });
+      };
+      probe.onerror = () => setErrorMsg('Không thể đọc metadata video');
+      probe.src = URL.createObjectURL(safeFile);
+    } else {
+      setVideoMetadata({ durationSeconds: null, width: null, height: null });
+    }
     setZoomLevel(1);
     setRotation(0);
     setTextScale(1);
@@ -774,10 +794,16 @@ export default function CreateStoryModal({ currentUser, isOpen, onClose, onStory
 
     try {
       let finalMediaUrl = null;
+      let uploadRes = null;
 
       if (mode === 'media') {
         if (!mediaFile) {
           setErrorMsg('Vui lòng chọn hình ảnh hoặc video');
+          setIsSubmitting(false);
+          return;
+        }
+        if (mediaType === 'video' && !Number.isFinite(Number(videoMetadata.durationSeconds))) {
+          setErrorMsg('Đang đọc thông tin video, vui lòng thử lại sau giây lát');
           setIsSubmitting(false);
           return;
         }
@@ -792,13 +818,17 @@ export default function CreateStoryModal({ currentUser, isOpen, onClose, onStory
           });
         }
 
-        const uploadRes = await uploadStoryMedia(fileToUpload);
+        uploadRes = await uploadStoryMedia(fileToUpload, mediaType === 'video' ? videoMetadata : undefined);
         finalMediaUrl = uploadRes.url;
       }
 
       const res = await createStoryApi({
         storyType: mode === 'text' ? 'text' : mediaType,
         mediaUrl: finalMediaUrl,
+        videoDurationSeconds: mediaType === 'video' ? videoMetadata.durationSeconds : null,
+        videoWidth: mediaType === 'video' ? videoMetadata.width : null,
+        videoHeight: mediaType === 'video' ? videoMetadata.height : null,
+        videoThumbnailUrl: mediaType === 'video' ? (uploadRes?.thumbnailUrl || null) : null,
         textContent: mode === 'text' ? textContent.trim() : (overlayText.trim() || altText.trim() || null),
         backgroundStyle: mode === 'text' ? {
           ...selectedGradient.style,

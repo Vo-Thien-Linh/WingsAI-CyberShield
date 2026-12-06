@@ -1,4 +1,5 @@
 import { moderateImageUrl } from './imageModerationClient.js';
+import { moderateVideoFrames, VIDEO_MODERATION_THRESHOLDS } from './videoModerationService.js';
 
 /**
  * Trích xuất các snapshot frames từ Cloudinary video URL để quét kiểm duyệt
@@ -28,7 +29,7 @@ export function extractVideoFrames(videoUrl) {
  * @param {Function} [params.imageModerationClient] - Hàm gọi API kiểm duyệt ảnh
  * @returns {Promise<Object|null>} Kết quả kiểm duyệt hài hòa
  */
-export async function moderateStoryMedia({ mediaUrl, storyType, imageModerationClient = moderateImageUrl }) {
+export async function moderateStoryMedia({ mediaUrl, storyType, imageModerationClient = moderateImageUrl, durationSeconds }) {
   if (!mediaUrl || storyType === 'text') {
     return null;
   }
@@ -39,24 +40,39 @@ export async function moderateStoryMedia({ mediaUrl, storyType, imageModerationC
   }
 
   if (storyType === 'video') {
+    if (durationSeconds !== undefined && durationSeconds !== null) {
+      return moderateVideoFrames({
+        videoUrl: mediaUrl,
+        durationSeconds: Number(durationSeconds),
+        imageModerationClient,
+      });
+    }
     if (!imageModerationClient) {
-      return { decision: 'safe', label: 'safe', scores: { safe: 1.0, nsfw: 0.0, violence: 0.0 } };
+      return { decision: 'pending_review', label: 'pending_review', failed: true, scores: null };
     }
 
     const frameUrls = extractVideoFrames(mediaUrl);
     const frameResults = [];
+    let frameFailed = false;
 
     for (const frameUrl of frameUrls) {
       try {
         const res = await imageModerationClient(frameUrl);
         if (res) frameResults.push(res);
       } catch (err) {
+        frameFailed = true;
         console.warn(`[Video Moderation] Lỗi quét frame: ${frameUrl} - ${err.message}`);
       }
     }
 
-    if (frameResults.length === 0) {
-      return { decision: 'safe', label: 'safe', scores: { safe: 0.99, nsfw: 0.01, violence: 0.01 } };
+    if (frameFailed || frameResults.length !== frameUrls.length) {
+      return {
+        decision: 'pending_review',
+        label: 'pending_review',
+        failed: true,
+        scores: null,
+        framesChecked: frameResults.length,
+      };
     }
 
     let maxViolence = 0;
@@ -64,21 +80,33 @@ export async function moderateStoryMedia({ mediaUrl, storyType, imageModerationC
     let minSafe = 1.0;
     let hasViolenceViolation = false;
     let hasNsfwViolation = false;
+    const safeThreshold = VIDEO_MODERATION_THRESHOLDS.safeMin;
 
     for (const res of frameResults) {
       const scores = res.scores || res.images?.[0]?.scores || {};
       const vScore = scores.violence || 0;
       const nScore = scores.nsfw || 0;
       const sScore = scores.safe !== undefined ? scores.safe : 1.0;
+      const scoreValues = [scores.safe, scores.nsfw, scores.violence].map(Number);
+      if (scoreValues.some((value) => !Number.isFinite(value) || value < 0)
+        || Math.abs(scoreValues.reduce((sum, value) => sum + value, 0) - 1) > 0.01) {
+        return {
+          decision: 'pending_review',
+          label: 'pending_review',
+          failed: true,
+          scores: null,
+          framesChecked: frameResults.length,
+        };
+      }
 
       if (vScore > maxViolence) maxViolence = vScore;
       if (nScore > maxNsfw) maxNsfw = nScore;
       if (sScore < minSafe) minSafe = sScore;
 
-      if (res.decision === 'rejected' || res.decision === 'rejected_hold' || res.label === 'violence' || vScore >= 0.8) {
+      if (vScore > VIDEO_MODERATION_THRESHOLDS.violenceReject) {
         hasViolenceViolation = true;
       }
-      if (res.decision === 'sensitive' || res.label === 'nsfw' || nScore >= 0.7) {
+      if (nScore > VIDEO_MODERATION_THRESHOLDS.nsfwHidden) {
         hasNsfwViolation = true;
       }
     }
@@ -88,26 +116,39 @@ export async function moderateStoryMedia({ mediaUrl, storyType, imageModerationC
         decision: 'rejected_hold',
         label: 'violence',
         scores: { safe: minSafe, nsfw: maxNsfw, violence: maxViolence || 0.95 },
-        thresholds: { violence_reject: 0.8, nsfw_blur: 0.7 },
+        thresholds: {
+          violence_reject: VIDEO_MODERATION_THRESHOLDS.violenceReject,
+          nsfw_hidden: VIDEO_MODERATION_THRESHOLDS.nsfwHidden,
+          safe_min: safeThreshold,
+        },
         framesChecked: frameResults.length,
       };
     }
 
     if (hasNsfwViolation) {
       return {
-        decision: 'sensitive',
+        decision: 'hidden',
         label: 'nsfw',
         scores: { safe: minSafe, nsfw: maxNsfw || 0.85, violence: maxViolence },
-        thresholds: { violence_reject: 0.8, nsfw_blur: 0.7 },
+        thresholds: {
+          violence_reject: VIDEO_MODERATION_THRESHOLDS.violenceReject,
+          nsfw_hidden: VIDEO_MODERATION_THRESHOLDS.nsfwHidden,
+          safe_min: safeThreshold,
+        },
         framesChecked: frameResults.length,
       };
     }
 
+    const decision = minSafe > safeThreshold ? 'safe' : 'pending_review';
     return {
-      decision: 'safe',
-      label: 'safe',
+      decision,
+      label: decision,
       scores: { safe: minSafe, nsfw: maxNsfw, violence: maxViolence },
-      thresholds: { violence_reject: 0.8, nsfw_blur: 0.7 },
+      thresholds: {
+        violence_reject: VIDEO_MODERATION_THRESHOLDS.violenceReject,
+        nsfw_hidden: VIDEO_MODERATION_THRESHOLDS.nsfwHidden,
+        safe_min: safeThreshold,
+      },
       framesChecked: frameResults.length,
     };
   }

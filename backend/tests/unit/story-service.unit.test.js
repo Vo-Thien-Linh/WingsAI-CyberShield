@@ -85,12 +85,15 @@ describe('StoryService and StoryModerationService unit tests', () => {
     assert.deepEqual(extractVideoFrames('https://cdn.test/v.mp4'), ['https://cdn.test/v.mp4']);
     assert.equal(await moderateStoryMedia({ mediaUrl: null, storyType: 'text' }), null);
     assert.equal(await moderateStoryMedia({ mediaUrl: 'https://cdn.test/a.jpg', storyType: 'image', imageModerationClient: null }), null);
-    assert.equal((await moderateStoryMedia({ mediaUrl: 'https://cdn.test/a.mp4', storyType: 'video', imageModerationClient: null })).decision, 'safe');
+    assert.equal((await moderateStoryMedia({ mediaUrl: 'https://cdn.test/a.mp4', storyType: 'video', imageModerationClient: null })).decision, 'pending_review');
     assert.equal(await moderateStoryMedia({ mediaUrl: 'https://cdn.test/a.bin', storyType: 'other' }), null);
 
-    assert.equal((await svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/nsfw.mp4' })).mediaModeration.decision, 'sensitive');
-    assert.equal((await svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/fail.mp4' })).mediaModeration.decision, 'safe');
-    assert.equal((await svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/viol.mp4' })).mediaModeration.decision, 'rejected_hold');
+    assert.equal((await svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/nsfw.mp4' })).mediaModeration.decision, 'hidden');
+    assert.equal((await svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/fail.mp4' })).mediaModeration.decision, 'pending_review');
+    await assert.rejects(
+      () => svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/viol.mp4' }),
+      { statusCode: 422, code: 'CONTENT_VIOLATION' },
+    );
 
     // Feed, archive, detail, views, viewers, reactions (new + update existing), delete, widget
     assert.deepEqual(await svc.listFeedStories({ user: user1 }), []);

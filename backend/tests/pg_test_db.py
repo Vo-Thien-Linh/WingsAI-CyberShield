@@ -85,7 +85,12 @@ def get_pg_test_engine():
     global _ENGINE, _SESSION_LOCAL
     if _ENGINE is None:
         url = load_safe_test_database_url()
-        _ENGINE = create_engine(url, pool_pre_ping=True, future=True)
+        _ENGINE = create_engine(
+            url,
+            pool_pre_ping=True,
+            future=True,
+            connect_args={"connect_timeout": 5},
+        )
         _SESSION_LOCAL = sessionmaker(autocommit=False, autoflush=False, bind=_ENGINE)
     _apply_canonical_schema_and_migrations(_ENGINE)
     return _ENGINE

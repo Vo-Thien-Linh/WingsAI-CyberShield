@@ -20,7 +20,9 @@ test('creates and verifies a one-time ticket for an owned Cloudinary upload', ()
 });
 
 test('rejects invalid ticket creation inputs', () => {
-  assert.equal(createCloudinaryCleanupTicket({ userId, publicId }), null);
+  // Explicitly clear the process secret so this unit test remains isolated
+  // when the integration Vitest config loads backend/.env.test.
+  assert.equal(createCloudinaryCleanupTicket({ userId, publicId, secret: '' }), null);
   assert.equal(createCloudinaryCleanupTicket({ userId: null, publicId, secret }), null);
   assert.equal(createCloudinaryCleanupTicket({ userId, publicId: 1, secret }), null);
   assert.equal(createCloudinaryCleanupTicket({ userId, publicId: 'other_folder/photo', secret }), null);

@@ -31,6 +31,32 @@ export const uploadController = {
     });
   },
 
+  async uploadVideo(req, res) {
+    if (!req.file) {
+      return res.status(400).json({ success: false, error: 'Chưa có video nào được tải lên!' });
+    }
+    const durationSeconds = Number(req.body?.durationSeconds);
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > 120) {
+      try { await cloudinary.uploader.destroy(req.file.filename, { resource_type: 'video' }); } catch {}
+      return res.status(400).json({ success: false, error: 'Video bài viết phải dài hơn 0 và không quá 120 giây.' });
+    }
+    const width = req.body?.width == null ? null : Number(req.body.width);
+    const height = req.body?.height == null ? null : Number(req.body.height);
+    return res.json({
+      success: true,
+      url: req.file.path,
+      thumbnailUrl: req.file.path ? req.file.path.replace('/video/upload/', '/video/upload/so_0,w_720,c_limit,f_jpg/') : null,
+      filename: req.file.filename,
+      mediaType: 'video',
+      mimetype: req.file.mimetype,
+      size: req.file.size,
+      durationSeconds,
+      width: Number.isFinite(width) ? width : null,
+      height: Number.isFinite(height) ? height : null,
+      processingStatus: 'pending_review',
+    });
+  },
+
   /**
    * POST /api/upload/story-media
    * Nhận file ảnh hoặc video ngắn tải lên cho Tin và trả về URL
@@ -41,6 +67,10 @@ export const uploadController = {
     }
 
     const isVideo = req.file.mimetype ? req.file.mimetype.startsWith('video/') : false;
+    const durationSeconds = isVideo ? Number(req.body?.durationSeconds) : null;
+    if (isVideo && (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > 60)) {
+      return res.status(400).json({ success: false, error: 'Video Tin phải dài hơn 0 và không quá 60 giây.' });
+    }
     console.log(`Đã upload ${isVideo ? 'video' : 'ảnh'} Story thành công lên Cloudinary:`, req.file.path);
 
     res.json({
@@ -50,6 +80,11 @@ export const uploadController = {
       mediaType: isVideo ? 'video' : 'image',
       mimetype: req.file.mimetype,
       size: req.file.size,
+      thumbnailUrl: isVideo && req.file.path ? req.file.path.replace('/video/upload/', '/video/upload/so_0,w_720,c_limit,f_jpg/') : null,
+      durationSeconds,
+      width: req.body?.width == null ? null : Number(req.body.width),
+      height: req.body?.height == null ? null : Number(req.body.height),
+      processingStatus: isVideo ? 'pending_review' : null,
     });
   },
 };

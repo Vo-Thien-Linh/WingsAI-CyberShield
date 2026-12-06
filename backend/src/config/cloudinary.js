@@ -25,6 +25,25 @@ export const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
 });
 
+const videoStorage = new CloudinaryStorage({
+  cloudinary,
+  params: {
+    folder: 'nexussocial_videos',
+    resource_type: 'video',
+    allowed_formats: ['mp4', 'mov', 'webm', 'm4v'],
+  },
+});
+
+export const uploadVideo = multer({
+  storage: videoStorage,
+  limits: { fileSize: 100 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    const allowed = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v'];
+    if (allowed.includes(file.mimetype)) return cb(null, true);
+    return cb(new Error('Chỉ chấp nhận video MP4, WebM, MOV hoặc M4V!'), false);
+  },
+});
+
 const storyStorage = new CloudinaryStorage({
   cloudinary: cloudinary,
   params: async (req, file) => {
@@ -49,7 +68,8 @@ export const uploadStoryMedia = multer({
   storage: storyStorage,
   limits: { fileSize: 60 * 1024 * 1024 }, // 60MB max cho video tối đa 60s
   fileFilter: (req, file, cb) => {
-    if (file.mimetype && (file.mimetype.startsWith('image/') || file.mimetype.startsWith('video/'))) {
+    const allowedVideos = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v'];
+    if (file.mimetype && (file.mimetype.startsWith('image/') || allowedVideos.includes(file.mimetype))) {
       cb(null, true);
     } else {
       cb(new Error('Chỉ chấp nhận file định dạng hình ảnh hoặc video!'), false);

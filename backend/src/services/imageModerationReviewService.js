@@ -12,6 +12,11 @@ export async function appealImageModeration({ pool, contentType, contentId, auth
   const isStory = contentType === 'story';
   const parentPostColumn = contentType === 'comment' ? 'post_id, ' : '';
   const statusField = isStory ? 'media_moderation_status' : 'image_moderation_status';
+  const statusExpression = isStory
+    ? 'media_moderation_status AS image_moderation_status, media_processing_status'
+    : contentType === 'post'
+      ? 'image_moderation_status AS image_moderation_status, video_moderation_status AS video_moderation_status'
+      : 'image_moderation_status AS image_moderation_status';
   const safeField = isStory ? 'media_moderation_safe' : 'image_moderation_safe';
   const nsfwField = isStory ? 'media_moderation_nsfw' : 'image_moderation_nsfw';
   const violenceField = isStory ? 'media_moderation_violence' : 'image_moderation_violence';
@@ -24,13 +29,14 @@ export async function appealImageModeration({ pool, contentType, contentId, auth
   try {
     await client.query('BEGIN');
     const existing = await client.query(
-      `SELECT id, author_id, ${parentPostColumn}${contentField}, ${statusField} AS image_moderation_status,
+      `SELECT id, author_id, ${parentPostColumn}${contentField}, ${statusExpression},
               ${safeField} AS image_moderation_safe, ${nsfwField} AS image_moderation_nsfw, ${violenceField} AS image_moderation_violence,
               ${thresholdsField} AS image_moderation_thresholds, ${appealedAtField} AS image_moderation_appealed_at
        FROM ${table} WHERE id = $1 FOR UPDATE`,
       [contentId]
     );
     const item = existing.rows[0];
+    if (item && (contentType === 'post' || isStory)) item.image_moderation_status = item.image_moderation_status || (isStory ? item.media_processing_status : item.video_moderation_status);
     if (!item || String(item.author_id) !== String(authorId)) {
       await client.query('ROLLBACK');
       return { ok: false, statusCode: 404, message: conflictMessage };
@@ -89,6 +95,11 @@ export async function reviewImageModeration({ pool, contentType, contentId, stag
   const parentPostColumn = contentType === 'comment' ? 'post_id, ' : '';
   const hiddenColumn = contentType === 'comment' ? 'is_hidden, ' : '';
   const statusField = isStory ? 'media_moderation_status' : 'image_moderation_status';
+  const statusExpression = isStory
+    ? 'media_moderation_status AS image_moderation_status, media_processing_status'
+    : contentType === 'post'
+      ? 'image_moderation_status AS image_moderation_status, video_moderation_status AS video_moderation_status'
+      : 'image_moderation_status AS image_moderation_status';
   const reviewedByField = isStory ? 'media_moderation_reviewed_by' : 'image_moderation_reviewed_by';
   const reviewedAtField = isStory ? 'media_moderation_reviewed_at' : 'image_moderation_reviewed_at';
   const safeField = isStory ? 'media_moderation_safe' : 'image_moderation_safe';
@@ -106,13 +117,14 @@ export async function reviewImageModeration({ pool, contentType, contentId, stag
   try {
     await client.query('BEGIN');
     const existing = await client.query(
-      `SELECT id, author_id, ${parentPostColumn}${contentField}, ${imageField}, created_at, ${hiddenColumn}${statusField} AS image_moderation_status,
+      `SELECT id, author_id, ${parentPostColumn}${contentField}, ${imageField}, created_at, ${hiddenColumn}${statusExpression},
               ${safeField} AS image_moderation_safe, ${nsfwField} AS image_moderation_nsfw, ${violenceField} AS image_moderation_violence,
               ${thresholdsField} AS image_moderation_thresholds, ${appealedAtField} AS image_moderation_appealed_at
        FROM ${table} WHERE id = $1 FOR UPDATE`,
       [contentId]
     );
     const item = existing.rows[0];
+    if (item && (contentType === 'post' || isStory)) item.image_moderation_status = item.image_moderation_status || (isStory ? item.media_processing_status : item.video_moderation_status);
     if (!item) {
       await client.query('ROLLBACK');
       return { ok: false, statusCode: 404, message: reviewNotFoundMessage };
@@ -127,12 +139,18 @@ export async function reviewImageModeration({ pool, contentType, contentId, stag
       return { ok: false, statusCode: 409, message: conflictMessage };
     }
     const reviewedAt = clock();
+    const statusUpdate = contentType === 'post'
+      ? `image_moderation_status = CASE WHEN video_url IS NULL THEN $1 ELSE image_moderation_status END,
+           video_moderation_status = CASE WHEN video_url IS NOT NULL THEN $1 ELSE video_moderation_status END,
+           video_processing_status = CASE WHEN video_url IS NOT NULL THEN $1 ELSE video_processing_status END`
+      : `${statusField} = $1`;
+    const statusWhere = contentType === 'post' ? 'COALESCE(image_moderation_status, video_moderation_status)' : statusField;
     const updated = await client.query(
       `UPDATE ${table}
-       SET ${statusField} = $1,
+       SET ${statusUpdate},
            ${reviewedByField} = $2,
            ${reviewedAtField} = $3
-       WHERE id = $4 AND ${statusField} = $5
+       WHERE id = $4 AND ${statusWhere} = $5
        RETURNING id, author_id, ${statusField} AS image_moderation_status`,
       [transition.nextStatus, reviewerId, reviewedAt, contentId, expectedStatus]
     );
