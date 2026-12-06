@@ -10,6 +10,10 @@ const originalReadModelMigration = readFileSync(fileURLToPath(new URL('../../dat
 const videoReadModelMigration = readFileSync(fileURLToPath(new URL('../../database/migrations/026_add_video_fields_to_moderation_read_model.sql', import.meta.url)), 'utf8');
 assert.match(originalReadModelMigration, /COALESCE\(p\.image_moderation_status, p\.video_moderation_status\)::VARCHAR\(20\)/);
 assert.match(originalReadModelMigration, /COALESCE\(p\.image_moderation_label, p\.video_moderation_label\)::VARCHAR\(20\)/);
+assert.match(schema, /COALESCE\(p\.image_moderation_status, p\.video_moderation_status\)::VARCHAR\(20\) AS image_moderation_status/);
+assert.match(schema, /COALESCE\(p\.image_moderation_label, p\.video_moderation_label\)::VARCHAR\(20\) AS image_moderation_label/);
+assert.match(schema, /COALESCE\(s\.media_moderation_status, s\.media_processing_status\)::VARCHAR\(20\) AS image_moderation_status/);
+assert.match(schema, /s\.media_moderation_label::VARCHAR\(20\) AS image_moderation_label/);
 assert.match(videoReadModelMigration, /p\.media_type::VARCHAR\(20\) AS media_type/);
 assert.match(videoReadModelMigration, /p\.video_url::TEXT AS video_url/);
 assert.match(videoReadModelMigration, /p\.video_thumbnail_url::TEXT AS video_thumbnail_url/);
