@@ -136,6 +136,9 @@ export function createNotificationsController({ notificationRepository }) {
       try {
         const userId = req.user.id;
         const { id } = req.params;
+        if (!/^\d+$/.test(String(id || ''))) {
+          return res.status(400).json({ success: false, message: 'ID thông báo không hợp lệ' });
+        }
         const updated = await notificationRepository.markAsRead({
           id,
           recipientId: userId,
@@ -178,6 +181,9 @@ export function createNotificationsController({ notificationRepository }) {
       try {
         const userId = req.user.id;
         const { id } = req.params;
+        if (!/^\d+$/.test(String(id || ''))) {
+          return res.status(400).json({ success: false, message: 'ID thông báo không hợp lệ' });
+        }
         const deleted = await notificationRepository.deleteNotification({
           id,
           recipientId: userId,

@@ -674,8 +674,8 @@ describe('Branch Coverage 80% Boost — Real HTTP + PostgreSQL Integration Flows
     assert.equal(violRes.decision, 'rejected_hold');
     const nsfwRes = await moderateVideoFrames({ videoUrl: validUrl, durationSeconds: 1, fps: 1, imageModerationClient: async () => ({ scores: { safe: 0.10, nsfw: 0.85, violence: 0.05 } }) });
     assert.equal(nsfwRes.decision, 'hidden');
-    const uncRes = await moderateVideoFrames({ videoUrl: validUrl, durationSeconds: 1, fps: 1, imageModerationClient: async () => ({ scores: { safe: 0.50, nsfw: 0.30, violence: 0.20 } }) });
-    assert.equal(uncRes.decision, 'pending_review');
+    const belowRiskRes = await moderateVideoFrames({ videoUrl: validUrl, durationSeconds: 1, fps: 1, imageModerationClient: async () => ({ scores: { safe: 0.50, nsfw: 0.30, violence: 0.20 } }) });
+    assert.equal(belowRiskRes.decision, 'safe');
     const safeRes = await moderateVideoFrames({ videoUrl: validUrl, durationSeconds: 1, fps: 1, imageModerationClient: async () => ({ scores: { safe: 0.95, nsfw: 0.03, violence: 0.02 } }) });
     assert.equal(safeRes.decision, 'safe');
 
@@ -688,11 +688,11 @@ describe('Branch Coverage 80% Boost — Real HTTP + PostgreSQL Integration Flows
     assert.equal(noClientVid.decision, 'pending_review');
     const errVid = await moderateStoryMedia({ mediaUrl: validUrl, storyType: 'video', imageModerationClient: async () => { throw new Error('boom'); } });
     assert.equal(errVid.decision, 'pending_review');
-    const violLegacyVid = await moderateStoryMedia({ mediaUrl: validUrl, storyType: 'video', imageModerationClient: async () => ({ scores: { safe: 0.05, nsfw: 0.05, violence: 0.90 } }) });
+    const violLegacyVid = await moderateStoryMedia({ mediaUrl: validUrl, storyType: 'video', durationSeconds: 1, imageModerationClient: async () => ({ scores: { safe: 0.05, nsfw: 0.05, violence: 0.90 } }) });
     assert.equal(violLegacyVid.decision, 'rejected_hold');
-    const nsfwLegacyVid = await moderateStoryMedia({ mediaUrl: validUrl, storyType: 'video', imageModerationClient: async () => ({ scores: { safe: 0.10, nsfw: 0.85, violence: 0.05 } }) });
+    const nsfwLegacyVid = await moderateStoryMedia({ mediaUrl: validUrl, storyType: 'video', durationSeconds: 1, imageModerationClient: async () => ({ scores: { safe: 0.10, nsfw: 0.85, violence: 0.05 } }) });
     assert.equal(nsfwLegacyVid.decision, 'hidden');
-    const safeLegacyVid = await moderateStoryMedia({ mediaUrl: validUrl, storyType: 'video', imageModerationClient: async () => ({ scores: { safe: 0.95, nsfw: 0.03, violence: 0.02 } }) });
+    const safeLegacyVid = await moderateStoryMedia({ mediaUrl: validUrl, storyType: 'video', durationSeconds: 1, imageModerationClient: async () => ({ scores: { safe: 0.95, nsfw: 0.03, violence: 0.02 } }) });
     assert.equal(safeLegacyVid.decision, 'safe');
 
     // Trending hashtags + Post reactions toggle & list

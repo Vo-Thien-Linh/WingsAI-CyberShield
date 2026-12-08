@@ -1,3 +1,8 @@
+// Seeded development users use UUID-shaped identifiers without RFC 4122
+// version/variant bits. Match auth middleware's shape validation so local
+// accounts work while numeric/group identifiers are still rejected.
+const uuidShape = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function createStoriesController({ storyService }) {
   return {
     async createStory(req, res, next) {
@@ -60,9 +65,13 @@ export function createStoriesController({ storyService }) {
 
     async getUserStories(req, res, next) {
       try {
+        const targetUserId = String(req.params.userId || '').trim();
+        if (!uuidShape.test(targetUserId)) {
+          return res.status(400).json({ success: false, message: 'userId phải là UUID hợp lệ' });
+        }
         const tray = await storyService.getUserStories({
           user: req.user,
-          targetUserId: req.params.userId,
+          targetUserId,
         });
         res.json({
           success: true,

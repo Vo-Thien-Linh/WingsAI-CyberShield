@@ -13,9 +13,12 @@ import { createNotificationsRouter } from './src/routes/notificationsRouter.js';
 import { createRealtimeRouter } from './src/routes/realtimeRouter.js';
 import { realtimeService } from '../../backend/src/services/realtimeService.js';
 import { attachRealtimePublisher, startRealtimeListener } from '../../backend/src/services/postgresRealtimeBridge.js';
+import { createCorsOptions, securityHeaders } from '../../backend/src/middleware/security.js';
 
 const app = express();
-app.use(cors());
+app.disable('x-powered-by');
+app.use(cors(createCorsOptions()));
+app.use(securityHeaders);
 app.use(express.json());
 
 // Health Check

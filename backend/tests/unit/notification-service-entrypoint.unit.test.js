@@ -17,7 +17,7 @@ test('notification service exposes its API health endpoint', async () => {
 });
 
 test('direct notification-service execution attaches realtime handlers and listens', async () => {
-  const app = { use: vi.fn(), get: vi.fn(), listen: vi.fn((_port, _host, callback) => { callback(); return {}; }) };
+  const app = { disable: vi.fn(), use: vi.fn(), get: vi.fn(), listen: vi.fn((_port, _host, callback) => { callback(); return {}; }) };
   const expressFactory = Object.assign(vi.fn(() => app), { json: vi.fn(() => vi.fn()) });
   const attachRealtimePublisher = vi.fn();
   const startRealtimeListener = vi.fn();

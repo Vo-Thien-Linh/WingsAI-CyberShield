@@ -1,29 +1,9 @@
 import http from 'http';
 import net from 'net';
-import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { findRouteTarget } from './src/routeMatcher.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-// Tự động nạp .env bằng thư viện có sẵn của Node.js (Zero Dependencies)
-try {
-  const envPath = path.resolve(__dirname, '../backend/.env');
-  if (fs.existsSync(envPath)) {
-    const lines = fs.readFileSync(envPath, 'utf8').split(/\r?\n/);
-    for (const line of lines) {
-      const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-      if (match && !process.env[match[1]]) {
-        let value = match[2] || '';
-        if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
-        if (value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1);
-        process.env[match[1]] = value.trim();
-      }
-    }
-  }
-} catch (e) {}
+import { applyCorsHeaders, applySecurityHeaders } from './src/security.js';
 
 const PORT = process.env.GATEWAY_PORT || 5000;
 
@@ -98,12 +78,15 @@ async function checkServiceHealth(svc) {
 }
 
 const server = http.createServer((req, res) => {
-  // CORS Headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-user-id, x-user-name, x-user-avatar, *');
+  applySecurityHeaders(res);
+  applyCorsHeaders(req, res);
 
   if (req.method === 'OPTIONS') {
+    if (req.headers.origin && !res.getHeader('Access-Control-Allow-Origin')) {
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify({ error: 'CORS origin is not allowed' }));
+      return;
+    }
     res.writeHead(204);
     res.end();
     return;
@@ -158,8 +141,22 @@ function proxyRequest(targetBaseUrl, req, res) {
   };
 
   const proxyReq = http.request(options, (proxyRes) => {
-    // Truyền tiếp toàn bộ headers từ service đích sang client
-    res.writeHead(proxyRes.statusCode, proxyRes.headers);
+    // Không để service nội bộ ghi đè chính sách CORS/security của Gateway.
+    const forwardedHeaders = { ...proxyRes.headers };
+    for (const header of ['access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers', 'access-control-allow-credentials', 'x-powered-by']) {
+      delete forwardedHeaders[header];
+    }
+    applySecurityHeaders(res);
+    applyCorsHeaders(req, res);
+    const responseHeaders = { ...forwardedHeaders, ...Object.fromEntries(
+      ['x-content-type-options', 'x-frame-options', 'referrer-policy', 'permissions-policy', 'content-security-policy', 'access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers', 'vary']
+        .map((name) => [name, res.getHeader(name)])
+        .filter(([, value]) => value !== undefined)
+    ) };
+    if (forwardedHeaders.vary && req.headers.origin) {
+      responseHeaders.vary = `${forwardedHeaders.vary}, Origin`;
+    }
+    res.writeHead(proxyRes.statusCode, responseHeaders);
     // Hỗ trợ truyền dữ liệu dạng luồng (Streaming / SSE / File Upload)
     proxyRes.pipe(res);
   });
@@ -185,8 +182,7 @@ function proxyRequest(targetBaseUrl, req, res) {
       res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify({
         error: 'Service Unavailable',
-        message: `API Gateway: Dịch vụ đích tại ${targetBaseUrl} hiện chưa khởi động hoặc đang bận.`,
-        detail: err.message
+        message: 'API Gateway: Dịch vụ đích hiện chưa khởi động hoặc đang bận.'
       }));
     }
   });

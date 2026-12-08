@@ -299,11 +299,20 @@ def test_message_routes_missing_branches_unit(monkeypatch):
         msg_route.get_current_user_id(authorization="Bearer invalid.token", db=MagicMock())
     assert exc2.value.status_code == 401
 
-    # 3. get_users_status offline fallback to last_sent & updated_at (L538-542)
+    # 3. get_users_status offline fallback to last_sent & updated_at + UUID validation
+    uid1 = "00000000-0000-4000-8000-000000000001"
+    uid2 = "00000000-0000-4000-8000-000000000002"
+    with pytest.raises(HTTPException) as exc_empty_ids:
+        msg_route.get_users_online_status(user_ids=" , ", current_user_id=uid1, db=MagicMock())
+    assert exc_empty_ids.value.status_code == 400
+    with pytest.raises(HTTPException) as exc_bad_uuid:
+        msg_route.get_users_online_status(user_ids="not-a-uuid", current_user_id=uid1, db=MagicMock())
+    assert exc_bad_uuid.value.status_code == 400
+
     now = datetime.now(timezone.utc)
-    u_no_ls1 = mock_user("off1", "Off1")
+    u_no_ls1 = mock_user(uid1, "Off1")
     u_no_ls1.last_seen = None
-    u_no_ls2 = mock_user("off2", "Off2")
+    u_no_ls2 = mock_user(uid2, "Off2")
     u_no_ls2.last_seen = None
     u_no_ls2.updated_at = now
     db_status = mock_seq_db(
@@ -312,9 +321,9 @@ def test_message_routes_missing_branches_unit(monkeypatch):
         mock_query(first_val=u_no_ls2),
         mock_query(first_val=None),    # no last_sent_msg -> falls back to updated_at
     )
-    st = msg_route.get_users_online_status(user_ids="off1,off2", db=db_status)
-    assert st["off1"]["last_seen"] is not None
-    assert st["off2"]["last_seen"] is not None
+    st = msg_route.get_users_online_status(user_ids=f"{uid1},{uid2}", current_user_id=uid1, db=db_status)
+    assert st[uid1]["last_seen"] is not None
+    assert st[uid2]["last_seen"] is not None
 
     # 4. get_or_create_conversation: self 400 (L573), partner 404 (L580), friend upgrades pending conv + last_seen fallback (L604-605, 612-616)
     with pytest.raises(HTTPException) as exc_self:

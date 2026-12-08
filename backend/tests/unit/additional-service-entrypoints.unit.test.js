@@ -44,7 +44,7 @@ const services = [
 
 for (const service of services) {
   test(`${service.name} service direct startup executes the listen callback`, async () => {
-    const app = { use: vi.fn(), get: vi.fn(), listen: vi.fn((_port, _host, callback) => { callback(); return {}; }) };
+    const app = { disable: vi.fn(), use: vi.fn(), get: vi.fn(), listen: vi.fn((_port, _host, callback) => { callback(); return {}; }) };
     const expressFactory = Object.assign(vi.fn(() => app), { json: vi.fn(() => vi.fn()) });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.doMock('express', () => ({ default: expressFactory }));
