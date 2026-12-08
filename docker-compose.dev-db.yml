@@ -43,7 +43,7 @@ services:
     environment:
       POSTGRES_DB: wings_staging
       POSTGRES_USER: wings_staging
-      POSTGRES_PASSWORD: wings_staging_only_password
+      POSTGRES_PASSWORD: ${POSTGRES_STAGING_PASSWORD:?Set POSTGRES_STAGING_PASSWORD}
     ports:
       - "127.0.0.1:5434:5432"
     volumes:

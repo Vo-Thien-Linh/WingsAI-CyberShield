@@ -20,10 +20,13 @@ import { createCommunityGroupsRouter } from './src/routes/communityGroupsRouter.
 import { createHashtagsRouter } from './src/routes/hashtagsRouter.js';
 import { realtimeService } from '../../backend/src/services/realtimeService.js';
 import { attachRealtimePublisher } from '../../backend/src/services/postgresRealtimeBridge.js';
+import { createCorsOptions, securityHeaders } from '../../backend/src/middleware/security.js';
 
 const app = express();
+app.disable('x-powered-by');
 attachRealtimePublisher({ pool, realtimeService });
-app.use(cors());
+app.use(cors(createCorsOptions()));
+app.use(securityHeaders);
 app.use(express.json());
 
 // Health Check

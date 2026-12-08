@@ -41,7 +41,9 @@ export const messageService = {
   async getUsersOnlineStatus(userIds) {
     if (!hasValidToken() || !Array.isArray(userIds) || userIds.length === 0) return {};
     try {
-      const idsParam = encodeURIComponent(userIds.join(','));
+      const ids = [...new Set(userIds.map(String).filter((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))];
+      if (ids.length === 0) return {};
+      const idsParam = encodeURIComponent(ids.join(','));
       const res = await fetch(`${API_BASE_URL}/users/online-status?user_ids=${idsParam}`, {
         headers: getAuthHeaders()
       });

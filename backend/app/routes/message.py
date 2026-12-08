@@ -4,6 +4,7 @@ from typing import Optional, List
 from datetime import datetime, timezone
 import json
 import logging
+import uuid
 
 from ..database import get_db, SessionLocal
 from ..models.user import User
@@ -526,6 +527,11 @@ def get_users_online_status(
     db: Session = Depends(get_db)
 ):
     ids = [uid.strip() for uid in user_ids.split(",") if uid.strip()]
+    if not ids:
+        raise HTTPException(status_code=400, detail="user_ids không được để trống")
+    if any(not _is_uuid(uid) for uid in ids):
+        raise HTTPException(status_code=400, detail="user_ids chứa định danh người dùng không hợp lệ")
+    ids = list(dict.fromkeys(ids))
     statuses = {}
     for uid in ids:
         online = manager.is_user_online(uid)
@@ -545,6 +551,13 @@ def get_users_online_status(
             "last_seen": last_dt
         }
     return statuses
+
+def _is_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(str(value))
+        return True
+    except (ValueError, AttributeError, TypeError):
+        return False
 
 @router.get(
     "/conversations/{conversation_id}",

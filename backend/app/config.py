@@ -26,13 +26,13 @@ class Settings:
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 # 24 hours
     
-    # CORS (Không dùng wildcard '*' khi allow_credentials=True để tránh bị trình duyệt chặn)
-    CORS_ORIGINS: list = [
-        "http://localhost:5173",
-        "http://localhost:3000",
-        "http://127.0.0.1:5173",
-        "http://localhost:8000",
-        "http://127.0.0.1:8000"
-    ]
+    # CORS: chỉ nhận allowlist rõ ràng; wildcard không được phép.
+    _configured_cors = [item.strip() for item in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if item.strip() and item.strip() != "*"]
+    CORS_ORIGINS: list = _configured_cors or (
+        [] if os.getenv("NODE_ENV", "").lower() == "production" else [
+            "http://localhost:5173",
+            "http://127.0.0.1:5173",
+        ]
+    )
 
 settings = Settings()

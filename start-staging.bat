@@ -1,11 +1,19 @@
 @echo off
-title Khoi dong WINGS Staging (API & Selenium Test)
+title Khoi dong WINGS Staging (API ^& Selenium Test)
 echo ===================================================================
 echo   KHOI DONG WINGS STAGING (PORT 5434 - wings_staging)
 echo ===================================================================
 
 set "NODE_PATH=%~dp0backend\node_modules;%~dp0node_modules"
-set "DATABASE_URL=postgresql://wings_staging:wings_staging_only_password@127.0.0.1:5434/wings_staging?sslmode=disable"
+if "%STAGING_DATABASE_URL%"=="" (
+    echo [LOI] Hay dat STAGING_DATABASE_URL trong moi truong cua phien staging.
+    exit /b 1
+)
+if "%POSTGRES_STAGING_PASSWORD%"=="" (
+    echo [LOI] Hay dat POSTGRES_STAGING_PASSWORD trong moi truong cua phien staging.
+    exit /b 1
+)
+set "DATABASE_URL=%STAGING_DATABASE_URL%"
 
 echo [1/9] Khoi dong Docker Staging DB (wings-pg-staging :5434)...
 docker compose -f "%~dp0docker-compose.dev-db.yml" up -d --wait postgres-staging
@@ -42,14 +50,14 @@ echo [5/9] Khoi dong AI Inference Service (Port 8001)...
 start "Staging AI Service (:8001)" /D "%~dp0" "%ComSpec%" /k call services\ai-service\run.bat
 call :WAIT_FOR_URL "AI Service" "http://127.0.0.1:8001/health" 180 || goto STARTUP_FAILED
 
-echo [6/9] Khoi dong User Service (:5001) & Post Service (:5002)...
+echo [6/9] Khoi dong User Service (:5001) ^& Post Service (:5002)...
 start "Staging User Service (:5001)" /D "%~dp0" "%ComSpec%" /k node --watch services\user-service\server.js
 call :WAIT_FOR_URL "User Service" "http://127.0.0.1:5001/health" 60 || goto STARTUP_FAILED
 
 start "Staging Post Service (:5002)" /D "%~dp0" "%ComSpec%" /k "set AI_SERVICE_URL=http://127.0.0.1:8001&& set FASTAPI_URL=http://127.0.0.1:8000&& node --watch services\post-service\server.js"
 call :WAIT_FOR_URL "Post Service" "http://127.0.0.1:5002/health" 60 || goto STARTUP_FAILED
 
-echo [7/9] Khoi dong Moderation (:5003) & Notification (:5004)...
+echo [7/9] Khoi dong Moderation (:5003) ^& Notification (:5004)...
 start "Staging Moderation Service (:5003)" /D "%~dp0" "%ComSpec%" /k node --watch services\moderation-service\server.js
 call :WAIT_FOR_URL "Moderation Service" "http://127.0.0.1:5003/health" 60 || goto STARTUP_FAILED
 
