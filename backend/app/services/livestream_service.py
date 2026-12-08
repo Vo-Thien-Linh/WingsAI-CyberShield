@@ -22,6 +22,7 @@ BLACK_LIST_KEYWORDS: Dict[str, Tuple[float, str]] = {
     "rác rưởi": (0.70, "Công kích cá nhân / Miệt thị"),
     "cút đi": (0.65, "Bắt nạt hội đồng / Xua đuổi"),
     "đồ khốn": (0.75, "Lăng mạ cá nhân"),
+    "đồ ngu": (0.75, "Miệt thị trí tuệ / Công kích"),
     "mất dạy": (0.70, "Xúc phạm nhân phẩm"),
     "ngu ngốc": (0.60, "Miệt thị trí tuệ / Công kích"),
 }
@@ -69,7 +70,7 @@ class LiveStreamService:
             # Chế độ chịu lỗi: tiếp tục xử lý dựa trên từ khóa nếu AI bận
             pass
 
-        if highest_score >= 0.60 or len(reasons) > 0:
+        if highest_score >= 0.60:
             return True, highest_score, "; ".join(reasons)
         return False, highest_score, None
 

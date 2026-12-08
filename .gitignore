@@ -18,6 +18,8 @@ coverage/
 coverage-unit/
 coverage-integration/
 coverage-combined/
+coverage-py-unit/
+coverage-py-integration/
 .DS_Store
 
 # Python
@@ -27,6 +29,7 @@ __pycache__/
 *.db
 *.sqlite3
 .pytest_cache/
+backend/.pytest-tmp/
 .coverage
 htmlcov/
 htmlcov-unit/
@@ -49,12 +52,18 @@ htmlcov-integration/
 *.exe
 
 # E2E Selenium & Performance test artifacts
+tests/api/reports/
 tests/e2e/.venv/
 tests/e2e/reports/
 tests/e2e/.env
 tests/performance/*.jtl
 tests/performance/html-report/
 tests/performance/reports/
+
+# Temporary / generated test exports
+tmp/
+frontend/custom.xlsx
+frontend/unc.xlsx
 
 # Microsoft Office temporary lock files
 ~$*.xlsx

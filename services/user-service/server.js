@@ -51,9 +51,11 @@ app.use((err, _req, res, _next) => {
 });
 
 const PORT = process.env.USER_SERVICE_PORT || 5001;
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`[Microservice 1: User & Auth Service] đang chạy tại http://localhost:${PORT}`);
-});
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[Microservice 1: User & Auth Service] đang chạy tại http://localhost:${PORT}`);
+  });
+}
 
 export default app;
 

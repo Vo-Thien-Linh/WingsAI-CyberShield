@@ -17,8 +17,6 @@ import { createCorsOptions, securityHeaders } from '../../backend/src/middleware
 
 const app = express();
 app.disable('x-powered-by');
-attachRealtimePublisher({ pool, realtimeService });
-startRealtimeListener({ pool, realtimeService });
 app.use(cors(createCorsOptions()));
 app.use(securityHeaders);
 app.use(express.json());
@@ -57,9 +55,13 @@ app.use((err, _req, res, _next) => {
 });
 
 const PORT = process.env.NOTIFICATION_SERVICE_PORT || 5004;
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`[Microservice 4: Notification & Realtime Service] đang chạy tại http://localhost:${PORT}`);
-});
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  attachRealtimePublisher({ pool, realtimeService });
+  startRealtimeListener({ pool, realtimeService });
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[Microservice 4: Notification & Realtime Service] đang chạy tại http://localhost:${PORT}`);
+  });
+}
 
 export default app;
 

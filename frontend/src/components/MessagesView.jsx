@@ -355,7 +355,31 @@ function formatOnlineStatusText(user, isEn = false) {
   return isEn ? 'Active recently' : 'Hoạt động gần đây';
 }
 
-export default function MessagesView({
+export default function MessagesView(props) {
+  if (props.currentUser) {
+    return <SignedInMessages key={props.currentUser.id} {...props} />;
+  }
+
+  return (
+    <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-white dark:bg-slate-900 rounded-2xl m-4 border border-slate-200 dark:border-slate-800 shadow-xs">
+      <div className="w-16 h-16 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-full flex items-center justify-center mb-4">
+        <MessageSquare className="w-8 h-8" />
+      </div>
+      <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">Yêu cầu đăng nhập</h3>
+      <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
+        Người dùng chưa đăng nhập sẽ không sử dụng được chức năng nhắn tin. Vui lòng đăng nhập để tiếp tục.
+      </p>
+      <button
+        onClick={() => props.onRequireAuth?.('Vui lòng đăng nhập để sử dụng tính năng nhắn tin')}
+        className="mt-4 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
+      >
+        Đăng nhập ngay
+      </button>
+    </div>
+  );
+}
+
+function SignedInMessages({
   currentUser,
   initialChatUser,
   initialChatUserId,
@@ -367,26 +391,6 @@ export default function MessagesView({
   onMobileChatStateChange
 }) {
   const { t, isEn } = useTranslation();
-  if (!currentUser) {
-    return (
-      <div className="w-full h-full flex flex-col items-center justify-center p-8 text-center bg-white dark:bg-slate-900 rounded-2xl m-4 border border-slate-200 dark:border-slate-800 shadow-xs">
-        <div className="w-16 h-16 bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 rounded-full flex items-center justify-center mb-4">
-          <MessageSquare className="w-8 h-8" />
-        </div>
-        <h3 className="text-lg font-bold text-slate-800 dark:text-slate-100">Yêu cầu đăng nhập</h3>
-        <p className="text-sm text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
-          Người dùng chưa đăng nhập sẽ không sử dụng được chức năng nhắn tin. Vui lòng đăng nhập để tiếp tục.
-        </p>
-        <button
-          onClick={() => onRequireAuth && onRequireAuth("Vui lòng đăng nhập để sử dụng tính năng nhắn tin")}
-          className="mt-4 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition shadow-xs cursor-pointer"
-        >
-          Đăng nhập ngay
-        </button>
-      </div>
-    );
-  }
-
   // Tab danh sách bên trái: 'main' (Hộp thư chính) | 'requests' (Tin nhắn chờ từ người lạ)
   const [inboxTab, setInboxTab] = useState('main');
 
@@ -499,7 +503,13 @@ export default function MessagesView({
   const [activeGroupCallsStatus, setActiveGroupCallsStatus] = useState({});
   const [incomingGroupCall, setIncomingGroupCall] = useState(null);
 
+  // The socket stays connected across renders; its handler must read current
+  // call state rather than the state captured when the connection was opened.
+  const callStateRef = useRef(null);
+  callStateRef.current = { status: callStatus, type: callType, groupOpen: groupCallModalOpen };
+
   const isGroupScreenSharingRef = useRef(false);
+  const toggleGroupScreenShareRef = useRef(null);
   const wsRef = useRef(null);
   const wsMessageDispatcherRef = useRef(null);
   const peerConnectionRef = useRef(null);
@@ -1016,7 +1026,7 @@ export default function MessagesView({
               );
             } else if (data.type === 'CALL_REQUEST') {
               // Nhận lời mời gọi từ người dùng khác
-              if (callStatus !== CALL_STATUS.IDLE) {
+              if (callStateRef.current.status !== CALL_STATUS.IDLE) {
                 if (ws && ws.readyState === WebSocket.OPEN) {
                   ws.send(JSON.stringify({
                     type: 'CALL_RESPONSE',
@@ -1080,7 +1090,7 @@ export default function MessagesView({
                 }
                 const partnerId = activeCallPartnerIdRef.current || data.from_user_id;
                 cleanupCall();
-                recordCallLog(data.reason || 'declined', 0, partnerId, callType);
+                recordCallLog(data.reason || 'declined', 0, partnerId, callStateRef.current.type);
               }
             } else if (data.type === 'WEBRTC_SIGNAL') {
               const partnerId = activeCallPartnerIdRef.current || data.from_user_id || data.caller_id;
@@ -1176,7 +1186,7 @@ export default function MessagesView({
                 }));
               }
             } else if (data.type === 'GROUP_CALL_INVITE') {
-              if (!groupCallModalOpen && String(data.initiator_id) !== String(currentUser?.id)) {
+              if (!callStateRef.current.groupOpen && String(data.initiator_id) !== String(currentUser?.id)) {
                 setIncomingGroupCall({
                   conversation_id: data.conversation_id,
                   caller_name: data.caller_name || 'Thành viên',
@@ -2069,7 +2079,7 @@ export default function MessagesView({
       toggleMediaTrack(groupRawCameraStreamRef.current, 'video', !next);
     }
     // Chỉ tắt/bật groupLocalStream nếu KHÔNG đang chia sẻ màn hình (để không làm tắt luồng chia sẻ màn hình)
-    if (!isGroupScreenSharing) {
+    if (!isGroupScreenSharingRef.current) {
       toggleMediaTrack(groupLocalStream, 'video', !next);
     }
   };
@@ -2087,7 +2097,7 @@ export default function MessagesView({
 
         if (screenVideoTrack) {
           screenVideoTrack.onended = () => {
-            handleToggleGroupScreenShare();
+            if (isGroupScreenSharingRef.current) void toggleGroupScreenShareRef.current?.();
           };
 
           let combinedStream = screenStream;
@@ -2152,6 +2162,7 @@ export default function MessagesView({
       }
     }
   };
+  toggleGroupScreenShareRef.current = handleToggleGroupScreenShare;
 
   const handleSelectGroupFilter = async (filterId) => {
     setGroupActiveFilterId(filterId);

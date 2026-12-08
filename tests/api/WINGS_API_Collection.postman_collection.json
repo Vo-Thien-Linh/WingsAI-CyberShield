@@ -190,7 +190,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"full_name\": \"QA Temp {{runSuffix}}\",\n  \"email\": \"{{tempUserEmail}}\",\n  \"phone\": \"{{tempUserPhone}}\",\n  \"password\": \"Password123\",\n  \"confirm_password\": \"Password123\"\n}",
+              "raw": "{\n  \"full_name\": \"{{tempUserName}}\",\n  \"email\": \"{{tempUserEmail}}\",\n  \"phone\": \"{{tempUserPhone}}\",\n  \"password\": \"Password123\",\n  \"confirm_password\": \"Password123\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -204,9 +204,12 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "const s = pm.collectionVariables.get('runSuffix');",
-                  "pm.environment.set('tempUserEmail', `qa_${s}@example.com`);",
-                  "pm.environment.set('tempUserPhone', `09${String(s).padStart(8, '1')}`);"
+                  "const suffix = Date.now().toString(36) + Math.random().toString(36).slice(2, 6).padEnd(4, '0');",
+                  "pm.collectionVariables.set('runSuffix', suffix);",
+                  "pm.environment.set('tempUserName', `QA Temp ${suffix}`);",
+                  "pm.environment.set('tempUserEmail', `qa_${suffix}@example.com`);",
+                  "const phoneSuffix = String(Math.floor(Math.random() * 100000000)).padStart(8, '0');",
+                  "pm.environment.set('tempUserPhone', `09${phoneSuffix}`);"
                 ]
               }
             },
@@ -6809,7 +6812,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"storyType\": \"text\",\n  \"textContent\": \"Story kiểm thử Postman {{runSuffix}}\",\n  \"backgroundStyle\": {\n    \"gradient\": \"gradient-blue\"\n  },\n  \"privacy\": \"public\"\n}",
+              "raw": "{\n  \"storyType\": \"text\",\n  \"textContent\": \"Story kiểm thử Postman {{runSuffix}}\",\n  \"backgroundStyle\": {\n    \"gradient\": \"gradient-blue\"\n  },\n  \"privacy\": \"public\",\n  \"forcePost\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6824,7 +6827,9 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('Status 201 Created', () => pm.response.to.have.status(201));",
-                  "pm.environment.set('storyId', String(pm.response.json().data.id));"
+                  "const body = pm.response.json();",
+                  "pm.test('Created story response includes an ID', () => pm.expect(body.success && body.data && body.data.id).to.be.ok);",
+                  "if (body.data && body.data.id) pm.environment.set('storyId', String(body.data.id));"
                 ]
               }
             }
@@ -8730,7 +8735,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Live Test {{runSuffix}}\",\n  \"description\": \"Kiểm thử API Livestream\",\n  \"category\": \"Chat\"\n}",
+              "raw": "{\n  \"title\": \"Hỏi đáp an toàn mạng\",\n  \"description\": \"Kiểm thử API Livestream\",\n  \"category\": \"Chat\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -8744,8 +8749,20 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
-                  "pm.environment.set('liveSessionId', String(pm.response.json().id));"
+                  "const response = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const id = response?.id;",
+                  "const idValue = id === undefined || id === null ? '' : String(id);",
+                  "const hasValidId = /^[1-9]\\d*$/.test(idValue);",
+                  "pm.test('7.1 creates livestream session with a valid ID', () => {",
+                  "  pm.expect(pm.response.code, 'create-livestream must return 200').to.eql(200);",
+                  "  pm.expect(hasValidId, 'create-livestream must return a positive decimal session id, got: ' + JSON.stringify(id)).to.be.true;",
+                  "});",
+                  "if (pm.response.code !== 200 || !hasValidId) {",
+                  "  pm.environment.unset('liveSessionId');",
+                  "  pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "  pm.environment.set('liveSessionId', idValue);",
+                  "}"
                 ]
               }
             }
@@ -9240,7 +9257,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"title\": \"Live Terminate {{runSuffix}}\",\n  \"description\": \"Test terminate\",\n  \"category\": \"Chat\"\n}",
+              "raw": "{\n  \"title\": \"Hỏi đáp cộng đồng về an toàn mạng\",\n  \"description\": \"Test terminate\",\n  \"category\": \"Chat\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -9254,8 +9271,20 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status 200 OK', () => pm.response.to.have.status(200));",
-                  "pm.environment.set('liveSessionId2', String(pm.response.json().id));"
+                  "const response = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const id = response?.id;",
+                  "const idValue = id === undefined || id === null ? '' : String(id);",
+                  "const hasValidId = /^[1-9]\\d*$/.test(idValue);",
+                  "pm.test('7.8 creates livestream session with a valid ID', () => {",
+                  "  pm.expect(pm.response.code, 'create-livestream must return 200').to.eql(200);",
+                  "  pm.expect(hasValidId, 'create-livestream must return a positive decimal session id, got: ' + JSON.stringify(id)).to.be.true;",
+                  "});",
+                  "if (pm.response.code !== 200 || !hasValidId) {",
+                  "  pm.environment.unset('liveSessionId2');",
+                  "  pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "  pm.environment.set('liveSessionId2', idValue);",
+                  "}"
                 ]
               }
             }
@@ -9688,7 +9717,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"content\": \"Bài viết kiểm thử report & appeal {{runSuffix}}\",\n  \"privacy\": \"public\"\n}",
+              "raw": "{\n  \"content\": \"Bài viết kiểm thử report & appeal {{runSuffix}}\",\n  \"privacy\": \"public\",\n  \"forcePost\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -9702,7 +9731,20 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.environment.set('modPostId', String(pm.response.json().data?.id || pm.response.json().id));"
+                  "const response = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const id = response?.data?.id || response?.id;",
+                  "const idValue = id === undefined || id === null ? '' : String(id);",
+                  "const hasValidId = /^[1-9]\\d*$/.test(idValue);",
+                  "pm.test('8.5 creates post fixture with a valid ID', () => {",
+                  "  pm.expect(pm.response.code, 'create-post must return 201').to.eql(201);",
+                  "  pm.expect(hasValidId, 'create-post must return a positive decimal post id, got: ' + JSON.stringify(id)).to.be.true;",
+                  "});",
+                  "if (pm.response.code !== 201 || !hasValidId) {",
+                  "  pm.environment.unset('modPostId');",
+                  "  pm.execution.setNextRequest(null);",
+                  "} else {",
+                  "  pm.environment.set('modPostId', idValue);",
+                  "}"
                 ]
               }
             }

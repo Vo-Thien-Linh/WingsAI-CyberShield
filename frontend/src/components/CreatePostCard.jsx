@@ -245,8 +245,8 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
     submitLockRef.current = true;
     setIsSubmitting(true);
     setSubmitStage(videoFile ? 'Đang tải video lên...' : imageFile && !imageUrl ? 'Đang tải ảnh lên...' : 'Đang đăng bài...');
+    let finalImageUrl = imageUrl;
     try {
-      let finalImageUrl = imageUrl;
       let finalVideoUrl = null;
       let videoUpload = null;
       if (videoFile) {

@@ -19,9 +19,11 @@ import {
   normalizeReactionCounts, 
   getTotalReactionCount, 
   getSummaryReactions, 
-  applyReactionState 
+  applyReactionState,
+  applyReactionCounts
 } from '../utils/reactionLogic';
 import HashtagText from './HashtagText';
+const EMPTY_POSTS = [];
 
 export default function OriginalPostModal({ 
   post, 
@@ -31,7 +33,7 @@ export default function OriginalPostModal({
   onOpenProfile,
   onOpenLightbox,
   onRequireAuth,
-  allPosts = [],
+  allPosts = EMPTY_POSTS,
   onUpdatePost
 }) {
   const [commentText, setCommentText] = useState('');
@@ -44,6 +46,7 @@ export default function OriginalPostModal({
   const [reactionCount, setReactionCount] = useState(0);
   const [localSharesCount, setLocalSharesCount] = useState(0);
   const [isCopied, setIsCopied] = useState(false);
+  const [copyError, setCopyError] = useState('');
   const commentInputRef = useRef(null);
   const [commentImageFile, setCommentImageFile] = useState(null);
   const [commentImagePreview, setCommentImagePreview] = useState('');
@@ -109,6 +112,7 @@ export default function OriginalPostModal({
   // Khởi tạo và đồng bộ state khi mở modal với bài viết
   useEffect(() => {
     if (post && isOpen) {
+      let cancelled = false;
       // 1. Đồng bộ ngay với bài viết có sẵn trên Feed (nếu có)
       const feedMatch = allPosts?.find(p => String(p.id) === String(post.id));
       const source = feedMatch || post;
@@ -127,6 +131,7 @@ export default function OriginalPostModal({
       if (post.id) {
         fetchPostById({ postId: post.id, userId: currentUser?.id })
           .then((res) => {
+            if (cancelled) return;
             const apiData = res?.data;
             if (apiData) {
               setPostImageModeration(apiData.imageModeration || null);
@@ -150,9 +155,11 @@ export default function OriginalPostModal({
             }
           })
           .catch((err) => {
+            if (cancelled) return;
             console.warn("Lỗi fetch chi tiết bài gốc:", err.message);
           });
       }
+      return () => { cancelled = true; };
     }
   }, [post, isOpen, allPosts, currentUser?.id]);
 
@@ -183,33 +190,42 @@ export default function OriginalPostModal({
       onRequireAuth ? onRequireAuth("Vui lòng đăng nhập để tương tác bài viết") : alert("Vui lòng đăng nhập");
       return;
     }
-    const nextReaction = currentReaction === reactionId ? null : reactionId;
-    const updated = applyReactionState({
-      counts: reactionCounts,
-      myReaction: currentReaction,
-      nextReaction
-    });
+    const previousReaction = currentReaction;
+    const previousCounts = reactionCounts;
+    const previousCount = reactionCount;
+    const nextState = applyReactionState({ currentReaction, totalCount: reactionCount, selectedReaction: reactionId });
+    const nextReaction = nextState.myReaction;
+    const nextCounts = applyReactionCounts({ counts: reactionCounts, previousReaction, nextReaction });
 
     setCurrentReaction(nextReaction);
-    setReactionCounts(updated.counts);
-    setReactionCount(getTotalReactionCount(updated.counts));
+    setReactionCounts(nextCounts);
+    setReactionCount(getTotalReactionCount(nextCounts));
     setShowReactionPicker(false);
 
     try {
-      await updatePostReaction({
+      const result = await updatePostReaction({
         userId: currentUser.id,
         postId: post.id,
-        reaction: nextReaction
+        type: nextReaction,
+        action: nextReaction ? 'set' : 'remove'
       });
+      const syncedCounts = result?.data?.reactionCounts || nextCounts;
+      const syncedReaction = result?.data?.myReaction !== undefined ? result.data.myReaction : nextReaction;
+      setCurrentReaction(syncedReaction);
+      setReactionCounts(normalizeReactionCounts(syncedCounts));
+      setReactionCount(getTotalReactionCount(syncedCounts));
       if (onUpdatePost) {
         onUpdatePost(post.id, {
-          reactionCounts: updated.counts,
-          myReaction: nextReaction,
-          totalReactions: getTotalReactionCount(updated.counts),
-          likesCount: getTotalReactionCount(updated.counts)
+          reactionCounts: syncedCounts,
+          myReaction: syncedReaction,
+          totalReactions: getTotalReactionCount(syncedCounts),
+          likesCount: getTotalReactionCount(syncedCounts)
         });
       }
     } catch (err) {
+      setCurrentReaction(previousReaction);
+      setReactionCounts(previousCounts);
+      setReactionCount(previousCount);
       console.error("Lỗi cập nhật cảm xúc bài gốc:", err);
     }
   };
@@ -363,10 +379,17 @@ export default function OriginalPostModal({
   };
 
   // Chia sẻ nhanh liên kết
-  const handleCopyLink = () => {
-    navigator.clipboard?.writeText(window.location.origin);
-    setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2000);
+  const handleCopyLink = async () => {
+    setCopyError('');
+    const { origin, pathname } = window.location;
+    try {
+      await navigator.clipboard.writeText(`${origin}${pathname}#post-${post.id}`);
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    } catch {
+      setIsCopied(false);
+      setCopyError('Không thể sao chép liên kết.');
+    }
   };
 
   const visibleComments = (comments || []).filter((item) => {
@@ -630,6 +653,7 @@ export default function OriginalPostModal({
               <span>Sao chép link</span>
             </button>
           </div>
+          {copyError && <p role="alert" className="px-5 py-2 text-xs text-rose-700">{copyError}</p>}
 
           {/* Phần 4: Danh sách bình luận & Form nhập */}
           <div className="p-5 bg-slate-50/60 space-y-4">

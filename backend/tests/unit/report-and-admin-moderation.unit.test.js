@@ -5,6 +5,9 @@ import { createReportRepository } from '../../../services/moderation-service/src
 import { createAdminRepository } from '../../../services/moderation-service/src/repositories/adminRepository.js';
 import { createAdminController } from '../../../services/moderation-service/src/controllers/adminController.js';
 import { broadcastPublishedItem, listReviewQueue } from '../../../services/moderation-service/src/routes/imageModerationRouter.js';
+import { createAdminRouter } from '../../../services/moderation-service/src/routes/adminRouter.js';
+import { createAppealsRouter } from '../../../services/moderation-service/src/routes/appealsRouter.js';
+import { createReportsRouter } from '../../../services/moderation-service/src/routes/reportsRouter.js';
 
 const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
@@ -35,6 +38,45 @@ function makeRes() {
 }
 
 describe('ReportRepository, AdminRepository and AdminController unit tests', () => {
+  test('moderation routers construct with injected and default repository dependencies', () => {
+    const pool = makeMockPool(() => ({ rows: [] }));
+    const injectedUserRepository = { findById: async () => null };
+    assert.equal(createAdminRouter({ pool, userRepository: injectedUserRepository }).stack.length, 6);
+    assert.equal(createAdminRouter({ pool }).stack.length, 6);
+    assert.equal(createAppealsRouter({ pool, userRepository: injectedUserRepository }).stack.length, 3);
+    assert.equal(createAppealsRouter({ pool }).stack.length, 3);
+    assert.equal(createReportsRouter({ pool, userRepository: injectedUserRepository, postRepository: {} }).stack.length, 3);
+    assert.equal(createReportsRouter({ pool }).stack.length, 3);
+  });
+
+  test('admin controller forwards stats, AI override and listing results and passes repository errors to next', async () => {
+    const adminRepository = {
+      getStats: async () => ({ reports: 2 }),
+      createAiOverride: async (input) => input,
+      findAllAiOverrides: async () => [{ id: 7 }],
+    };
+    const controller = createAdminController({ adminRepository });
+    const stats = makeRes();
+    await controller.getStats({}, stats, (error) => { throw error; });
+    assert.deepEqual(stats.body, { success: true, data: { reports: 2 } });
+
+    const override = makeRes();
+    await controller.createAiOverride({ user: { id: ADMIN, full_name: 'Reviewer' }, body: { contentType: 'post', contentId: 5, correctedLabel: 'Toxic' } }, override, (error) => { throw error; });
+    assert.deepEqual(override.body.data, { adminId: ADMIN, adminName: 'Reviewer', contentType: 'post', contentId: 5, rawText: undefined, originalAiLabel: undefined, correctedLabel: 'Toxic', overrideReason: undefined });
+
+    const listed = makeRes();
+    await controller.listAiOverrides({}, listed, (error) => { throw error; });
+    assert.deepEqual(listed.body.data, [{ id: 7 }]);
+
+    const failure = Error('repository unavailable');
+    for (const action of ['getStats', 'createAiOverride', 'listAiOverrides']) {
+      const broken = createAdminController({ adminRepository: { getStats: async () => { throw failure; }, createAiOverride: async () => { throw failure; }, findAllAiOverrides: async () => { throw failure; } } });
+      let forwarded;
+      await broken[action]({ body: {} }, makeRes(), (error) => { forwarded = error; });
+      assert.equal(forwarded, failure);
+    }
+  });
+
   test('reportRepository & adminRepository cover SQL + in-memory + filter + export + controller error branches', async () => {
     let targetType = 'post';
     const pool = makeMockPool((sql, params) => {
