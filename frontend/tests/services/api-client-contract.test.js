@@ -67,7 +67,7 @@ const cases=[
   ['fetchAiOverridesList',[],'/api/admin/ai-overrides','GET'], ['createAiOverrideApi',[{data:{newLabel:'Normal'}}],'/api/admin/override-ai-label','POST',{newLabel:'Normal'}],
   ['fetchUserTrustHistory',['u2'],'/api/users/u2/trust-history','GET'], ['fetchStories',[],'/api/stories/feed','GET'],
   ['createStoryApi',[{}],'/api/stories','POST',{storyType:'image',mediaUrl:null,textContent:null,backgroundStyle:null,privacy:'public',forcePost:false,videoDurationSeconds:null,videoWidth:null,videoHeight:null,videoThumbnailUrl:null}],
-  ['fetchStoryByIdApi',['s1'],'/api/stories/s1','GET'], ['fetchUserStoriesApi',['u2'],'/api/stories/user/u2','GET'],
+  ['fetchStoryByIdApi',['s1'],'/api/stories/s1','GET'], ['fetchUserStoriesApi',['00000000-0000-4000-8000-000000000002'],'/api/stories/user/00000000-0000-4000-8000-000000000002','GET'],
   ['viewStoryApi',['s1'],'/api/stories/s1/view','POST'], ['fetchStoryViewersApi',['s1'],'/api/stories/s1/viewers','GET'],
   ['reactToStoryApi',['s1'],'/api/stories/s1/reactions','POST',{reactionType:'like'}],
   ['interactStoryWidgetApi',['s1',{widgetType:'poll',stickerId:'poll-1',option:'A'}],'/api/stories/s1/interact','POST',{widgetType:'poll',stickerId:'poll-1',option:'A'}],

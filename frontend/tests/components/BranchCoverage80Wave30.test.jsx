@@ -452,7 +452,7 @@ describe('Wave 30: Pure API/Service + OriginalPostModal + MessagesView/ProfileVi
     expect(getMessageDateDivider({ createdAt: nowIso }, null, true)).toBe('Today');
     expect(getMessageDateDivider({ createdAt: nowIso }, { createdAt: null }, true)).toBe('Today');
     expect(getMessageDateDivider({ createdAt: nowIso }, { createdAt: 'invalid' }, false)).toBe('Hôm nay');
-    expect(getMessageTimeDivider({ createdAt: nowIso, time: '' }, { createdAt: new Date(Date.now() - 3600_000).toISOString() })).toBeTruthy();
+    expect(getMessageTimeDivider({ createdAt: '2026-12-08T12:00:00.000Z', time: '' }, { createdAt: '2026-12-08T11:00:00.000Z' })).toBeTruthy();
     expect(formatFullTimestamp(nowIso, true)).toBeTruthy();
 
     // 6. exportUtils.js (L81, L112, L157, L165, L225, L283-288, L351-358, L415-436)
