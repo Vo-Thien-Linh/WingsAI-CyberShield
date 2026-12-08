@@ -329,7 +329,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       404
     );
 
-    // 2. NSFW non-Cloudinary video story -> stored hidden for the owner/admin
+    // 2. Non-Cloudinary video cannot prove complete frame coverage -> fail closed
     mode = 'nsfw';
     const nsfwVideoRes = await request(app)
       .post('/api/stories')
@@ -341,8 +341,8 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
         privacy: 'public',
       });
     assert.equal(nsfwVideoRes.status, 201);
-    assert.equal(nsfwVideoRes.body.data.mediaModerationStatus, 'hidden');
-    assert.equal(nsfwVideoRes.body.data.ai_status, 'hidden');
+    assert.equal(nsfwVideoRes.body.data.mediaModerationStatus, 'pending_review');
+    assert.equal(nsfwVideoRes.body.data.ai_status, 'pending_review');
 
     // 3. Frame fetch failure -> fail-closed pending review
     mode = 'error';
