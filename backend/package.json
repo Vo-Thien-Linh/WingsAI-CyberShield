@@ -5,15 +5,16 @@
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --test",
-    "test:unit": "node -e \"import('node:fs').then(({readdirSync})=>import('node:path').then(({join})=>import('node:child_process').then(({execFileSync})=>{const walk=(dir)=>readdirSync(dir,{withFileTypes:true}).flatMap(e=>e.isDirectory()?(e.name==='helpers'?[]:walk(join(dir,e.name))):[join(dir,e.name)]);const files=walk('tests').filter(f=>f.endsWith('.test.js')&&!f.includes('.integration.')&&!f.includes('real-db')&&!f.endsWith('trust-penalty-integration.test.js'));execFileSync(process.execPath,['--test',...files],{stdio:'inherit'});})))\"",
+    "test": "vitest run --config vitest.combined.config.js",
+    "test:unit": "vitest run",
     "test:integration:setup": "node scripts/initializeIntegrationDatabase.js",
     "test:integration:full-chain": "node scripts/runHttpPostgresIntegration.js",
     "migrate": "node src/scripts/migrate.js",
     "seed:admin": "node src/scripts/seedAdmin.js",
-    "test:integration": "node --test --test-concurrency=1 tests/api-*.integration.test.js tests/trust-penalty-integration.test.js tests/real-db*.test.js",
-    "test:vitest:unit": "vitest run --exclude \"tests/**/*.integration.test.js\" --exclude \"tests/real-db*.test.js\" --exclude \"tests/trust-penalty-integration.test.js\" --coverage --coverage.reportsDirectory=coverage-unit",
-    "test:vitest:integration": "vitest run --config vitest.integration.config.js --coverage"
+    "test:integration": "vitest run --config vitest.integration.config.js",
+    "test:vitest:unit": "vitest run --coverage --coverage.reportsDirectory=coverage-unit",
+    "test:vitest:integration": "vitest run --config vitest.integration.config.js --coverage",
+    "test:coverage:combined": "vitest run --config vitest.combined.config.js --coverage"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
@@ -31,5 +32,9 @@
     "@vitest/coverage-v8": "^5.1.2",
     "supertest": "^7.3.2",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "body-parser": "^1.20.9",
+    "qs": "^6.17.1"
   }
 }

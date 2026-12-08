@@ -4,7 +4,12 @@ import { fileURLToPath } from 'node:url';
 
 const STAGING_DB_URL =
   process.env.STAGING_DATABASE_URL ||
-  'postgresql://wings_staging:wings_staging_only_password@127.0.0.1:5434/wings_staging?sslmode=disable';
+  '';
+
+if (!STAGING_DB_URL) {
+  console.error('STAGING_DATABASE_URL is required; refusing to initialize a staging database without explicit credentials.');
+  process.exit(1);
+}
 
 const parsed = new URL(STAGING_DB_URL);
 const host = parsed.hostname.toLowerCase();

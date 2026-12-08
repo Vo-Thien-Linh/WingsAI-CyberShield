@@ -23,7 +23,7 @@ test('story video moderation preserves 2 FPS aggregation and threshold priority'
   assert.equal(result.summary.total_frames, 4);
 });
 
-test('story NSFW video above 0.70 is stored hidden and equality is not hidden by NSFW alone', async () => {
+test('story NSFW video at or above 0.75 is stored hidden and values below it auto-approve', async () => {
   const hidden = await moderateStoryMedia({
     mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/story.mp4',
     storyType: 'video',
@@ -39,7 +39,7 @@ test('story NSFW video above 0.70 is stored hidden and equality is not hidden by
     durationSeconds: 1,
     imageModerationClient: async () => ({ scores: { safe: 0.2, nsfw: 0.70, violence: 0.10 } }),
   });
-  assert.notEqual(atThreshold.decision, 'hidden');
+  assert.equal(atThreshold.decision, 'safe');
 });
 
 test('story video without a complete frame result fails closed', async () => {
@@ -50,6 +50,35 @@ test('story video without a complete frame result fails closed', async () => {
   });
   assert.equal(result.decision, 'pending_review');
   assert.equal(result.failed, true);
+});
+
+test('VIDEO-SEC-STORY-01: Story uses the shared 2 FPS policy and strict boundaries', async () => {
+  const approved = await moderateStoryMedia({
+    mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/story.mp4',
+    storyType: 'video',
+    durationSeconds: 1,
+    imageModerationClient: async (url) => url.includes('so_0.5')
+      ? { scores: { safe: 0.1501, nsfw: 0.7499, violence: 0.1 } }
+      : { scores: { safe: 0.1001, nsfw: 0.1, violence: 0.7999 } },
+  });
+  assert.equal(approved.decision, 'safe');
+  assert.equal(approved.summary.sampling_fps, 2);
+
+  const violenceBoundary = await moderateStoryMedia({
+    mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/story.mp4',
+    storyType: 'video',
+    durationSeconds: 1,
+    imageModerationClient: async () => ({ scores: { safe: 0.1, nsfw: 0.1, violence: 0.8 } }),
+  });
+  assert.equal(violenceBoundary.decision, 'rejected_hold');
+
+  const nsfwBoundary = await moderateStoryMedia({
+    mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/story.mp4',
+    storyType: 'video',
+    durationSeconds: 1,
+    imageModerationClient: async () => ({ scores: { safe: 0.15, nsfw: 0.75, violence: 0.1 } }),
+  });
+  assert.equal(nsfwBoundary.decision, 'hidden');
 });
 
 test('story creation stores a pending video and never publishes failed moderation', async () => {

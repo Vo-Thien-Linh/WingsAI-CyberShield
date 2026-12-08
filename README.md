@@ -46,7 +46,7 @@ PostgreSQL 17.11 (Docker: docker-compose.dev-db.yml / Supabase)
 | **Node.js Microservices** | Node.js 20+, Express.js, `pg`, Cloudinary SDK | Kiến trúc 3 lớp (`routes / controllers / repositories`) cho User, Post/Group/Story, Moderation, Notification & SSE. |
 | **AI Inference Service** | Python, FastAPI, PyTorch, Hugging Face Transformers | Suy luận **PhoBERT** (Text) & **EfficientNet-B1** (Image/Video/Livestream frame). |
 | **Cơ sở dữ liệu** | PostgreSQL 17.11 (Docker / Supabase) | Lưu trữ tập trung với schema chuẩn hóa ([database/schema.sql](database/schema.sql)) và 26 migrations ([database/migrations/](database/migrations/)). |
-| **Kiểm thử & CI/CD** | Vitest, Pytest, Supertest, Postman/Newman, Selenium, JMeter, GitHub Actions | Tự động hóa kiểm thử 5 tầng (`>= 90%` Coverage Gate) và build/deploy qua GHCR. |
+| **Kiểm thử & CI/CD** | Vitest, Pytest, Supertest, Postman/Newman, Selenium, JMeter, GitHub Actions | Tự động hóa kiểm thử 5 tầng; coverage được báo cáo riêng theo Lines, Statements, Functions và Branches. |
 
 Ranh giới API và quyền sở hữu bảng được ghi chi tiết tại [docs/architecture/service-boundaries.md](docs/architecture/service-boundaries.md) và [database/service-ownership.md](database/service-ownership.md).
 
@@ -168,7 +168,7 @@ D:/BTL_Project1/
 │   └── scripts/                      # initializeStagingDatabase.js, initializeIntegrationDatabase.js
 ├── frontend/
 │   ├── src/                          # React 19 + Vite (:5173) — components, services, utils, hooks
-│   └── tests/                        # Frontend Unit & Component Tests (Vitest >= 90%)
+│   └── tests/                        # Frontend Unit & Component Tests (Vitest)
 ├── database/
 │   ├── schema.sql                    # Canonical PostgreSQL 17 schema
 │   ├── seed.sql                      # Dữ liệu mẫu Staging
@@ -196,8 +196,8 @@ Dự án áp dụng mô hình **Testing Pyramid** đầy đủ 5 loại kiểm t
 
 | Tầng kiểm thử | Công cụ | Phạm vi & Ngưỡng đạt | Lệnh chạy nhanh |
 | :--- | :--- | :--- | :--- |
-| **1. Unit Test** | Vitest + Pytest (`-m unit`) | Frontend (`286` tests, `94.69%` lines), Backend Node (`375` ca), Gateway (`5` ca), FastAPI (`47` tests, `90.36%` cov) | `cd frontend; npm run test:coverage`<br>`cd backend; npm run test:vitest:unit`<br>`cd backend; python -m pytest -m unit --cov=app --cov-fail-under=90 tests` |
-| **2. Integration Test** | Vitest/Node + Pytest (`-m integration`) + **PostgreSQL 17.11** | `40` ca Node.js + `47` ca Pytest chạy trên DB thật (`wings_integration_test`), Coverage `>= 90%` | `cd backend; npm run test:integration`<br>`cd backend; npm run test:vitest:integration`<br>`cd backend; python -m pytest -m integration --cov=app --cov-fail-under=90 tests` |
+| **1. Unit Test** | Vitest + Pytest (`-m unit`) | Toàn bộ JS/JSX trong `frontend/src`, mã chạy Node.js của backend, gateway và các microservice, cùng FastAPI (`app/` và `main.py`). Frontend CI gate: Lines ≥90%, Statements/Functions ≥85%; Branches được báo cáo riêng. | `cd frontend; npm run test:coverage`<br>`cd backend; npm run test:vitest:unit`<br>`cd backend; python -m pytest -m unit --cov --cov-fail-under=90 tests` |
+| **2. Integration Test** | Vitest + Pytest (`-m integration`) + **PostgreSQL 17.11** | Backend Node.js và FastAPI chạy trên DB kiểm thử `wings_integration_test`. Coverage integration được đo riêng. | `cd backend; npm run test:vitest:integration`<br>`cd backend; python -m pytest -m integration --cov --cov-fail-under=90 tests` |
 | **3. API System Test** | Postman / Newman | **228 requests** phủ đủ 9 phân hệ (`2xx`, `4xx`, `5xx`) trên Staging (`214` Pass + `14` Follow & Video mới) | `npm run test:api` |
 | **4. E2E UI Test** | Selenium (POM, Multi-browser) | **6 luồng cốt lõi (`E2E-01` → `E2E-06`)** trên `http://localhost:5173`, xuất HTML Report & Screenshot | `.\run-e2e.bat --headless` *(Windows)*<br>`./run-e2e.sh --headless` *(macOS/Linux)* |
 | **5. Performance Test** | Apache JMeter 5.6.3 | **3 kịch bản / 5 stage** (`20 → 50 → 100 VUs`): `10.372` requests, `0.00%` error, `82.14 req/s` | `jmeter -n -t tests/performance/wings_performance_all_in_one.jmx -l result.jtl -e -o html-report` |
@@ -210,9 +210,9 @@ Dự án áp dụng mô hình **Testing Pyramid** đầy đủ 5 loại kiểm t
 
 * **CI Pipeline ([.github/workflows/ci.yml](.github/workflows/ci.yml)):**
   * Kiểm tra cấu trúc Microservices 3 lớp (*Pre-flight Check*).
-  * Chạy Frontend Vitest (`>= 90%`) & Vite Production Build.
+  * Chạy Frontend Vitest (Lines ≥90%, Statements/Functions ≥85%) & Vite Production Build.
   * Chạy Node.js Microservices Unit & PostgreSQL 17 Integration + HTTP Full-Chain (`>= 90%`).
-  * Chạy Python FastAPI Unit & PostgreSQL 17 Integration (`pytest --cov=app --cov-fail-under=90`).
+  * Chạy Python FastAPI Unit & PostgreSQL 17 Integration (`pytest --cov --cov-fail-under=90`).
   * Tổng hợp bảng **Quality Gate** trên GitHub Step Summary; chặn merge nếu bất kỳ stage nào fail.
 * **CD Pipeline ([.github/workflows/cd.yml](.github/workflows/cd.yml)):**
   * Tự động build và đẩy image lên **GitHub Container Registry (GHCR)** khi CI xanh trên `main`/`develop`.

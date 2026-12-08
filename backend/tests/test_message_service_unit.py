@@ -188,7 +188,7 @@ def test_message_routes_connection_manager_and_websocket_unit(monkeypatch):
 
         with TestClient(app) as client:
             assert client.get("/api/messages/conversations", headers=hdr).status_code == 200
-            assert client.get("/api/messages/users/online-status?user_ids=u1", headers=hdr).status_code == 200
+            assert client.get("/api/messages/users/online-status?user_ids=11111111-1111-4111-8111-111111111111", headers=hdr).status_code == 200
             assert client.post("/api/messages/conversations/with/u2", headers=hdr).status_code == 200
             assert client.get("/api/messages/conversations/10", headers=hdr).status_code == 200
             assert client.post("/api/messages/send", headers=hdr, json={"receiver_id": "u2", "content": "hi"}).status_code == 200

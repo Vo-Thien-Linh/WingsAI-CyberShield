@@ -285,6 +285,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       .send({
         storyType: 'video',
         mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/sample_story.mp4',
+        videoDurationSeconds: 1,
         privacy: 'public',
         backgroundStyle: {
           stickers: [
@@ -328,7 +329,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       404
     );
 
-    // 2. NSFW non-Cloudinary video story -> stored hidden for the owner/admin
+    // 2. Non-Cloudinary video cannot prove complete frame coverage -> fail closed
     mode = 'nsfw';
     const nsfwVideoRes = await request(app)
       .post('/api/stories')
@@ -336,11 +337,12 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       .send({
         storyType: 'video',
         mediaUrl: 'https://cdn.wings.test/videos/nsfw_clip.mp4',
+        videoDurationSeconds: 1,
         privacy: 'public',
       });
     assert.equal(nsfwVideoRes.status, 201);
-    assert.equal(nsfwVideoRes.body.data.mediaModerationStatus, 'hidden');
-    assert.equal(nsfwVideoRes.body.data.ai_status, 'hidden');
+    assert.equal(nsfwVideoRes.body.data.mediaModerationStatus, 'pending_review');
+    assert.equal(nsfwVideoRes.body.data.ai_status, 'pending_review');
 
     // 3. Frame fetch failure -> fail-closed pending review
     mode = 'error';
@@ -350,6 +352,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       .send({
         storyType: 'video',
         mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/timeout_clip.mp4',
+        videoDurationSeconds: 1,
         privacy: 'public',
       });
     assert.equal(fallbackVideoRes.status, 201);
@@ -363,6 +366,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       .send({
         storyType: 'video',
         mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/violent_only.mp4',
+        videoDurationSeconds: 1,
         privacy: 'public',
       });
     assert.equal(violVideoOnly.status, 422);

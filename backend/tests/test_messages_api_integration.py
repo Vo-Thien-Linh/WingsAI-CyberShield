@@ -77,6 +77,8 @@ def test_direct_messages_conversations_recall_block_accept_decline(client_and_se
     online_res = client.get(f"/api/messages/users/online-status?user_ids={u1},{u2}", headers=h1)
     assert online_res.status_code == 200
     assert len(online_res.json()) == 2
+    invalid_online = client.get("/api/messages/users/online-status?user_ids=group_7", headers=h1)
+    assert invalid_online.status_code == 400
 
     # Draft check -> send message -> list -> mark read -> recall
     draft_res = client.post(f"/api/messages/conversations/with/{u2}", headers=h1)

@@ -40,6 +40,8 @@ def test_auth_schemas_validation_unit():
 
     for bad in [
         dict(full_name="A", email="a@b.com", phone="0912345678", password="Password123", confirm_password="Password123"),
+        dict(full_name="An", email="a@b.com", phone="0912345678", password="Password123", confirm_password="Password123"),       # BVA min - 1 (len=2)
+        dict(full_name="A" * 31, email="a@b.com", phone="0912345678", password="Password123", confirm_password="Password123"), # BVA max + 1 (len=31)
         dict(full_name=" ", email="a@b.com", phone="0912345678", password="Password123!", confirm_password="Password123!"),
         dict(full_name="Abc", email=" ", phone="0912345678", password="Password123!", confirm_password="Password123!"),
         dict(full_name="Valid", email="bad", phone="0912345678", password="Password123", confirm_password="Password123"),
@@ -47,6 +49,7 @@ def test_auth_schemas_validation_unit():
         dict(full_name="Valid", email="a@b.com", phone="12", password="Password123", confirm_password="Password123"),
         dict(full_name="Abc", email="a@b.com", phone="+84912345678", password=" ", confirm_password=" "),
         dict(full_name="Valid", email="a@b.com", phone="0912345678", password="short", confirm_password="short"),
+        dict(full_name="Valid", email="a@b.com", phone="0912345678", password="Pass12a", confirm_password="Pass12a"),          # BVA password min - 1 (len=7)
         dict(full_name="Valid", email="a@b.com", phone="0912345678", password="alllower1", confirm_password="alllower1"),
         dict(full_name="Valid", email="a@b.com", phone="0912345678", password="ALLUPPER1", confirm_password="ALLUPPER1"),
         dict(full_name="Valid", email="a@b.com", phone="0912345678", password="NoDigits!", confirm_password="NoDigits!"),
@@ -54,6 +57,17 @@ def test_auth_schemas_validation_unit():
     ]:
         with pytest.raises(ValidationError):
             RegisterRequest(**bad)
+
+    # BVA valid boundaries: full_name [3, 30] (len=3, 4, 29, 30) and password >= 8 (len=8)
+    for valid_name, valid_pwd in [("Anh", "Pass12ab"), ("Minh", "Pass12ab"), ("A" * 29, "Pass12ab"), ("A" * 30, "Pass12ab")]:
+        bva_req = RegisterRequest(
+            full_name=valid_name,
+            email="bva@example.com",
+            phone="0912345678",
+            password=valid_pwd,
+            confirm_password=valid_pwd,
+        )
+        assert bva_req.full_name == valid_name
 
     VerifyEmailRequest(email="a@b.com", otp="123456")
     ResendOtpRequest(email="a@b.com")

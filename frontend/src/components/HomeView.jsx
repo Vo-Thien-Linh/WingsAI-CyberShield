@@ -1011,6 +1011,7 @@ export default function HomeView({
           }}
           onStoryViewed={handleStoryViewed}
           onOpenReportModal={onOpenReportModal}
+          onOpenProfile={onOpenProfile}
           onViewPost={onViewPost}
           onOpenStoryViewer={(target) => {
             if (target?.tray) setActiveStoryTray(target.tray);

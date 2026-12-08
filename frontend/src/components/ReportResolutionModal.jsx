@@ -33,15 +33,17 @@ const normalizeImageLabel = (lbl) => {
   return 'Clean';
 };
 
-export default function ReportResolutionModal({
-  isOpen,
+export default function ReportResolutionModal({ isOpen, ...props }) {
+  if (!isOpen || !props.report) return null;
+  return <OpenReportResolution key={props.report.id} {...props} />;
+}
+
+function OpenReportResolution({
   onClose,
   report,
   onConfirmResolve,
   isSubmitting = false
 }) {
-  if (!isOpen || !report) return null;
-
   const hasImage = Boolean(report.imageUrl || report.image);
 
   // Nhãn ban đầu của nội dung
@@ -89,34 +91,29 @@ export default function ReportResolutionModal({
     }
   };
 
-  // Tự động đồng bộ khi mở modal hoặc thay đổi report
+  // Đồng bộ khi báo cáo đang mở thay đổi.
   useEffect(() => {
-    if (report && isOpen) {
-      const curText = normalizeTextLabel(
-        report.textLabel || report.aiStatus?.textLabel || report.aiStatus?.label || report.oldLabel
-      );
-      const curImage = normalizeImageLabel(
-        report.imageLabel || report.aiStatus?.imageLabel
-      );
+    const curText = normalizeTextLabel(
+      report.textLabel || report.aiStatus?.textLabel || report.aiStatus?.label || report.oldLabel
+    );
+    const curImage = normalizeImageLabel(report.imageLabel || report.aiStatus?.imageLabel);
 
-      if (report.status === 'dismissed') {
-        setDecision('resolved_violation');
-        suggestViolationLabels();
-        setAdminNotes(report.adminNotes || '');
-      } else if (report.status === 'resolved_violation') {
-        setDecision('resolved_violation');
-        setSelectedTextLabel(report.newLabel ? normalizeTextLabel(report.newLabel) : curText);
-        setSelectedImageLabel(report.newImageLabel ? normalizeImageLabel(report.newImageLabel) : curImage);
-        setAdminNotes(report.adminNotes || '');
-      } else {
-        // Pending
-        setDecision('dismissed');
-        setSelectedTextLabel(curText);
-        setSelectedImageLabel(curImage);
-        setAdminNotes('');
-      }
+    if (report.status === 'dismissed') {
+      setDecision('resolved_violation');
+      suggestViolationLabels();
+      setAdminNotes(report.adminNotes || '');
+    } else if (report.status === 'resolved_violation') {
+      setDecision('resolved_violation');
+      setSelectedTextLabel(report.newLabel ? normalizeTextLabel(report.newLabel) : curText);
+      setSelectedImageLabel(report.newImageLabel ? normalizeImageLabel(report.newImageLabel) : curImage);
+      setAdminNotes(report.adminNotes || '');
+    } else {
+      setDecision('dismissed');
+      setSelectedTextLabel(curText);
+      setSelectedImageLabel(curImage);
+      setAdminNotes('');
     }
-  }, [report, isOpen]);
+  }, [report]);
 
   // Kiểm tra xem có khối nào thực sự thay đổi nhãn hay không
   const isTextChanged = selectedTextLabel !== initialTextLabel;

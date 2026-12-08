@@ -40,7 +40,9 @@ export const uploadVideo = multer({
   fileFilter: (req, file, cb) => {
     const allowed = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-m4v'];
     if (allowed.includes(file.mimetype)) return cb(null, true);
-    return cb(new Error('Chỉ chấp nhận video MP4, WebM, MOV hoặc M4V!'), false);
+    const error = new Error('Chỉ chấp nhận video MP4, WebM, MOV hoặc M4V!');
+    error.statusCode = 400;
+    return cb(error, false);
   },
 });
 
@@ -72,7 +74,9 @@ export const uploadStoryMedia = multer({
     if (file.mimetype && (file.mimetype.startsWith('image/') || allowedVideos.includes(file.mimetype))) {
       cb(null, true);
     } else {
-      cb(new Error('Chỉ chấp nhận file định dạng hình ảnh hoặc video!'), false);
+      const error = new Error('Chỉ chấp nhận file định dạng hình ảnh hoặc video!');
+      error.statusCode = 400;
+      cb(error, false);
     }
   },
 });

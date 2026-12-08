@@ -186,6 +186,32 @@ def test_settings_full_update_and_change_password_flow(client_and_seed):
     assert client.post("/api/auth/login", json={"identifier": alice_email, "password": "NewPassword456"}).status_code == 200
 
 
+def test_partial_settings_updates_persist_without_resetting_other_fields(client_and_seed):
+    client, alice_id, _, bob_id, token = client_and_seed
+    headers = {"Authorization": f"Bearer {token}"}
+    calls = [
+        ("profile", {"bio": "", "location": "HCM"}),
+        ("safety", {"ai_sensitivity": "low", "block_strangers_messages": True}),
+        ("privacy", {"show_email": True}),
+        ("notifications", {"sound_enabled": False}),
+        ("appearance", {"language": "en"}),
+    ]
+
+    before = client.get("/api/settings", headers=headers).json()
+    expected = {}
+    for section, changes in calls:
+        result = client.put(f"/api/settings/{section}", headers=headers, json=changes)
+        assert result.status_code == 200, result.text
+        expected.update(changes)
+    after = client.get("/api/settings", headers=headers).json()
+    assert after == {**before, **expected}
+
+    missing_user = "00000000-0000-4000-8000-000000000000"
+    assert missing_user not in (alice_id, bob_id)
+    assert client.post(f"/api/settings/block/{missing_user}", headers=headers).status_code == 404
+    assert client.delete(f"/api/settings/block/{bob_id}", headers=headers).status_code == 404
+
+
 def test_search_users_and_posts_privacy_integration(client_and_seed):
     client, _, _, bob_id, alice_token = client_and_seed
     headers = {"Authorization": f"Bearer {alice_token}"}

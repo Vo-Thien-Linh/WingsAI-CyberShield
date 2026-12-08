@@ -1,8 +1,7 @@
 [run]
-source = app
-omit =
-    app/database.py
-    app/image_moderation/inference.py
+source =
+    app
+    main
 
 [report]
 show_missing = True

@@ -589,6 +589,7 @@ const STORY_GRADIENT_OPTIONS = [
             {/* TAB 4: SAO CHÉP LIÊN KẾT */}
             {activeTab === 'link' && (
               <div className="space-y-3 animate-fade-in py-2">
+                {error && <p role="alert" className="rounded-xl bg-rose-50 px-3 py-2 text-xs text-rose-700">{error}</p>}
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   Sao chép liên kết trực tiếp để gửi qua Messenger, Zalo, Telegram hoặc bất kỳ đâu.
                 </p>

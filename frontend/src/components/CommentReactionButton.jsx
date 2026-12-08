@@ -8,8 +8,10 @@ import {
   normalizeReactionCounts,
 } from '../utils/reactionLogic';
 
+const EMPTY_REACTION_COUNTS = {};
+
 export default function CommentReactionButton({
-  initialCounts = {},
+  initialCounts = EMPTY_REACTION_COUNTS,
   initialMyReaction = null,
   disabled = false,
   canReact = true,

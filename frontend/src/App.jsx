@@ -2616,6 +2616,7 @@ export default function App() {
           initialShowViewers={activeStoryViewerTarget.initialShowViewers}
           targetViewerId={activeStoryViewerTarget.targetViewerId}
           currentUser={currentUser}
+          onOpenProfile={handleOpenUserProfile}
           onViewPost={handleViewPost}
           onOpenStoryViewer={handleOpenStoryViewer}
           onClose={() => setActiveStoryViewerTarget(null)}

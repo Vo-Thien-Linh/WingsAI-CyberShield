@@ -130,3 +130,99 @@ def test_settings_routes_unit(monkeypatch):
             assert client.delete("/api/settings/block/u2", headers=hdr).status_code == 200
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize(
+    "update,schema,previous,changes",
+    [
+        (
+            SettingsService.update_safety,
+            SafetySettingsRequest,
+            dict(ai_shield_enabled=True, ai_sensitivity="high", auto_hide_toxic_comments=True,
+                 filter_keywords="spam", block_strangers_messages=True, take_a_break_mode=True),
+            dict(ai_shield_enabled=False, filter_keywords=""),
+        ),
+        (
+            SettingsService.update_privacy,
+            PrivacySettingsRequest,
+            dict(post_default_privacy="friends", who_can_send_friend_requests="friends_of_friends",
+                 who_can_message="friends", show_email=True, show_phone=True),
+            dict(show_phone=False),
+        ),
+        (
+            SettingsService.update_notifications,
+            NotificationSettingsRequest,
+            dict(notify_likes=True, notify_comments=True, notify_friend_requests=False,
+                 notify_ai_warnings=True, sound_enabled=True),
+            dict(sound_enabled=False),
+        ),
+        (
+            SettingsService.update_appearance,
+            AppearanceSettingsRequest,
+            dict(theme="dark", language="vi"),
+            dict(language="en"),
+        ),
+        (
+            SettingsService.update_profile,
+            UpdateProfileRequest,
+            dict(full_name="Alice", phone="0911111111", bio="About me", location="HCM",
+                 hometown="HN", education="BK", high_school="THPT", relationship_status="Single",
+                 avatar_url="https://example.com/avatar.png", cover_url="https://example.com/cover.png"),
+            dict(bio="", phone="0911111111"),
+        ),
+    ],
+)
+def test_partial_settings_update_preserves_omitted_fields(update, schema, previous, changes):
+    record = types.SimpleNamespace(**previous)
+    db = mock_seq_db(mock_query(first_val=record))
+
+    assert update("u1", schema(**changes), db) is record
+    assert {key: getattr(record, key) for key in previous} == {**previous, **changes}
+    db.query.assert_called_once()
+    db.commit.assert_called_once_with()
+    db.refresh.assert_called_once_with(record)
+
+
+@pytest.mark.parametrize(
+    "operation,args",
+    [
+        (SettingsService.get_full_settings, ()),
+        (SettingsService.update_profile, (UpdateProfileRequest(full_name="Alice"),)),
+        (
+            SettingsService.change_password,
+            (ChangePasswordRequest(old_password="Password123", new_password="NewPassword123",
+                                   confirm_password="NewPassword123"),),
+        ),
+        (SettingsService.block_user, ("missing",)),
+        (SettingsService.unblock_user, ("missing",)),
+    ],
+)
+def test_missing_settings_resource_is_not_written(operation, args):
+    db = mock_seq_db(mock_query(first_val=None))
+    with pytest.raises(HTTPException) as exc:
+        operation("u1", *args, db)
+
+    assert exc.value.status_code == 404
+    db.commit.assert_not_called()
+
+
+def test_block_reuses_friendship_in_reverse_direction():
+    friendship = types.SimpleNamespace(requester_id="u2", addressee_id="u1", status="accepted")
+    target = mock_user("u2", "Bob")
+    db = mock_seq_db(mock_query(first_val=target), mock_query(first_val=friendship))
+
+    assert SettingsService.block_user("u1", "u2", db) is True
+    assert vars(friendship) == dict(requester_id="u1", addressee_id="u2", status="blocked")
+    db.add.assert_not_called()
+    db.commit.assert_called_once_with()
+
+
+def test_blocked_list_handles_missing_users_and_legacy_timestamps():
+    first = types.SimpleNamespace(addressee_id="deleted", created_at=None)
+    second = types.SimpleNamespace(addressee_id="u2", created_at=None)
+    target = mock_user("u2", "Bob")
+    db = mock_seq_db(mock_query(all_val=[first, second]), mock_query(first_val=None),
+                     mock_query(first_val=target))
+
+    blocked = SettingsService.get_blocked_users("u1", db)
+    assert [(entry.id, entry.blocked_at) for entry in blocked] == [("u2", "Gần đây")]

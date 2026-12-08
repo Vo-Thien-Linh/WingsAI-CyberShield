@@ -18,9 +18,12 @@ import {
   exportOverrideLogsToCSV,
 } from '../utils/exportUtils';
 
-export function ExportCustomizerModal({ isOpen, onClose, logs = [] }) {
+export function ExportCustomizerModal({ isOpen, ...props }) {
   if (!isOpen) return null;
+  return <OpenExportCustomizer {...props} />;
+}
 
+function OpenExportCustomizer({ onClose, logs = [] }) {
   // 1. Quản lý danh sách logs có thể chỉnh sửa cục bộ (Local Editable State)
   const [editableLogs, setEditableLogs] = useState(() => {
     return logs.map((item, idx) => ({

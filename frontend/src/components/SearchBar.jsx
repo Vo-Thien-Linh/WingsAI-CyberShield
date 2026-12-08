@@ -9,11 +9,12 @@ import { DEFAULT_AVATAR } from '../constants/defaults';
 import { useTranslation } from '../utils/i18n';
 
 const RECENT_SEARCHES_KEY = 'wings_recent_searches';
+const EMPTY_POSTS = [];
 
 export default function SearchBar({
   onOpenProfile,
   onSearchPosts,
-  clientPosts = [],
+  clientPosts = EMPTY_POSTS,
   activeFilterQuery = '',
   onClearFilter,
   currentUser = null
