@@ -5,7 +5,7 @@ import { messageService as service } from '../../src/services/messageService';
 const operations = [
   ['getConversations', [], '/conversations?tab=accepted', 'GET', undefined, null],
   ['getConversations', [null], '/conversations', 'GET', undefined, null],
-  ['getUsersOnlineStatus', [['u1', 'u2']], '/users/online-status?user_ids=u1%2Cu2', 'GET', undefined, {}],
+  ['getUsersOnlineStatus', [['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002']], '/users/online-status?user_ids=00000000-0000-4000-8000-000000000001%2C00000000-0000-4000-8000-000000000002', 'GET', undefined, {}],
   ['getMessages', ['c1'], '/conversations/c1', 'GET', undefined, null],
   ['getOrCreateConversation', ['u2'], '/conversations/with/u2', 'POST', undefined, null],
   ['createGroup', [' Friends ', ['u2', 'u3'], '/image.png'], '/groups', 'POST', { name: 'Friends', member_ids: ['u2', 'u3'], avatar_url: '/image.png' }, 'throw'],
