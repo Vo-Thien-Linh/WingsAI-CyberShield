@@ -88,10 +88,10 @@ describe('StoryService and StoryModerationService unit tests', () => {
     assert.equal((await moderateStoryMedia({ mediaUrl: 'https://cdn.test/a.mp4', storyType: 'video', imageModerationClient: null })).decision, 'pending_review');
     assert.equal(await moderateStoryMedia({ mediaUrl: 'https://cdn.test/a.bin', storyType: 'other' }), null);
 
-    assert.equal((await svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/nsfw.mp4' })).mediaModeration.decision, 'hidden');
-    assert.equal((await svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/fail.mp4' })).mediaModeration.decision, 'pending_review');
+    assert.equal((await svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/nsfw.mp4', videoDurationSeconds: 1 })).mediaModeration.decision, 'hidden');
+    assert.equal((await svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/fail.mp4', videoDurationSeconds: 1 })).mediaModeration.decision, 'pending_review');
     await assert.rejects(
-      () => svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/viol.mp4' }),
+      () => svc.createStory({ user: user1, storyType: 'video', mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/viol.mp4', videoDurationSeconds: 1 }),
       { statusCode: 422, code: 'CONTENT_VIOLATION' },
     );
 

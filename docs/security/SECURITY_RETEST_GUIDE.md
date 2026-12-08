@@ -11,4 +11,8 @@ Lần kiểm tra staging ngày 08/12/2026: PostgreSQL và toàn bộ 8 port ứn
 
 Trong ZAP Desktop đặt `Tools > Options > Network > Local Servers/Proxies > Main Proxy` là address `127.0.0.1`, port `8090`, không dùng `8080`. Manual Explore dùng `http://localhost:5173/` hoặc `http://127.0.0.1:5173/`; giới hạn scope vào localhost/127.0.0.1 và giữ Safe Mode.
 
+### Video moderation checks
+
+Sau khi cập nhật, kiểm tra Post và Story video với các frame có Violence/NSFW lần lượt dưới ngưỡng, đúng ngưỡng và vượt ngưỡng. Kỳ vọng auto-approve chỉ khi mọi frame thỏa `violence < 0.80 AND nsfw < 0.75`; ngưỡng bằng hoặc vượt phải theo luồng hidden/rejected hiện có. Thiếu duration/frame hoặc inference lỗi phải hiển thị pending, không auto-approve. Unit evidence hiện tại: `VIDEO-SEC-01..20` + Story boundary, 50/50 PASS.
+
 Không chạy các lệnh trên production, Supabase hoặc EC2.

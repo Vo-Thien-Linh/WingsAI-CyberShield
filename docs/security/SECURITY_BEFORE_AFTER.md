@@ -16,3 +16,12 @@
 | Newman regression | Chưa chạy After Fix | 228 requests / 700 assertions, 0 failed | Newman staging |
 | ZAP proxy connectivity | Frontend/Gateway qua proxy timeout/502 | PASS trên `127.0.0.1:8090`: 4/4 URL HTTP 200 | curl through ZAP |
 | Tổng ZAP | 17 nhóm | Pending Retest | chưa chạy ZAP |
+
+## Video moderation policy
+
+| Hạng mục | Trước | Sau | Evidence |
+|---|---|---|---|
+| Auto-approval | Có thể phụ thuộc `safeMin=0.70`, logic Post/Story khác nhau | Tất cả frame phải đạt `violence < 0.80 AND nsfw < 0.75` | `VIDEO-SEC-01..20`, Story boundary tests |
+| Threshold boundaries | So sánh `>` không nhất quán | `violence >= 0.80` reject; `nsfw >= 0.75` hidden | Node unit 50/50 |
+| Incomplete/inference failure | Có fallback frame path khi thiếu duration | Không đủ frame/score hoặc AI lỗi đều pending, fail-closed | `VIDEO-SEC-11..15,19` |
+| Sampling | Story fallback 3 snapshot không đồng nhất | Shared 2 FPS path cho Post và Story | `VIDEO-SEC-STORY-01` |

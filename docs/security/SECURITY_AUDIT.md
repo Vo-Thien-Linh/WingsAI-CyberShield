@@ -19,3 +19,10 @@
 ## Kết luận
 
 Các thay đổi có bằng chứng unit/syntax và regression staging. Gateway health 200, 6/6 service UP; Newman đạt 228/228 requests và 700/700 assertions. ZAP Main Proxy `127.0.0.1:8090` đã forward thành công Gateway và Frontend qua cả hostname `localhost` lẫn `127.0.0.1`. `pip-audit` cho `backend/requirements.txt` báo không có lỗ hổng đã biết. Passive Scan After Fix chưa chạy; không chạy Active Scan.
+
+## Chính sách kiểm duyệt video sau cập nhật
+
+- Trước: video có thể bị chuyển `pending_review` chỉ vì `safe` thấp và các ngưỡng dùng không thống nhất giữa Post/Story; biên được xử lý theo phép `>`.
+- Sau: Post và Story dùng chung EfficientNet frame pipeline ở 2 FPS. Chỉ tự duyệt khi **mọi frame** hợp lệ có `violence < 0.80` **AND** `nsfw < 0.75`; không dùng điểm safe tối thiểu hoặc điểm trung bình.
+- `violence >= 0.80` giữ luồng `rejected_hold`; `nsfw >= 0.75` giữ luồng ẩn `hidden`. Thiếu frame, thiếu score, score ngoài `[0,1]`, không hữu hạn hoặc inference lỗi đều `pending_review` (fail-closed).
+- Bằng chứng: `VIDEO-SEC-01..20` và kiểm thử Story policy đạt 50/50; toàn bộ Node unit đạt 427/427 ở lần chạy hiện tại. Không có thay đổi đối với chính sách ảnh, text, comment, message hoặc livestream.

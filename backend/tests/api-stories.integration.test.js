@@ -285,6 +285,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       .send({
         storyType: 'video',
         mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/sample_story.mp4',
+        videoDurationSeconds: 1,
         privacy: 'public',
         backgroundStyle: {
           stickers: [
@@ -336,6 +337,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       .send({
         storyType: 'video',
         mediaUrl: 'https://cdn.wings.test/videos/nsfw_clip.mp4',
+        videoDurationSeconds: 1,
         privacy: 'public',
       });
     assert.equal(nsfwVideoRes.status, 201);
@@ -350,6 +352,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       .send({
         storyType: 'video',
         mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/timeout_clip.mp4',
+        videoDurationSeconds: 1,
         privacy: 'public',
       });
     assert.equal(fallbackVideoRes.status, 201);
@@ -363,6 +366,7 @@ describe('Stories Router (/api/stories/*) Real HTTP + PostgreSQL Integration', (
       .send({
         storyType: 'video',
         mediaUrl: 'https://res.cloudinary.com/demo/video/upload/v1/violent_only.mp4',
+        videoDurationSeconds: 1,
         privacy: 'public',
       });
     assert.equal(violVideoOnly.status, 422);

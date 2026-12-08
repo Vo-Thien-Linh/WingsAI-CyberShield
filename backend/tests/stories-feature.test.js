@@ -18,7 +18,7 @@ test('moderateStoryMedia: correctly aggregates violence and nsfw scores across v
   
   // Giả lập frame 1 an toàn, frame 2 bạo lực
   const mockImageClient = async (url) => {
-    if (url.includes('so_5')) {
+    if (url.includes('so_0.5')) {
       return {
         decision: 'rejected_hold',
         label: 'violence',
@@ -35,6 +35,7 @@ test('moderateStoryMedia: correctly aggregates violence and nsfw scores across v
   const result = await moderateStoryMedia({
     mediaUrl: videoUrl,
     storyType: 'video',
+    durationSeconds: 3,
     imageModerationClient: mockImageClient,
   });
 

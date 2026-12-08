@@ -35,4 +35,8 @@
 
 - Root cause của 502: tại thời điểm kiểm tra, WINGS Staging không còn lắng nghe các port upstream; ZAP báo `connection refused`.
 - Fix: khởi động lại staging bằng credential container hiện có; giữ ZAP Main Proxy `127.0.0.1:8090`.
+
+## Video policy regression after fix
+
+Video Post và Story hiện dùng cùng `videoModerationService` với sampling 2 FPS. Auto-approval yêu cầu mọi frame hợp lệ đồng thời có Violence dưới 0.80 và NSFW dưới 0.75. Biên 0.80/0.75 không được auto-approve; Violence chuyển `rejected_hold`, NSFW chuyển `hidden`. Frame thiếu, score thiếu/không hữu hạn/ngoài `[0,1]` hoặc inference thất bại chuyển `pending_review`. `VIDEO-SEC-01..20` và Story boundary test PASS (50/50); không thay đổi các chính sách moderation ngoài video.
 - IPv4/IPv6: Vite nghe `::` và nhận cả hai; Gateway/services nghe `0.0.0.0`, nên Gateway IPv6 trực tiếp không phải mục tiêu hỗ trợ.

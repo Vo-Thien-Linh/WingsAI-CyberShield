@@ -12,14 +12,17 @@ export const VIDEO_MIME_TYPES = Object.freeze(new Set([
   'video/x-m4v',
 ]));
 
-export const VIDEO_NSFW_THRESHOLD = 0.70;
-export const VIDEO_SAFE_THRESHOLD = 0.70;
+// Video auto-approval is based only on the two independent risk scores below.
+// A frame at either boundary is not eligible for automatic approval.
+export const VIDEO_NSFW_THRESHOLD = 0.75;
+export const VIDEO_VIOLENCE_THRESHOLD = 0.80;
 
 export const VIDEO_MODERATION_THRESHOLDS = Object.freeze({
   samplingFps: 2,
   nsfwHidden: VIDEO_NSFW_THRESHOLD,
-  violenceReject: 0.80,
-  safeMin: VIDEO_SAFE_THRESHOLD,
+  nsfwAutoApprove: VIDEO_NSFW_THRESHOLD,
+  violenceReject: VIDEO_VIOLENCE_THRESHOLD,
+  violenceAutoApprove: VIDEO_VIOLENCE_THRESHOLD,
 });
 
 function finiteNumber(value) {
@@ -95,7 +98,112 @@ function scoresFromResult(result) {
 function validScores(scores) {
   if (!scores || !['safe', 'nsfw', 'violence'].every((key) => Object.hasOwn(scores, key))) return false;
   const values = ['safe', 'nsfw', 'violence'].map((key) => Number(scores[key]));
-  return values.every((value) => Number.isFinite(value) && value >= 0) && Math.abs(values.reduce((sum, value) => sum + value, 0) - 1) <= 0.01;
+  return values.every((value) => Number.isFinite(value) && value >= 0 && value <= 1)
+    && Math.abs(values.reduce((sum, value) => sum + value, 0) - 1) <= 0.01;
+}
+
+function moderationThresholds(thresholds = VIDEO_MODERATION_THRESHOLDS) {
+  const nsfwThreshold = thresholds.nsfwAutoApprove
+    ?? thresholds.nsfwHidden
+    ?? thresholds.nsfwReject
+    ?? VIDEO_NSFW_THRESHOLD;
+  const violenceThreshold = thresholds.violenceAutoApprove
+    ?? thresholds.violenceReject
+    ?? VIDEO_VIOLENCE_THRESHOLD;
+
+  // Keep both naming conventions in the stored audit snapshot. Older readers
+  // use snake_case while the video service uses camelCase.
+  return {
+    ...thresholds,
+    nsfwHidden: nsfwThreshold,
+    nsfwAutoApprove: nsfwThreshold,
+    nsfw_blur: nsfwThreshold,
+    violenceReject: violenceThreshold,
+    violenceAutoApprove: violenceThreshold,
+    violence_reject: violenceThreshold,
+  };
+}
+
+export function evaluateVideoFrameResults(frameResults, {
+  thresholds = VIDEO_MODERATION_THRESHOLDS,
+  expectedFrames = frameResults?.length,
+} = {}) {
+  const effectiveThresholds = moderationThresholds(thresholds);
+  const frames = Array.isArray(frameResults) ? frameResults : [];
+  const complete = frames.length > 0 && frames.length === expectedFrames;
+  const normalized = [];
+
+  if (!complete) {
+    return {
+      decision: 'pending_review',
+      label: 'pending_review',
+      failed: true,
+      thresholds: effectiveThresholds,
+      frames: normalized,
+      summary: {
+        sampling_fps: effectiveThresholds.samplingFps,
+        total_frames: expectedFrames ?? 0,
+        processed_frames: frames.length,
+        moderation_status: 'pending_review',
+      },
+    };
+  }
+
+  for (const frame of frames) {
+    const scores = scoresFromResult(frame);
+    if (!validScores(scores)) {
+      return {
+        decision: 'pending_review',
+        label: 'pending_review',
+        failed: true,
+        thresholds: effectiveThresholds,
+        frames: normalized,
+        summary: {
+          sampling_fps: effectiveThresholds.samplingFps,
+          total_frames: expectedFrames,
+          processed_frames: normalized.length,
+          moderation_status: 'pending_review',
+        },
+      };
+    }
+    normalized.push({
+      timestamp: frame.timestamp,
+      scores: {
+        safe: Number(scores.safe),
+        nsfw: Number(scores.nsfw),
+        violence: Number(scores.violence),
+      },
+    });
+  }
+
+  const maxNsfw = Math.max(...normalized.map((item) => item.scores.nsfw));
+  const maxViolence = Math.max(...normalized.map((item) => item.scores.violence));
+  const minSafe = Math.min(...normalized.map((item) => item.scores.safe));
+  const decision = maxViolence >= effectiveThresholds.violenceReject
+    ? 'rejected_hold'
+    : maxNsfw >= effectiveThresholds.nsfwHidden
+      ? 'hidden'
+      : 'safe';
+  const label = decision === 'rejected_hold' ? 'violence' : decision === 'hidden' ? 'nsfw' : 'safe';
+
+  return {
+    decision,
+    label,
+    scores: { safe: minSafe, nsfw: maxNsfw, violence: maxViolence },
+    thresholds: effectiveThresholds,
+    frames: normalized,
+    framesChecked: normalized.length,
+    summary: {
+      sampling_fps: effectiveThresholds.samplingFps,
+      total_frames: expectedFrames,
+      processed_frames: normalized.length,
+      max_nsfw: maxNsfw,
+      max_violence: maxViolence,
+      min_safe: minSafe,
+      moderation_status: decision,
+      auto_approved: decision === 'safe',
+    },
+  };
 }
 
 export async function moderateVideoFrames({
@@ -105,15 +213,7 @@ export async function moderateVideoFrames({
   fps = VIDEO_MODERATION_THRESHOLDS.samplingFps,
   thresholds = VIDEO_MODERATION_THRESHOLDS,
 } = {}) {
-  const nsfwThreshold = thresholds.nsfwHidden ?? thresholds.nsfwReject ?? VIDEO_NSFW_THRESHOLD;
-  const violenceThreshold = thresholds.violenceReject ?? VIDEO_MODERATION_THRESHOLDS.violenceReject;
-  const safeThreshold = thresholds.safeMin ?? VIDEO_SAFE_THRESHOLD;
-  const effectiveThresholds = {
-    ...thresholds,
-    nsfwHidden: nsfwThreshold,
-    violenceReject: violenceThreshold,
-    safeMin: safeThreshold,
-  };
+  const effectiveThresholds = moderationThresholds(thresholds);
   let frames;
   try {
     frames = extractVideoFrameUrls(videoUrl, durationSeconds, { fps });
@@ -128,7 +228,6 @@ export async function moderateVideoFrames({
     };
   }
   const processed = [];
-  const notableFrames = [];
 
   if (typeof imageModerationClient !== 'function') {
     return {
@@ -145,11 +244,7 @@ export async function moderateVideoFrames({
       const result = await imageModerationClient(frame.url);
       const scores = scoresFromResult(result);
       if (result?.failed || !validScores(scores)) throw new Error('Kết quả kiểm duyệt frame không hợp lệ.');
-      const normalized = { timestamp: frame.timestamp, scores };
-      processed.push(normalized);
-      if (scores.nsfw > nsfwThreshold || scores.violence > violenceThreshold || scores.safe <= safeThreshold) {
-        notableFrames.push(normalized);
-      }
+      processed.push({ timestamp: frame.timestamp, scores });
     } catch (error) {
       return {
         decision: 'pending_review',
@@ -171,34 +266,8 @@ export async function moderateVideoFrames({
     }
   }
 
-  const maxNsfw = Math.max(...processed.map((item) => item.scores.nsfw));
-  const maxViolence = Math.max(...processed.map((item) => item.scores.violence));
-  const minSafe = Math.min(...processed.map((item) => item.scores.safe));
-  const decision = maxViolence > violenceThreshold
-    ? 'rejected_hold'
-    : maxNsfw > nsfwThreshold
-      ? 'hidden'
-      : minSafe > safeThreshold
-        ? 'safe'
-        : 'pending_review';
-  const label = maxViolence > violenceThreshold ? 'violence' : maxNsfw > nsfwThreshold ? 'nsfw' : decision;
-
-  return {
-    decision,
-    label,
-    scores: { safe: minSafe, nsfw: maxNsfw, violence: maxViolence },
-    thresholds: effectiveThresholds,
-    frames: processed,
-    framesChecked: processed.length,
-    summary: {
-      sampling_fps: fps,
-      total_frames: frames.length,
-      processed_frames: processed.length,
-      max_nsfw: maxNsfw,
-      max_violence: maxViolence,
-      min_safe: minSafe,
-      moderation_status: decision,
-      notable_frames: notableFrames,
-    },
-  };
+  return evaluateVideoFrameResults(processed, {
+    thresholds: { ...effectiveThresholds, samplingFps: fps },
+    expectedFrames: frames.length,
+  });
 }
