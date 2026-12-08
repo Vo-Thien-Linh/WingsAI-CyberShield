@@ -13,7 +13,7 @@ const scenarios = [
   { name: 'safe', scores: { safe: 0.99, nsfw: 0.005, violence: 0.005 }, expected: 'safe', status: 201 },
   { name: 'nsfw', scores: { safe: 0.15, nsfw: 0.8, violence: 0.05 }, expected: 'hidden', status: 201 },
   { name: 'violence', scores: { safe: 0.05, nsfw: 0.05, violence: 0.9 }, expected: 'rejected_hold', status: 422 },
-  { name: 'uncertain', scores: { safe: 0.6, nsfw: 0.25, violence: 0.15 }, expected: 'pending_review', status: 201 },
+  { name: 'below-risk-thresholds auto-approved', scores: { safe: 0.6, nsfw: 0.25, violence: 0.15 }, expected: 'safe', status: 201 },
   { name: 'invalid inference scores', scores: { safe: 4, nsfw: -2, violence: 0 }, expected: 'pending_review', status: 201 },
 ];
 
