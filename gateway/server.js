@@ -276,12 +276,14 @@ server.on('upgrade', (req, socket, head) => {
   }
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`=======================================================`);
-  console.log(`[API GATEWAY] Đang chạy tại: http://localhost:${PORT}`);
-  console.log(`Bảng tổng quan dịch vụ: http://localhost:${PORT}/api/gateway/routes`);
-  console.log(`Kiểm tra sức khỏe hệ thống: http://localhost:${PORT}/api/health`);
-  console.log(`=======================================================`);
-});
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`=======================================================`);
+    console.log(`[API GATEWAY] Đang chạy tại: http://localhost:${PORT}`);
+    console.log(`Bảng tổng quan dịch vụ: http://localhost:${PORT}/api/gateway/routes`);
+    console.log(`Kiểm tra sức khỏe hệ thống: http://localhost:${PORT}/api/health`);
+    console.log(`=======================================================`);
+  });
+}
 
 export default server;

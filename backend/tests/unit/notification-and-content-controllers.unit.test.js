@@ -123,6 +123,22 @@ describe('Notifications, Stories, Posts, Reactions and Upload controllers unit t
     res = makeRes(); await prCtrl.reactToPost({ user: { id: U1 }, params: { postId: '1' }, body: { type: 'like' } }, res, () => {}); assert.equal(res.body.success, true);
     res = makeRes(); await prCtrl.listPostReactions({ user: { id: U1 }, params: { postId: '1' } }, res, () => {}); assert.equal(res.body.data.length, 1);
     res = makeRes(); await prCtrl.reactToComment({ user: { id: U1 }, params: { postId: '1', commentId: '2' }, body: { type: 'love' } }, res, () => {}); assert.equal(res.body.success, true);
+    const noReactions = createPostReactionsController({ reactionService: { reactToPost: async () => ({}), getPostReactions: async () => null, reactToComment: async () => ({}) } });
+    res = makeRes(); await noReactions.listPostReactions({ params: { postId: '1' } }, res, () => {}); assert.deepEqual(res.body.data, []);
+    const reactionFailure = Error('reaction service failure');
+    const failedReactions = createPostReactionsController({ reactionService: Object.fromEntries(['reactToPost', 'getPostReactions', 'reactToComment'].map((method) => [method, async () => { throw reactionFailure; }])) });
+    for (const [method, request] of [['reactToPost', { params: { postId: '1' } }], ['listPostReactions', { params: { postId: '1' } }], ['reactToComment', { params: { postId: '1', commentId: '2' } }]]) {
+      let forwarded;
+      await failedReactions[method](request, makeRes(), (error) => { forwarded = error; });
+      assert.equal(forwarded, reactionFailure);
+    }
+    const storyFailure = Error('story service failure');
+    const failedStories = createStoriesController({ storyService: Object.fromEntries(['createStory', 'listFeedStories', 'getUserStories', 'listMyArchive', 'getStoryById', 'viewStory', 'getStoryViewers', 'reactToStory', 'deleteStory', 'interactWidget'].map((method) => [method, async () => { throw storyFailure; }])) });
+    for (const method of ['createStory', 'listFeedStories', 'getUserStories', 'listMyArchive', 'getStory', 'markViewed', 'getViewers', 'reactToStory', 'deleteStory', 'interactWidget']) {
+      let forwarded;
+      await failedStories[method](sReq, makeRes(), (error) => { forwarded = error; });
+      assert.equal(forwarded, storyFailure);
+    }
 
     // uploadController
     const origDestroy = cloudinary.uploader.destroy;

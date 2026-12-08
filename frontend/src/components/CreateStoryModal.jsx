@@ -240,27 +240,32 @@ export default function CreateStoryModal({ currentUser, isOpen, onClose, onStory
         });
       return () => { isMounted = false; };
     }
-  }, [showMusicPicker, selectedMusicCategory]);
+  }, [showMusicPicker, selectedMusicCategory, musicSearchQuery]);
 
   // Tìm kiếm bài hát động (debounce 350ms) từ iTunes Search API
   useEffect(() => {
     if (!showMusicPicker) return;
     if (!musicSearchQuery.trim()) return;
 
+    let active = true;
     const timer = setTimeout(() => {
-      let isMounted = true;
       setIsLoadingMusic(true);
       searchMusic(musicSearchQuery, 35)
         .then((tracks) => {
-          if (isMounted && tracks?.length > 0) setMusicList(tracks);
+          if (active) setMusicList(Array.isArray(tracks) ? tracks : []);
         })
-        .catch(() => {})
+        .catch(() => {
+          if (active) setMusicList([]);
+        })
         .finally(() => {
-          if (isMounted) setIsLoadingMusic(false);
+          if (active) setIsLoadingMusic(false);
         });
     }, 350);
 
-    return () => clearTimeout(timer);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [showMusicPicker, musicSearchQuery]);
 
   const fileInputRef = useRef(null);
@@ -988,6 +993,11 @@ export default function CreateStoryModal({ currentUser, isOpen, onClose, onStory
             </button>
           </div>
 
+          {errorMsg && (
+            <p role="alert" className="mx-8 mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-400">
+              {errorMsg}
+            </p>
+          )}
           {/* Cards selection */}
           <div className="p-8 grid grid-cols-1 sm:grid-cols-2 gap-5">
             <button

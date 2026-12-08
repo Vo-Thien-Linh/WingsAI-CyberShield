@@ -15,8 +15,6 @@ import { realtimeService } from '../../backend/src/services/realtimeService.js';
 import { attachRealtimePublisher, startRealtimeListener } from '../../backend/src/services/postgresRealtimeBridge.js';
 
 const app = express();
-attachRealtimePublisher({ pool, realtimeService });
-startRealtimeListener({ pool, realtimeService });
 app.use(cors());
 app.use(express.json());
 
@@ -54,9 +52,13 @@ app.use((err, _req, res, _next) => {
 });
 
 const PORT = process.env.NOTIFICATION_SERVICE_PORT || 5004;
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`[Microservice 4: Notification & Realtime Service] đang chạy tại http://localhost:${PORT}`);
-});
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  attachRealtimePublisher({ pool, realtimeService });
+  startRealtimeListener({ pool, realtimeService });
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[Microservice 4: Notification & Realtime Service] đang chạy tại http://localhost:${PORT}`);
+  });
+}
 
 export default app;
 

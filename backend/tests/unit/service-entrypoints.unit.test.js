@@ -1,0 +1,15 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import request from 'supertest';
+vi.mock('../../src/config/db.js',()=>({default:{query:vi.fn()},testDbConnection:vi.fn()}));
+import {testDbConnection} from '../../src/config/db.js';
+import backend from '../../server.js';
+import users from '../../../services/user-service/server.js';
+import posts from '../../../services/post-service/server.js';
+import moderation from '../../../services/moderation-service/server.js';
+import notifications from '../../../services/notification-service/server.js';
+afterEach(()=>vi.restoreAllMocks());
+test.each([backend,users,posts,moderation,notifications])('entrypoint assembles a health route without opening a listener on import',async app=>{expect((await request(app).get('/health')).status).toBe(200);});
+test.each([backend,users,posts,moderation,notifications])('entrypoint exposes its API health route',async app=>{expect((await request(app).get('/api/health')).status).toBe(200);});
+test.each([backend,users,posts,moderation,notifications])('assembled error middleware preserves explicit 400 responses',async app=>{vi.spyOn(console,'error').mockImplementation(()=>{});const response=await request(app).post('/api/invalid').set('Content-Type','application/json').send('{bad');expect(response.status).toBe(400);expect(response.body.success).toBe(false);});
+test.each([true,false])('database health reports connection result %s',async connected=>{testDbConnection.mockResolvedValueOnce(connected);expect((await request(backend).get('/api/db-test')).status).toBe(connected?200:500);});
+test('database health masks unexpected adapter errors',async()=>{vi.spyOn(console,'error').mockImplementation(()=>{});testDbConnection.mockRejectedValueOnce(Error('private connection detail'));const response=await request(backend).get('/api/db-test');expect(response.status).toBe(500);expect(response.body.message).toBe('Đã có lỗi hệ thống');expect((await request(backend).get('/api/health')).status).toBe(200);});

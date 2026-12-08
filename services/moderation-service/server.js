@@ -61,9 +61,11 @@ app.use((err, _req, res, _next) => {
 });
 
 const PORT = process.env.MODERATION_SERVICE_PORT || 5003;
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`[Microservice 3: Moderation & Trust Service] đang chạy tại http://localhost:${PORT}`);
-});
+if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`[Microservice 3: Moderation & Trust Service] đang chạy tại http://localhost:${PORT}`);
+  });
+}
 
 export default app;
 

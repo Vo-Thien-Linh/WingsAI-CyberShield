@@ -11,15 +11,17 @@ import {
  * 2. Chấp nhận khiếu nại (approved) -> Đổi nhãn (mặc định Normal, hoặc Toxic, Hate Speech, Violence),
  *    gỡ phạt theo nghiệp vụ nhãn và ghi vết vào Nhật ký hiệu chỉnh nhãn để xuất file.
  */
-export default function AppealResolutionModal({
-  isOpen,
+export default function AppealResolutionModal({ isOpen, ...props }) {
+  if (!isOpen || !props.appeal) return null;
+  return <OpenAppealResolution key={props.appeal.id} {...props} />;
+}
+
+function OpenAppealResolution({
   onClose,
   appeal,
   onConfirmResolve,
   isSubmitting = false
 }) {
-  if (!isOpen || !appeal) return null;
-
   const currentLabel = appeal.aiPredictedLabel || 'Toxic';
   
   // Quyết định: 'approved' (Chấp nhận khiếu nại) hoặc 'rejected' (Từ chối khiếu nại)

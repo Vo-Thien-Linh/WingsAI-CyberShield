@@ -28,3 +28,37 @@ def test_livestream_moderation_ai_violence_content():
     is_blocked, score, reason = LiveStreamService.analyze_content(text)
     assert is_blocked
     assert score >= 0.60
+
+
+@pytest.mark.parametrize(
+    "confidence, expected_blocked",
+    [(0.53, False), (0.59, False), (0.60, True), (0.85, True)],
+)
+def test_livestream_moderation_ai_confidence_threshold(
+    monkeypatch, confidence, expected_blocked
+):
+    import app.services.livestream_service as livestream_module
+
+    monkeypatch.setattr(
+        livestream_module,
+        "predict_vi_content",
+        lambda _text: {
+            "label": "Toxic",
+            "confidence": confidence,
+            "action": "warn",
+            "reason": "AI phat hien ngon tu doc hai.",
+        },
+    )
+
+    # Noi dung khong chua tu khoa nao trong BLACK_LIST_KEYWORDS.
+    is_blocked, score, reason = LiveStreamService.analyze_content(
+        "may noi chuyen that kho nghe day"
+    )
+
+    assert score == pytest.approx(confidence)
+    assert is_blocked is expected_blocked
+    if expected_blocked:
+        assert reason is not None
+        assert "AI" in reason
+    else:
+        assert reason is None

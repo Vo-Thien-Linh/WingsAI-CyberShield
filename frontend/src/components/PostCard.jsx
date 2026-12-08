@@ -918,6 +918,20 @@ export default function PostCard({
     return !isHidden && !isRejectedFinal;
   });
 
+  useEffect(() => {
+    if (!showCommentModal) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setShowCommentModal(false);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [showCommentModal]);
+
   if (post.imageModeration?.status === 'rejected_final') return null;
 
   // Nếu bài viết bị ẩn cứng (Hate Speech hoặc Bạo lực)
@@ -951,19 +965,7 @@ export default function PostCard({
   const isSensitivePost = isToxicText || isNsfwImage;
   const hidePostContent = shouldHideContentForViewer({ isAuthor, status: postImageStatus, isSensitive: isSensitivePost });
 
-  useEffect(() => {
-    if (!showCommentModal) return undefined;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    const handleKeyDown = (event) => {
-      if (event.key === 'Escape') setShowCommentModal(false);
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [showCommentModal]);
+
 
   const handleOpenCommentsView = () => {
     if (!inCommentModal && !isTargeted) {

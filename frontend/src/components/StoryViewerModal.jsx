@@ -113,6 +113,7 @@ export default function StoryViewerModal({
   initialShowViewers = false,
   targetViewerId = null,
   onOpenReportModal,
+  onOpenProfile,
   onStoryViewed,
   onViewPost,
   onOpenStoryViewer,
@@ -518,24 +519,16 @@ export default function StoryViewerModal({
     }
   };
 
-  const handleCopyStoryLink = () => {
+  const handleCopyStoryLink = async () => {
     const url = `${window.location.origin}?story=${currentStory?.id}`;
-    if (navigator?.clipboard?.writeText) {
-      navigator.clipboard.writeText(url)
-        .then(() => {
-          setReplySuccessMsg('Đã sao chép liên kết tin!');
-          setShowStoryMenu(false);
-          setTimeout(() => setReplySuccessMsg(''), 2500);
-        })
-        .catch(() => {
-          setReplySuccessMsg('Đã sao chép liên kết tin!');
-          setShowStoryMenu(false);
-          setTimeout(() => setReplySuccessMsg(''), 2500);
-        });
-    } else {
+    try {
+      await navigator.clipboard.writeText(url);
       setReplySuccessMsg('Đã sao chép liên kết tin!');
       setShowStoryMenu(false);
       setTimeout(() => setReplySuccessMsg(''), 2500);
+    } catch {
+      setReplyErrorMsg('Không thể sao chép liên kết tin.');
+      setTimeout(() => setReplyErrorMsg(''), 2500);
     }
   };
 
@@ -1590,16 +1583,23 @@ export default function StoryViewerModal({
                         <div 
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (stk.friendId) {
-                              window.open(`/profile/${stk.friendId}`, '_blank');
+                            const id = stk.userId || stk.friendId;
+                            if (id && onOpenProfile) {
+                              onClose?.();
+                              onOpenProfile({
+                                id,
+                                name: stk.name || stk.username || stk.text,
+                                username: stk.username || stk.text?.replace(/^@/, ''),
+                                avatar: stk.avatar || stk.avatarUrl,
+                              });
                             }
                           }}
                           className="flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-gradient-to-r from-purple-600 to-pink-600 text-white font-extrabold text-xs shadow-xl border border-white/30 tracking-wide cursor-pointer hover:scale-105 active:scale-95 transition-all select-none"
                           title="Nhấn để xem trang cá nhân"
                         >
-                          {stk.avatarUrl && (
+                          {(stk.avatar || stk.avatarUrl) && (
                             <img 
-                              src={stk.avatarUrl} 
+                              src={stk.avatar || stk.avatarUrl}
                               alt="" 
                               className="w-4 h-4 rounded-full object-cover border border-white/60"
                               onError={(e) => { e.currentTarget.style.display = 'none'; }}

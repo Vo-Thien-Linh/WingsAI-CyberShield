@@ -2,6 +2,12 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { coverageExclude, coverageInclude, coverageThresholds } from './vitest.coverage-scope.js';
 
+export const integrationTests = [
+  'tests/**/*.integration.test.js',
+  'tests/real-db*.test.js',
+  'tests/trust-penalty-integration.test.js',
+];
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -11,11 +17,9 @@ export default defineConfig({
   test: {
     environment: 'node',
     globalSetup: ['./tests/helpers/globalSetup.js'],
-    // The integration coverage gate runs the complete Node test suite so its
-    // thresholds measure the same production surface as the unit coverage gate.
-    // Integration files still run against the disposable PostgreSQL database
-    // initialized by globalSetup.
-    include: ['tests/**/*.test.js'],
+    // Measure integration coverage independently: unit tests must not supply
+    // coverage for code the PostgreSQL integration suite has never exercised.
+    include: integrationTests,
     fileParallelism: false,
     sequence: {
       concurrent: false,
@@ -25,7 +29,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       allowExternal: true,
-      reporter: ['text', 'html', 'json-summary'],
+      reporter: ['text', 'html', 'json-summary', 'json'],
       reportsDirectory: 'coverage-integration',
       include: coverageInclude,
       exclude: coverageExclude,

@@ -43,8 +43,8 @@ cd backend; npm run test:vitest:unit
 cd backend; npm run test:vitest:integration
 
 # Python FastAPI Unit & PG17 Integration (Pytest)
-cd backend; python -m pytest -m unit --cov=app --cov-fail-under=90 tests
-cd backend; python -m pytest -m integration --cov=app --cov-fail-under=90 tests
+cd backend; python -m pytest -m unit --cov --cov-fail-under=90 tests
+cd backend; python -m pytest -m integration --cov --cov-fail-under=90 tests
 ```
 
 ### Tầng 3A — API Automated Test (Postman / Newman — 228 requests)

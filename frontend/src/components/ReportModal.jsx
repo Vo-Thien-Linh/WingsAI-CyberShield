@@ -75,7 +75,7 @@ export default function ReportModal({ isOpen, onClose, target, currentUser, onSu
       createdAt: 'Vừa xong',
       aiStatus: target.aiStatus || { label: 'Pending Review', confidence: 0.90 },
       isPrivacyProtected: isMessage,
-      piiMasked: isMessage && maskPII
+      piiMasked: isMessage && hasSensitiveData(target.contentExcerpt || '')
     };
 
     onSubmitReport(reportData);

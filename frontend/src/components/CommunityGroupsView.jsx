@@ -576,8 +576,7 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
         } finally {
           setIsAiChecking(false);
         }
-        const imageDecision = imageCheck?.category || 'PENDING_REVIEW';
-        setImageAiPreview(imageDecision);
+        setImageAiPreview(imageCheck);
         if (imageCheck?.failed || !imageCheck?.category) {
           throw new Error('Chưa thể kiểm duyệt ảnh; ảnh chưa được tải lên Cloudinary.');
         }

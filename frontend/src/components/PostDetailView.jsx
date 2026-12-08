@@ -3,6 +3,7 @@ import { ArrowLeft, MessageCircle, Heart, Repeat, ShieldAlert, Sparkles, Loader2
 import PostCard from './PostCard';
 import { fetchPostById } from '../api/client';
 import { initialPosts } from '../data/mockData';
+const EMPTY_POSTS = [];
 
 export default function PostDetailView({
   postId,
@@ -10,7 +11,7 @@ export default function PostDetailView({
   meta = null,
   currentUser,
   onBack,
-  allPosts = [],
+  allPosts = EMPTY_POSTS,
   onUpdatePost,
   onToggleLike,
   onAddComment,
