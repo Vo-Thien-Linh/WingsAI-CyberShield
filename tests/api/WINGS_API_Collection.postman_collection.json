@@ -10930,7 +10930,7 @@
           ]
         },
         {
-          "name": "9.3c [Negative 5xx] ID thông báo sai kiểu BIGINT -> 500",
+          "name": "9.3c [Negative] ID thông báo sai kiểu BIGINT -> 400",
           "request": {
             "method": "PATCH",
             "header": [
@@ -10969,7 +10969,7 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Lỗi hệ thống / cast BIGINT (500)', () => pm.response.to.have.status(500));"
+                  "pm.test('Từ chối ID BIGINT sai kiểu (400)', () => pm.response.to.have.status(400));"
                 ]
               }
             }

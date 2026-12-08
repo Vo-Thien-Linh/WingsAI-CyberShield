@@ -53,5 +53,5 @@ test('gateway preserves request context, query string, method, and status', () =
   assert.match(gatewaySource, /path: targetUrl\.pathname \+ targetUrl\.search/);
   assert.match(gatewaySource, /method: req\.method/);
   assert.match(gatewaySource, /\.\.\.req\.headers/);
-  assert.match(gatewaySource, /res\.writeHead\(proxyRes\.statusCode, proxyRes\.headers\)/);
+  assert.match(gatewaySource, /res\.writeHead\(proxyRes\.statusCode, responseHeaders\)/);
 });
