@@ -12,13 +12,25 @@ from pages.base_page import BasePage, Locator
 class MessagePage(BasePage, MessageLocators):
     """Đóng gói thao tác mở hội thoại 1-1, gửi tin nhắn và thu hồi tin nhắn realtime."""
 
+    def _click_nav_tab(self, desktop_locator: Locator, mobile_label: str) -> None:
+        """Click tab điều hướng trên Header (desktop >= md) hoặc tự động fallback sang BottomNav (màn hình hẹp < md)."""
+        if self.is_visible(desktop_locator, timeout=3):
+            self.click(desktop_locator)
+            return
+        lit = self._xpath_literal(mobile_label)
+        bottom_nav_btn: Locator = (
+            By.XPATH,
+            f"//nav[@aria-label='Thanh điều hướng dưới']//button[.//span[normalize-space()={lit}]]",
+        )
+        self.click(bottom_nav_btn)
+
     def open_direct_chat_with(self, friend_full_name: str) -> None:
         """
         Mở hội thoại 1-1 với bạn bè:
         - Ưu tiên chọn trực tiếp ở danh sách bên trái trong tab Tin nhắn.
         - Nếu DB vừa reset chưa có hội thoại nào, tự động qua tab Bạn bè -> bấm 'Nhắn tin'.
         """
-        self.click(self.NAV_MESSAGES_TAB)
+        self._click_nav_tab(self.NAV_MESSAGES_TAB, "Tin nhắn")
         lit = self._xpath_literal(friend_full_name)
         sidebar_conv: Locator = (
             By.XPATH,
@@ -27,7 +39,7 @@ class MessagePage(BasePage, MessageLocators):
         if self.is_visible(sidebar_conv, timeout=2.5):
             self.click(sidebar_conv)
         else:
-            self.click(self.NAV_FRIENDS_TAB)
+            self._click_nav_tab(self.NAV_FRIENDS_TAB, "Bạn bè")
             self.click(self.FRIENDS_ALL_TAB)
             friend_msg_btn: Locator = (
                 By.XPATH,
