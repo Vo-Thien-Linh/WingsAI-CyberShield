@@ -33,7 +33,15 @@ class ModerationPage(BasePage, ModerationLocators):
 
         self.type_text(self.REPORT_DETAILS_TEXTAREA, details)
         self.click(self.REPORT_SUBMIT_BTN)
-        self.wait_visible(self.REPORT_SUCCESS_HEADING)
+        # ReportModal hiển thị thông báo thành công rồi tự đóng sau 1.5s -> chấp nhận cả 2 trạng thái đã thấy heading hoặc modal đã tự đóng
+        self.wait_until(
+            lambda d: (
+                bool(d.find_elements(*self.REPORT_SUCCESS_HEADING))
+                or not bool(d.find_elements(*self.REPORT_MODAL_HEADING))
+            ),
+            timeout=10,
+            message="Modal báo cáo không xác nhận thành công hoặc không tự đóng sau khi gửi.",
+        )
         self.wait_invisible(self.REPORT_MODAL_HEADING, timeout=10)
 
     def submit_ai_post_appeal(self, unique_post_text: str, appeal_reason: str) -> None:
@@ -48,7 +56,14 @@ class ModerationPage(BasePage, ModerationLocators):
 
         self.type_text(self.APPEAL_REASON_TEXTAREA, appeal_reason)
         self.click(self.APPEAL_SUBMIT_BTN)
-        self.wait_visible(self.APPEAL_SUCCESS_HEADING)
+        self.wait_until(
+            lambda d: (
+                bool(d.find_elements(*self.APPEAL_SUCCESS_HEADING))
+                or not bool(d.find_elements(*self.APPEAL_MODAL_HEADING))
+            ),
+            timeout=10,
+            message="Modal khiếu nại không xác nhận thành công hoặc không tự đóng sau khi gửi.",
+        )
         self.wait_invisible(self.APPEAL_MODAL_HEADING, timeout=10)
 
     def open_admin_moderation_area(self) -> None:
