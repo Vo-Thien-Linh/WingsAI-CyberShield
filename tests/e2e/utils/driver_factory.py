@@ -75,5 +75,12 @@ def create_driver(cfg: E2ESettings = settings) -> WebDriver:
         )
 
     driver.set_window_size(cfg.browser_width, cfg.browser_height)
+    if not cfg.headless:
+        try:
+            inner_width = driver.execute_script("return window.innerWidth;")
+            if inner_width and inner_width < 1024:
+                driver.maximize_window()
+        except Exception:
+            pass
     driver.set_page_load_timeout(30)
     return driver
