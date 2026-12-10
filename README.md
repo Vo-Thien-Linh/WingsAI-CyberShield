@@ -1,5 +1,7 @@
 # WINGS — Nền Tảng Mạng Xã Hội Phòng Chống Bạo Lực Mạng Và Kiểm Duyệt Nội Dung Thông Minh
 
+[![CI Pipeline](https://github.com/Vo-Thien-Linh/Nen_Tang_Phong_Chong_Bao_Luc_Mang/actions/workflows/ci.yml/badge.svg)](https://github.com/Vo-Thien-Linh/Nen_Tang_Phong_Chong_Bao_Luc_Mang/actions/workflows/ci.yml)
+
 > **Đồ án môn học:** Xây dựng và kiểm thử toàn diện nền tảng mạng xã hội thế hệ mới tích hợp Trí tuệ Nhân tạo (AI) bảo vệ người dùng, nhận diện ngôn từ độc hại tiếng Việt và kiểm duyệt hình ảnh/video theo thời gian thực.
 
 ---
@@ -43,7 +45,7 @@ PostgreSQL 17.11 (Docker: docker-compose.dev-db.yml / Supabase)
 | **Frontend** | React 19, Vite, Tailwind CSS, Lucide Icons | SPA hỗ trợ Dark/Light Mode, đa ngôn ngữ (Tiếng Việt / English), đồng hồ đếm ngược Cooldown thời gian thực, Story widgets, Video Call. |
 | **API Gateway** | Node.js, Express Proxy | Điểm vào thống nhất `:5000`, định tuyến 9 phân hệ `/api/*` và tổng hợp healthcheck `/api/health`. |
 | **Platform API** | Python 3.11+, FastAPI, SQLAlchemy, Pydantic, JWT | Xác thực JWT/OTP, kết bạn & theo dõi (`user_follows`), chat 1-1 & nhóm, livestream, cài đặt & tìm kiếm. |
-| **Node.js Microservices** | Node.js 20+, Express.js, `pg`, Cloudinary SDK | Kiến trúc 3 lớp (`routes / controllers / repositories`) cho User, Post/Group/Story, Moderation, Notification & SSE. |
+| **Node.js Microservices** | Node.js 22+, Express.js, `pg`, Cloudinary SDK | Kiến trúc 3 lớp (`routes / controllers / repositories`) cho User, Post/Group/Story, Moderation, Notification & SSE. |
 | **AI Inference Service** | Python, FastAPI, PyTorch, Hugging Face Transformers | Suy luận **PhoBERT** (Text) & **EfficientNet-B1** (Image/Video/Livestream frame). |
 | **Cơ sở dữ liệu** | PostgreSQL 17.11 (Docker / Supabase) | Lưu trữ tập trung với schema chuẩn hóa ([database/schema.sql](database/schema.sql)) và 26 migrations ([database/migrations/](database/migrations/)). |
 | **Kiểm thử & CI/CD** | Vitest, Pytest, Supertest, Postman/Newman, Selenium, JMeter, GitHub Actions | Tự động hóa kiểm thử 5 tầng; coverage được báo cáo riêng theo Lines, Statements, Functions và Branches. |
@@ -75,9 +77,10 @@ Ranh giới API và quyền sở hữu bảng được ghi chi tiết tại [doc
 ## 4. Hướng Dẫn Cài Đặt & Khởi Động
 
 ### Yêu cầu tiên quyết
-* **Node.js:** `>= 20.x`
+* **Node.js:** `>= 22.x` *(bắt buộc cho Vitest 5.1+)*
 * **Python:** `>= 3.11`
-* **Docker Desktop** (để chạy PostgreSQL 17.11 local cho Staging/Dev/Integration Test)
+* **Docker Desktop** *(để chạy PostgreSQL 17.11 local cho Staging/Dev/Integration Test)*
+* **Google Chrome** *(cho Selenium E2E)*, **Newman** (`npm install -g newman newman-reporter-htmlextra`) và **Apache JMeter 5.6.3** *(cho API & Performance Test)*
 
 ### Bước 1: Chuẩn bị môi trường (lần đầu trên máy mới)
 1. **Tạo file cấu hình `backend/.env`** từ mẫu [backend/.env.example](backend/.env.example):
@@ -91,13 +94,19 @@ Ranh giới API và quyền sở hữu bảng được ghi chi tiết tại [doc
    cd ..\frontend; npm install
    cd ..
    ```
-3. **Cài đặt Python Virtualenv** (trong `backend/`):
+3. **Cài đặt thư viện Python** (trong `backend/`):
    ```powershell
    cd backend
-   python -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   pip install -r requirements.txt
+   pip install pytest pytest-cov httpx
    cd ..
    ```
+4. **Lưu 2 biến môi trường Staging (chỉ chạy 1 lần trên Windows PowerShell):**
+   ```powershell
+   setx POSTGRES_STAGING_PASSWORD "wings_staging_only_password"
+   setx STAGING_DATABASE_URL "postgresql://wings_staging:wings_staging_only_password@127.0.0.1:5434/wings_staging?sslmode=disable"
+   ```
+   *(Sau khi chạy `setx`, đóng và mở lại cửa sổ PowerShell mới để Windows nạp biến.)*
 
 ### Bước 2A: Khởi động Môi trường Staging Chuẩn (Khuyên dùng cho Demo & Kiểm thử)
 Mở **Docker Desktop**, sau đó chạy tại thư mục gốc dự án:
@@ -174,14 +183,15 @@ D:/BTL_Project1/
 │   ├── seed.sql                      # Dữ liệu mẫu Staging
 │   └── migrations/                   # 001 -> 026_user_follows.sql
 ├── tests/                            # Toàn bộ System / Black-box Tests (chuẩn Monorepo)
-│   ├── api/                          # Postman / Newman Collection (228 requests, 9 phân hệ)
+│   ├── api/                          # Postman / Newman Collection (228 requests, 9 phân hệ, Environment sạch token)
 │   ├── e2e/                          # Selenium E2E Page Object Model (E2E-01 -> E2E-06 + HTML Report)
-│   ├── performance/                  # Apache JMeter 5.6.3 (wings_performance_all_in_one.jmx, summary.csv)
+│   ├── performance/                  # Apache JMeter 5.6.3 (.jmx đã tắt View Results Tree, results.jtl, report/)
 │   └── README.md                     # Hướng dẫn chạy kiểm thử toàn hệ thống
 ├── docs/
 │   ├── architecture/                 # service-boundaries.md
 │   ├── deployment/                   # cd-pipeline-guide.md
-│   └── testing/                      # Test Plan (IEEE 829), RTM, Excel 253 TCs & 25 Bugs
+│   ├── security/                     # Báo cáo & bằng chứng kiểm thử bảo mật (OWASP ZAP, SCA, 15 Security TCs)
+│   └── testing/                      # Test Plan (IEEE 829), RTM, Excel 253 TCs & 25 Bugs, Hướng dẫn chạy test (.txt)
 ├── start-staging.bat                 # Khởi động Staging hoàn chỉnh (PG17 :5434 + All Services + FE)
 ├── run-e2e.bat / run-e2e.sh          # Script tự tạo venv & chạy bộ Selenium E2E
 ├── docker-compose.dev-db.yml         # Docker Postgres 17.11 (Dev 5433, Staging 5434, Test 55432)
@@ -190,19 +200,57 @@ D:/BTL_Project1/
 
 ---
 
-## 8. Kiểm Thử Phần Mềm Toàn Diện (Testing Pyramid & Quality Gate)
+## 8. Kiểm Thử Phần Mềm Toàn Diện & Lệnh Chạy Nhanh (Testing Pyramid & Quality Gate)
 
-Dự án áp dụng mô hình **Testing Pyramid** đầy đủ 5 loại kiểm thử theo chuẩn kỹ thuật phần mềm (chi tiết tại [tests/README.md](tests/README.md) và [docs/testing/TEST_PLAN_AND_RTM.md](docs/testing/TEST_PLAN_AND_RTM.md)):
+Dự án áp dụng mô hình **Testing Pyramid** đầy đủ **5 loại kiểm thử bắt buộc + Kiểm thử bảo mật (OWASP ZAP / SCA)** với độ phủ **Code Coverage > 90%**.  
+👉 Xem hướng dẫn chi tiết đầy đủ cho máy mới tại: [docs/testing/HUONG_DAN_CHAY_TAT_CA_TEST.txt](docs/testing/HUONG_DAN_CHAY_TAT_CA_TEST.txt).
 
-| Tầng kiểm thử | Công cụ | Phạm vi & Ngưỡng đạt | Lệnh chạy nhanh |
+| Tầng kiểm thử | Công cụ | Kết quả & Ngưỡng đạt | Báo cáo HTML |
 | :--- | :--- | :--- | :--- |
-| **1. Unit Test** | Vitest + Pytest (`-m unit`) | Toàn bộ JS/JSX trong `frontend/src`, mã chạy Node.js của backend, gateway và các microservice, cùng FastAPI (`app/` và `main.py`). Frontend CI gate: Lines ≥90%, Statements/Functions ≥85%; Branches được báo cáo riêng. | `cd frontend; npm run test:coverage`<br>`cd backend; npm run test:vitest:unit`<br>`cd backend; python -m pytest -m unit --cov --cov-fail-under=90 tests` |
-| **2. Integration Test** | Vitest + Pytest (`-m integration`) + **PostgreSQL 17.11** | Backend Node.js và FastAPI chạy trên DB kiểm thử `wings_integration_test`. Coverage integration được đo riêng. | `cd backend; npm run test:vitest:integration`<br>`cd backend; python -m pytest -m integration --cov --cov-fail-under=90 tests` |
-| **3. API System Test** | Postman / Newman | **228 requests** phủ đủ 9 phân hệ (`2xx`, `4xx`, `5xx`) trên Staging (`214` Pass + `14` Follow & Video mới) | `npm run test:api` |
-| **4. E2E UI Test** | Selenium (POM, Multi-browser) | **6 luồng cốt lõi (`E2E-01` → `E2E-06`)** trên `http://localhost:5173`, xuất HTML Report & Screenshot | `.\run-e2e.bat --headless` *(Windows)*<br>`./run-e2e.sh --headless` *(macOS/Linux)* |
-| **5. Performance Test** | Apache JMeter 5.6.3 | **3 kịch bản / 5 stage** (`20 → 50 → 100 VUs`): `10.372` requests, `0.00%` error, `82.14 req/s` | `jmeter -n -t tests/performance/wings_performance_all_in_one.jmx -l result.jtl -e -o html-report` |
+| **1. Unit Test** | Vitest + Node Test Runner + Pytest (`-m unit`) | **2.240 tests Pass 100%** — Frontend `91.41%` Stmts / `80.94%` Br / `93.01%` Lines; Node `92.42%` Stmts / `82.57%` Br; Gateway `7/7`; Python `94.47%` Stmts. | `frontend/coverage/index.html`<br>`backend/coverage-unit/index.html`<br>`backend/coverage-py-unit/index.html` |
+| **2. Integration Test** | Vitest + Supertest + Pytest (`-m integration`) trên **PostgreSQL 17.11** | **172 tests Pass 100%** (118 Node + 54 Python) — Node `93.89%` Stmts / `84.02%` Br / `95.33%` Lines; Python `94.15%` Stmts. | `backend/coverage-integration/index.html`<br>`backend/htmlcov-integration/index.html` |
+| **3. API System Test** | Postman / Newman | **228/228 requests, 700/700 assertions Pass** phủ 9 phân hệ (`2xx`, `4xx`, `5xx`), Environment đã xóa sạch `*Token`. | `tests/api/reports/newman_report.html` |
+| **4. E2E UI Test** | Selenium WebDriver (POM) | **6/6 luồng cốt lõi (`E2E-01` → `E2E-06`) Pass 100%**, tự chụp ảnh bằng chứng. | `tests/e2e/reports/e2e_report.html` |
+| **5. Performance Test** | Apache JMeter 5.6.3 (Non-GUI) | **3 kịch bản / 5 stage (`20 → 50 → 100 VUs`):** `10.321` requests, **`0.00%` lỗi**, **`p95 = 73 ms`**, `39.6 req/s` (đỉnh **`81.85 req/s`** ở `100 VUs`). | `tests/performance/report/index.html` *(kèm `results.jtl`)* |
+| **6. Security Test** | OWASP ZAP + `npm audit` / `pip-audit` | Giảm cảnh báo ZAP `17 → 13` nhóm (**`0` High**), `0` CVE Python (`pip-audit`), 15 Security TCs tại [docs/security/](docs/security/). | `docs/security/` |
 
-* **Quản lý Test Case & Bug Regression:** [docs/testing/WINGS_Test_Cases_and_Bug_Report.xlsx](docs/testing/WINGS_Test_Cases_and_Bug_Report.xlsx) (253 Test Cases: 228 API + 25/25 lỗi tồn đọng đã sửa và kiểm chứng lại `Closed`).
+### Lệnh chạy nhanh từng bộ kiểm thử (Windows PowerShell — chạy tại thư mục gốc)
+
+**1. Unit Test *(không cần Docker / Staging)*:**
+```powershell
+cd frontend; npm run test:coverage; cd ..
+cd backend; npm run test:vitest:unit; cd ..
+cd gateway; npm test; cd ..
+cd backend; $env:PYTHONPATH="."; $env:JWT_SECRET_KEY="wings-unit-test-jwt-secret-key-at-least-32-chars-2026"; python -m pytest -m unit -p no:cacheprovider --cov --cov-fail-under=90 --cov-report=term --cov-report=html:coverage-py-unit tests; cd ..
+```
+
+**2. Integration Test *(cần Docker PostgreSQL 17 — chạy tuần tự từng bộ)*:**
+```powershell
+# Khởi tạo / bật container DB integration test (cổng 55432)
+docker compose -f docker-compose.dev-db.yml up -d --wait postgres-test
+
+# Node.js PG17 Integration (118 tests)
+cd backend; $env:TEST_DATABASE_URL="postgresql://wings_test:wings_test_only_password@127.0.0.1:55432/wings_integration_test?sslmode=disable"; $env:DATABASE_URL=$env:TEST_DATABASE_URL; $env:JWT_SECRET_KEY="wings-integration-test-jwt-secret-key-at-least-32-chars-2026"; npm run test:vitest:integration; cd ..
+
+# Python PG17 Integration (54 tests)
+cd backend; $env:PYTHONPATH="."; $env:JWT_SECRET_KEY="wings-integration-test-jwt-secret-key-at-least-32-chars-2026"; $env:DATABASE_URL="postgresql://wings_test:wings_test_only_password@127.0.0.1:55432/wings_integration_test?sslmode=disable"; $env:TEST_DATABASE_URL=$env:DATABASE_URL; python -m pytest -m integration -p no:cacheprovider --cov --cov-fail-under=90 --cov-report=term --cov-report=html:htmlcov-integration tests; cd ..
+```
+
+**3. System Tests trên Staging *(bật `.\start-staging.bat` trước, chạy lần lượt từng bộ — không chạy song song)*:**
+```powershell
+# 3A. API Test (Postman / Newman — 228 requests)
+newman run tests/api/WINGS_API_Collection.postman_collection.json -e tests/api/WINGS_Local.postman_environment.json -r cli,htmlextra,json --reporter-htmlextra-export tests/api/reports/newman_report.html --reporter-json-export tests/api/reports/newman_report.json --reporter-htmlextra-title "WINGS API Test Report (228 Requests)"
+
+# 3B. UI / E2E Automation (Selenium POM — 6 luồng)
+.\run-e2e.bat
+
+# 3C. Performance Test (JMeter Non-GUI — xuất results.jtl & HTML Dashboard report/)
+cd tests\performance; Remove-Item -Force -ErrorAction SilentlyContinue results.jtl, jmeter.log; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue report; jmeter -n -t wings_performance_all_in_one.jmx -Jjmeter.reportgenerator.overall_granularity=2000 -l results.jtl -e -o report; cd ..\..
+```
+*(Nếu chưa thêm JMeter vào `PATH`, thay `jmeter` bằng đường dẫn đầy đủ tới `jmeter.bat`, ví dụ `& "C:\path\to\apache-jmeter-5.6.3\bin\jmeter.bat"`.)*
+
+* **Quản lý Test Case & Bug Regression:** [docs/testing/WINGS_Test_Cases_and_Bug_Report.xlsx](docs/testing/WINGS_Test_Cases_and_Bug_Report.xlsx) (253 Test Cases: 228 API + 25/25 lỗi thủ công `Closed`, kèm 16 lỗi tự động).
+* **Tài liệu Test Plan & RTM:** [docs/testing/TEST_PLAN_AND_RTM.md](docs/testing/TEST_PLAN_AND_RTM.md).
 
 ---
 
@@ -210,8 +258,8 @@ Dự án áp dụng mô hình **Testing Pyramid** đầy đủ 5 loại kiểm t
 
 * **CI Pipeline ([.github/workflows/ci.yml](.github/workflows/ci.yml)):**
   * Kiểm tra cấu trúc Microservices 3 lớp (*Pre-flight Check*).
-  * Chạy Frontend Vitest (Lines ≥90%, Statements/Functions ≥85%) & Vite Production Build.
-  * Chạy Node.js Microservices Unit & PostgreSQL 17 Integration + HTTP Full-Chain (`>= 90%`).
+  * Chạy Frontend Vitest (`Statements/Functions/Lines >= 90%`, `Branches >= 80%`) & Vite Production Build trên **Node.js 22**.
+  * Chạy Node.js Microservices Unit & PostgreSQL 17 Integration + API Gateway (`>= 90%`).
   * Chạy Python FastAPI Unit & PostgreSQL 17 Integration (`pytest --cov --cov-fail-under=90`).
   * Tổng hợp bảng **Quality Gate** trên GitHub Step Summary; chặn merge nếu bất kỳ stage nào fail.
 * **CD Pipeline ([.github/workflows/cd.yml](.github/workflows/cd.yml)):**
