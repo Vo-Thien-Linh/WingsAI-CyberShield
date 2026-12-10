@@ -95,7 +95,7 @@ jobs:
       - name: Expose shared dependencies to root-level services
         run: ln -s "$GITHUB_WORKSPACE/backend/node_modules" "$GITHUB_WORKSPACE/node_modules"
 
-      - name: 🧪 Run Node.js Unit Tests (Vitest Thresholds >= 90% Lines/Stmts/Funcs, >= 75% Branches)
+      - name: 🧪 Run Node.js Unit Tests (Vitest Thresholds >= 90% Lines/Stmts/Funcs, >= 85% Branches)
         working-directory: backend
         run: npm run test:vitest:unit
 
@@ -244,7 +244,7 @@ jobs:
           NODE_ENV: test
         run: npm run test:integration
 
-      - name: 🧪 Run Backend Integration Coverage Gate (Vitest Thresholds >= 90% Lines/Stmts/Funcs, >= 75% Branches)
+      - name: 🧪 Run Backend Integration Coverage Gate (Vitest Thresholds >= 90% Lines/Stmts/Funcs, >= 85% Branches)
         working-directory: backend
         env:
           DATABASE_URL: postgresql://wings_test:wings_test_only_password@127.0.0.1:5432/wings_integration_test?sslmode=disable
