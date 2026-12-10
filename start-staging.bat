@@ -51,21 +51,21 @@ start "Staging AI Service (:8001)" /D "%~dp0" "%ComSpec%" /k call services\ai-se
 call :WAIT_FOR_URL "AI Service" "http://127.0.0.1:8001/health" 180 || goto STARTUP_FAILED
 
 echo [6/9] Khoi dong User Service (:5001) ^& Post Service (:5002)...
-start "Staging User Service (:5001)" /D "%~dp0" "%ComSpec%" /k node --watch services\user-service\server.js
+start "Staging User Service (:5001)" /D "%~dp0" "%ComSpec%" /k node services\user-service\server.js
 call :WAIT_FOR_URL "User Service" "http://127.0.0.1:5001/health" 60 || goto STARTUP_FAILED
 
-start "Staging Post Service (:5002)" /D "%~dp0" "%ComSpec%" /k "set AI_SERVICE_URL=http://127.0.0.1:8001&& set FASTAPI_URL=http://127.0.0.1:8000&& node --watch services\post-service\server.js"
+start "Staging Post Service (:5002)" /D "%~dp0" "%ComSpec%" /k "set AI_SERVICE_URL=http://127.0.0.1:8001&& set FASTAPI_URL=http://127.0.0.1:8000&& node services\post-service\server.js"
 call :WAIT_FOR_URL "Post Service" "http://127.0.0.1:5002/health" 60 || goto STARTUP_FAILED
 
 echo [7/9] Khoi dong Moderation (:5003) ^& Notification (:5004)...
-start "Staging Moderation Service (:5003)" /D "%~dp0" "%ComSpec%" /k node --watch services\moderation-service\server.js
+start "Staging Moderation Service (:5003)" /D "%~dp0" "%ComSpec%" /k node services\moderation-service\server.js
 call :WAIT_FOR_URL "Moderation Service" "http://127.0.0.1:5003/health" 60 || goto STARTUP_FAILED
 
-start "Staging Notification Service (:5004)" /D "%~dp0" "%ComSpec%" /k node --watch services\notification-service\server.js
+start "Staging Notification Service (:5004)" /D "%~dp0" "%ComSpec%" /k node services\notification-service\server.js
 call :WAIT_FOR_URL "Notification Service" "http://127.0.0.1:5004/health" 60 || goto STARTUP_FAILED
 
 echo [8/9] Khoi dong API Gateway (:5000)...
-start "Staging API Gateway (:5000)" /D "%~dp0" "%ComSpec%" /k node --watch gateway\server.js
+start "Staging API Gateway (:5000)" /D "%~dp0" "%ComSpec%" /k node gateway\server.js
 call :WAIT_FOR_URL "API Gateway" "http://127.0.0.1:5000/api/gateway/routes" 30 || goto STARTUP_FAILED
 
 echo [9/9] Khoi dong Frontend React Vite (:5173)...

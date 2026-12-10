@@ -17,6 +17,7 @@ import { createUploadRouter } from '../../../services/post-service/src/routes/up
 import { createUsersRouter } from '../../../services/user-service/src/routes/usersRouter.js';
 import { createNotificationsRouter } from '../../../services/notification-service/src/routes/notificationsRouter.js';
 import { createRealtimeRouter } from '../../../services/notification-service/src/routes/realtimeRouter.js';
+import { createImageModerationRouter } from '../../../services/moderation-service/src/routes/imageModerationRouter.js';
 
 const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
@@ -97,6 +98,7 @@ describe('Service Express routers unit tests', () => {
       app.use('/api/users', createUsersRouter({ pool }));
       app.use('/api/notifications', createNotificationsRouter({ pool }));
       app.use('/api/realtime', createRealtimeRouter());
+      app.use('/api/admin/image-moderation', createImageModerationRouter({ pool }));
       app.use((err, _req, res, _next) => {
         res.status(err.statusCode || 500).json({ success: false, message: err.message });
       });
@@ -164,6 +166,13 @@ describe('Service Express routers unit tests', () => {
       assert.equal(cleanOk.body.deleted, true);
       const cleanInvalid = await request(app).post('/api/upload/cleanup').set('Authorization', auth).send({ cleanupToken: 'bad', imageUrl: url });
       assert.equal(cleanInvalid.body.deleted, false);
+
+      // ImageModerationRouter: exercise pending, appeals, decide, approve, reject routes
+      assert.equal((await request(app).get('/api/admin/image-moderation/pending').set('Authorization', auth)).status, 200);
+      assert.equal((await request(app).get('/api/admin/image-moderation/appeals').set('Authorization', auth)).status, 200);
+      assert.ok((await request(app).post('/api/admin/image-moderation/post/10/decide').set('Authorization', auth).send({ decision: 'safe' })).status < 500);
+      assert.ok((await request(app).post('/api/admin/image-moderation/post/10/approve').set('Authorization', auth)).status < 500);
+      assert.ok((await request(app).post('/api/admin/image-moderation/post/10/reject').set('Authorization', auth)).status < 500);
 
       // Realtime SSE router stream
       const server = http.createServer(app);

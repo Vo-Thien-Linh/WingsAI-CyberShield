@@ -893,4 +893,126 @@ describe('Posts, Reactions, Hashtags & ImagePreview Routers Real HTTP + PostgreS
     assert.equal(sharedDetail.status, 200);
     assert.ok(sharedDetail.body.data.originalPost);
   });
+
+  test('postsController extra branches: authorFilterKeywords, invalid parentId, moderation 409, nested reply, image-only edit, deleted original share & held delete', async () => {
+    restoreAi = mockExternalAiServices({
+      textModeration: (_href, init) => {
+        const raw = String(init?.body || '').toLowerCase();
+        if (raw.includes('đánh chết')) return { model_source: 'phobert', label: 'Violence', confidence: 0.98 };
+        if (raw.includes('đồ xúc phạm')) return { model_source: 'phobert', label: 'Hate Speech', confidence: 0.94 };
+        return { model_source: 'phobert', label: 'Normal', confidence: 0.99 };
+      },
+      imageModeration: { decision: 'safe', label: 'Safe', scores: { safe: 0.97, nsfw: 0.02, violence: 0.01 } },
+    });
+
+    // Create a clean post and an old post (~3 weeks ago) to hit diffWeeks > 1
+    const created = await request(app)
+      .post('/api/posts')
+      .set('Authorization', authHeader('user'))
+      .send({ content: 'Bài test phủ nhánh postsController', privacy: 'public' });
+    assert.equal(created.status, 201);
+    const postId = created.body.data.id;
+
+    await pool.query(
+      `INSERT INTO posts (author_id, content, privacy, ai_status, created_at)
+       VALUES ($1, 'Bài 3 tuần trước', 'public', 'approved', NOW() - '21 days'::interval)`,
+      [USERS.regular.id]
+    );
+
+    // 1. authorFilterKeywords as array (non-matching) & as comma-separated string (matching)
+    const kwArrayRes = await request(app)
+      .post(`/api/posts/${postId}/comments`)
+      .set('Authorization', authHeader('user2'))
+      .send({ content: 'Bình luận hợp lệ không chứa từ cấm', authorFilterKeywords: ['tucam', '   '] });
+    assert.equal(kwArrayRes.status, 201);
+    const rootCommentId = kwArrayRes.body.data.id;
+
+    const kwStringBlocked = await request(app)
+      .post(`/api/posts/${postId}/comments`)
+      .set('Authorization', authHeader('user2'))
+      .send({ content: 'Bình luận có chứa tucam cần chặn', authorFilterKeywords: 'tucam, spamword' });
+    assert.equal(kwStringBlocked.status, 200);
+    assert.equal(kwStringBlocked.body.nudge, true);
+    assert.equal(kwStringBlocked.body.warningType, 'keyword_blacklist');
+
+    // 2. Reply to missing parentId (404) & valid nested reply (201) + edit nested reply
+    const badParent = await request(app)
+      .post(`/api/posts/${postId}/comments`)
+      .set('Authorization', authHeader('user2'))
+      .send({ content: 'Trả lời comment không tồn tại', parentId: 999999 });
+    assert.equal(badParent.status, 404);
+
+    const nestedReply = await request(app)
+      .post(`/api/posts/${postId}/comments`)
+      .set('Authorization', authHeader('user2'))
+      .send({ content: 'Trả lời hợp lệ', parentId: rootCommentId });
+    assert.equal(nestedReply.status, 201);
+    const replyId = nestedReply.body.data.id;
+
+    const editReply = await request(app)
+      .put(`/api/posts/${postId}/comments/${replyId}`)
+      .set('Authorization', authHeader('user2'))
+      .send({ content: 'Trả lời đã chỉnh sửa' });
+    assert.equal(editReply.status, 200);
+    assert.equal(editReply.body.data.parentId, String(rootCommentId));
+
+    // 3. Image-only comment (no text) & edit with empty text -> falls back to Normal textMod
+    const imgComment = await request(app)
+      .post(`/api/posts/${postId}/comments`)
+      .set('Authorization', authHeader('user2'))
+      .send({ content: '', imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/clean_cmt.jpg' });
+    assert.equal(imgComment.status, 201);
+    const imgCommentId = imgComment.body.data.id;
+
+    const editImgOnly = await request(app)
+      .put(`/api/posts/${postId}/comments/${imgCommentId}`)
+      .set('Authorization', authHeader('user2'))
+      .send({ content: '' });
+    assert.equal(editImgOnly.status, 200);
+
+    // 4. Edit comment nudges for Violence & Hate Speech warningType branches
+    const editViolenceNudge = await request(app)
+      .put(`/api/posts/${postId}/comments/${rootCommentId}`)
+      .set('Authorization', authHeader('user2'))
+      .send({ content: 'Tao sẽ đánh chết mày', forceComment: false });
+    assert.equal(editViolenceNudge.status, 200);
+    assert.equal(editViolenceNudge.body.warningType, 'violence');
+
+    const editHateNudge = await request(app)
+      .put(`/api/posts/${postId}/comments/${rootCommentId}`)
+      .set('Authorization', authHeader('user2'))
+      .send({ content: 'Đồ súc vật phản động kỳ thị', forceComment: false });
+    assert.equal(editHateNudge.status, 200);
+    assert.equal(editHateNudge.body.warningType, 'hate_speech');
+
+    // 5. Feed includes nested replies and 3-week-old post
+    const feedRes = await request(app).get('/api/posts').set('Authorization', authHeader('user'));
+    assert.equal(feedRes.status, 200);
+
+    // 6. Share post with empty body (no content), then delete original post -> shared post renders deleted original
+    const shareEmpty = await request(app)
+      .post(`/api/posts/${postId}/share`)
+      .set('Authorization', authHeader('user2'))
+      .send({});
+    assert.equal(shareEmpty.status, 201);
+    const sharedId = shareEmpty.body.data.id;
+
+    // 7. Comment on post in rejected_admin moderation status -> 409
+    await pool.query("UPDATE posts SET image_moderation_status = 'rejected_admin' WHERE id = $1", [postId]);
+    const cmtRejectedPost = await request(app)
+      .post(`/api/posts/${postId}/comments`)
+      .set('Authorization', authHeader('user'))
+      .send({ content: 'Bình luận bài bị từ chối ảnh' });
+    assert.equal(cmtRejectedPost.status, 409);
+
+    // 8. Delete post while image_moderation_status is pending_review (skips public POST_DELETED broadcast)
+    await pool.query("UPDATE posts SET image_moderation_status = 'pending_review' WHERE id = $1", [postId]);
+    const delHeld = await request(app).delete(`/api/posts/${postId}`).set('Authorization', authHeader('user'));
+    assert.equal(delHeld.status, 200);
+
+    // Load shared post after original post deleted -> originalPost is absent/null
+    const orphanShared = await request(app).get(`/api/posts/${sharedId}`).set('Authorization', authHeader('user2'));
+    assert.equal(orphanShared.status, 200);
+    assert.equal(orphanShared.body.data.originalPost ?? null, null);
+  });
 });

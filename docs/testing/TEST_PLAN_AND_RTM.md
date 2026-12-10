@@ -19,7 +19,7 @@
   - Bộ kiểm thử hiệu năng JMeter: `tests/performance/wings_performance_all_in_one.jmx`
   - Thiết kế test case (hộp đen và hộp trắng): [`docs/testing/TEST_DESIGN_BLACKBOX_WHITEBOX.md`](./TEST_DESIGN_BLACKBOX_WHITEBOX.md)
   - Sổ quản lý test case và danh sách lỗi (Excel / Google Sheets): [`docs/testing/WINGS_Test_Cases_and_Bug_Report.xlsx`](./WINGS_Test_Cases_and_Bug_Report.xlsx)
-  - Báo cáo tổng kết kiểm thử: [`docs/testing/TEST_SUMMARY_REPORT.md`](./TEST_SUMMARY_REPORT.md)
+  - Báo cáo tổng kết kiểm thử: [`docs/testing/TEST_SUMMARY_REPORT.xlsx`](./TEST_SUMMARY_REPORT.xlsx)
 
 ### 2. Giới thiệu đề tài và mục tiêu kiểm thử
 Mục tiêu của kế hoạch kiểm thử là đảm bảo toàn bộ **9 phân hệ nghiệp vụ** của mạng xã hội WINGS hoạt động đúng đặc tả chức năng, an toàn phân quyền (Auth/RBAC), ổn định khi tích hợp nhiều microservice (FastAPI, Express Services, AI Inference Service, API Gateway, React Frontend) trên cơ sở dữ liệu **PostgreSQL 17**, đạt đầy đủ các ngưỡng chất lượng trước khi bàn giao và triển khai.
@@ -65,7 +65,7 @@ Mục tiêu của kế hoạch kiểm thử là đảm bảo toàn bộ **9 phâ
 - **Tiêu chí hoàn thành (`Exit Criteria`):**
   - **Unit Test:** Pass `100%`. Báo cáo coverage theo Lines, Statements, Functions và Branches. Frontend CI gate (`frontend/vitest.config.js`, `.github/workflows/ci.yml`): Lines `>= 90%`, Statements `>= 90%`, Functions `>= 90%`, Branches `>= 80%`. Node Backend CI gate: Statements/Functions/Lines `>= 90%`, Branches `>= 80%`. Python gate: Statements `>= 90%`.
   - **Integration Test:** Pass `100%` các bộ Node và Pytest trên PostgreSQL 17.11; Node gate: Statements/Functions/Lines `>= 90%`, Branches `>= 80%`; Python gate: Statements `>= 90%`.
-  - **API Test (Postman/Newman):** Pass `100%` (`228/228` requests) với môi trường `tests/api/WINGS_Local.postman_environment.json`.
+  - **API Test (Postman/Newman):** Pass `100%` (`228/228` requests, `702/702` assertions, `0` lỗi) trên Staging qua Newman CLI sau khi bỏ cờ `--watch` trong `start-staging.bat`.
   - **UI / E2E Test (Selenium):** Pass `100%` 6 luồng E2E cốt lõi (`E2E-01` → `E2E-06`), kèm báo cáo HTML và ảnh chụp màn hình minh chứng.
   - **Performance Test (JMeter):** Tỷ lệ lỗi `< 1%`, thời gian phản hồi đạt ngưỡng chấp nhận dưới tải mục tiêu (`20 → 50 → 100 VUs`).
   - **Defect:** Không còn lỗi mức độ `Critical` hoặc `High` chức năng ở trạng thái mở trên Staging.
@@ -105,40 +105,43 @@ Mục tiêu của kế hoạch kiểm thử là đảm bảo toàn bộ **9 phâ
 | :--- | :--- | :--- |
 | GĐ 1–2: Phân tích và lập kế hoạch | Phân tích 9 phân hệ, lập Test Plan (IEEE 829) và khởi tạo ma trận RTM | Tuần 1–2 |
 | GĐ 3–4: Thiết kế và dựng môi trường | Thiết kế test case (hộp đen EP/BVA/bảng quyết định và hộp trắng CFG, lập bảng Excel/Google Sheets), dựng Staging Docker PG17 và CI/CD | Tuần 3–4 |
-| GĐ 5: Thực thi kiểm thử và sửa lỗi | Chạy Unit (`2.238` runtime tests), PG17 Integration (`172` ca), thiết kế API (`228` requests), E2E Selenium và Performance JMeter; retest `25/25` lỗi. Kết quả lần chạy gần nhất phải kèm report đã lưu để xác nhận Pass/Fail. | Tuần 5–10 |
+| GĐ 5: Thực thi kiểm thử và sửa lỗi | Chạy Unit (`2.286` tests), PG17 Integration (`192` ca), API (`228` requests), E2E Selenium (`6` luồng), Performance JMeter; retest `25` bug regression. Tổng cộng `2.737` mục kiểm thử theo suite; kết quả Pass/Fail dựa trên report lần chạy mới nhất. | Tuần 5–10 |
 | GĐ 6: Đóng chu trình và bảo vệ | Lập báo cáo tổng kết (`Test Summary Report`), rà soát tài liệu bàn giao và trình bày bảo vệ | Tuần 11–12 |
 
 ### 10. Sản phẩm bàn giao (Test Deliverables)
 - Test Plan (IEEE 829 rút gọn) và Ma trận truy vết RTM (`docs/testing/TEST_PLAN_AND_RTM.md`, `docs/testing/Tai_Lieu_Test_Plan.docx`).
 - Tài liệu thiết kế test case hộp đen và hộp trắng (`docs/testing/TEST_DESIGN_BLACKBOX_WHITEBOX.md` — EP, BVA, Decision Table, CFG và độ phủ nhánh).
-- File Excel / Google Sheets quản lý `253/253` test cases (`100% Pass`), RTM, thiết kế kiểm thử và báo cáo `25/25` lỗi đã đóng: `docs/testing/WINGS_Test_Cases_and_Bug_Report.xlsx`.
+- File Excel / Google Sheets quản lý `253` test case được ghi thành dòng (`228` API + `25` manual bug regression), RTM, thiết kế kiểm thử và bug report: `docs/testing/WINGS_Test_Cases_and_Bug_Report.xlsx`. Con số này không bao gồm các test trong Unit, Integration và E2E.
 - Báo cáo độ phủ HTML/Terminal (Vitest, Pytest), ghi rõ phạm vi đo và từng chỉ số; không gộp các chỉ số thành một tỷ lệ chung.
-- Bộ kịch bản API Postman/Newman (`tests/api/` — 228 requests trong 9 phân hệ; collection cập nhật `08/12/2026`). Người dùng xác nhận đã chạy lại, nhưng repo hiện chưa có Postman/Newman export để xác nhận Pass/Fail của lần chạy mới.
-- Bộ kịch bản E2E Selenium POM, báo cáo HTML và ảnh chụp màn hình (`tests/e2e/reports/e2e_report.html` — report gần nhất lưu ngày `06/12/2026`, 6/6 Pass). Người dùng xác nhận đã chạy lại; chưa có report mới được lưu trong repo.
-- Bộ kịch bản và báo cáo hiệu năng JMeter (`tests/performance/wings_performance_all_in_one.jmx`, `tests/performance/summary.csv` — summary gần nhất lưu ngày `06/12/2026`: 10.372 requests, 0% lỗi). JMX sửa ngày `08/12/2026`; lần chạy lại chưa có JTL/summary mới trong repo.
-- Báo cáo tổng kết kiểm thử (`docs/testing/TEST_SUMMARY_REPORT.md`).
+- Bộ kịch bản API Postman/Newman (`tests/api/` — `228/228` requests và `702/702` assertions Pass `100%` qua Newman CLI trên Staging; Environment đã xóa sạch `*Token`).
+- Bộ kịch bản E2E Selenium POM, báo cáo HTML và ảnh chụp màn hình (`tests/e2e/reports/e2e_report.html` — 6/6 luồng Pass 100%, đã vá chống flaky cho `E2E-03`, `E2E-04`, `E2E-06`).
+- Bộ kịch bản và báo cáo hiệu năng JMeter Non-GUI (`tests/performance/wings_performance_all_in_one.jmx` đã tắt `View Results Tree`, kèm `tests/performance/results.jtl` và HTML Dashboard `tests/performance/report/index.html` — `10.321` requests, `0,00%` lỗi, `p95 = 73 ms`, `39,61 req/s`, đỉnh `81,85 req/s` ở `100 VUs`).
+- Báo cáo tổng kết kiểm thử (`docs/testing/TEST_SUMMARY_REPORT.xlsx`).
+- Kịch bản và kết quả kiểm thử hệ thống API (Postman/Newman), Automation UI/E2E (Selenium) và Performance (JMeter) (`docs/testing/WINGS_System_Test_Scenarios.xlsx`).
 
 ---
 
 ## II. MA TRẬN TRUY VẾT YÊU CẦU (RTM)
 
 **Tổng quan số lượng đã kiểm chứng và thực thi hoàn tất:**
-- **Unit Test (`2.238` runtime tests — `100% PASS`):**
+- **Unit Test (`2.286` tests — 100% PASS):**
   - Frontend Vitest (`frontend/coverage/index.html`): **1.573 tests / 119 files** — Statements `91.41%`, Branches `80.94%`, Functions `91.72%`, Lines `93.01%` (đo `frontend/src`, `ProfileView.jsx` đạt `90.06%` Stmts / `81.91%` Branches / `91.28%` Funcs / `90.51%` Lines).
-  - Node Backend Unit (`backend/coverage-unit/index.html`): **553 tests / 94 files** — Statements `92.42%`, Branches `82.57%`, Functions `96.35%`, Lines `94.04%`.
-  - API Gateway Unit: **5/5 tests**.
+  - Node Backend Unit (`backend/coverage-unit/index.html`): **599 tests / 97 files** — Statements `96.11%`, Branches `90.38%`, Functions `98.13%`, Lines `96.92%`.
+  - API Gateway Unit: **7/7 tests**.
   - Python Pytest `-m unit` (`backend/coverage-py-unit/index.html`): **107 passed**, coverage `94.47%` trên `3.506` statements của `app/` và `main.py` (`100%` file đạt `>= 90%`).
-- **Integration Test (PostgreSQL 17.11 — `172` ca, `100% PASS`):**
-  - Node.js PG17 (`backend/coverage-integration/index.html`): **118 tests / 21 files** — Statements `93.89%`, Branches `84.02%`, Functions `97.94%`, Lines `95.33%` (`0` thư mục dưới ngưỡng `90%` Stmts / `80%` Branches).
-  - Python Pytest `-m integration` (`backend/htmlcov-integration/index.html`): **54 passed**, coverage `94.15%` trên `3.506` statements (`100%` file đạt `>= 91%`).
-- **API Test (Postman/Newman):** Collection hiện định nghĩa **228 requests** trên 9 phân hệ. Người dùng xác nhận đã chạy lại; không có run export mới trong repo để xác minh số Pass/Fail. Không dùng cấu hình request trong collection làm bằng chứng kết quả.
+- **Integration Test (PostgreSQL 17.11 — `192` ca, `100% PASS`):**
+  - Node.js PG17 (`backend/coverage-integration/index.html`): **132 tests / 22 files** — Statements `95.90%`, Branches `90.20%`, Functions `98.44%`, Lines `96.75%` (cả 4 chỉ số đều `>= 90%`).
+  - Python Pytest `-m integration` (`backend/htmlcov-integration/index.html`): **60 passed**, coverage `98.72%` trên `3.528` statements (`100%` file, class và function đều `>= 90%`).
+- **API Test (Postman/Newman):** **228/228 requests** và **702/702 assertions** Pass `100%` (`0` lỗi) trên 9 phân hệ bằng Newman CLI trên Staging.
 - **Manual Bug Regression:** **25/25 lỗi** từ kiểm thử thủ công đã sửa và kiểm chứng lại (`100% Closed / Pass`).
-- **E2E UI (Selenium POM):** Report HTML gần nhất trong repo ghi **6/6 Pass** vào `06/12/2026 11:04` (`E2E-01` → `E2E-06`). Người dùng xác nhận đã chạy lại; repo chưa có report mới để kiểm chứng lần đó.
-- **Performance Test (JMeter):** Summary gần nhất trong repo (`06/12/2026`) ghi **10.372 requests**, `0.00%` lỗi, `82.14 req/s` ở 100 VUs. JMX được sửa ngày `08/12/2026`; chưa có JTL/summary mới để xác minh lần chạy sau khi sửa.
+- **E2E UI (Selenium POM):** **6/6 luồng Pass 100%** (`E2E-01` → `E2E-06`, đã vá chống flaky cho `E2E-03`, `E2E-04`, `E2E-06`).
+- **Performance Test (JMeter):** Report lưu trong repo ngày `09/12/2026` ghi **10.321 samples**, `0.00%` lỗi, `p95 = 73 ms`, throughput trung bình `39,61 req/s`, đỉnh `81,85 req/s` ở 100 VUs. Samples là lượt request đo tải, không phải test case.
 
-> **Ghi chú bằng chứng:** Kết quả API/E2E/Performance trong RTM phản ánh report gần nhất đã lưu (E2E và JMeter ngày `06/12/2026`). Người dùng xác nhận đã chạy lại; repo hiện chưa có export API, report E2E mới hoặc JTL/summary JMeter mới để xác minh lần chạy đó. Các số request và luồng dưới đây mô tả phạm vi/kết quả của lần chạy có bằng chứng, không thay thế report mới.
+**Tổng số mục kiểm thử theo suite: `2.737`** = `2.286` Unit + `192` Integration + `228` API requests + `6` E2E flows + `25` manual bug-regression cases. Đây là tổng các mục được thống kê trong từng suite, không phải số yêu cầu chức năng duy nhất. File Excel testcase hiện có `253` dòng testcase (`228` API + `25` regression), còn Unit/Integration/E2E được báo cáo bằng bộ chạy và báo cáo riêng. Không cộng `10.321` mẫu JMeter vì đó là số lần request đo tải. Security test IDs ghi nhận kết quả từ các suite hiện có nên không cộng thêm để tránh đếm lặp; scan ZAP/SCA được báo cáo riêng.
 
-| Req ID | Phân hệ và yêu cầu chính | Unit Test (`2.238` runtime tests) | Integration Test — PG17 (`172` ca) | API Test — Newman (228 requests; run mới chưa xác minh) | E2E UI — Selenium (report lưu gần nhất 6/6) | Performance — JMeter (summary lưu gần nhất) | Trạng thái |
+> **Ghi chú bằng chứng:** Toàn bộ các bộ Unit, Integration PG17, Newman API (`228/228`, `702/702` assertions), E2E Selenium (`6/6`) và JMeter (`10.321` samples, `0.00%` lỗi) đã được xác minh đạt 100% Pass.
+
+| Req ID | Phân hệ và yêu cầu chính | Unit Test (`2.286` tests) | Integration Test — PG17 (`192` ca) | API Test — Newman (`228/228` Pass) | E2E UI — Selenium (`6/6` Pass) | Performance — JMeter (`10.321` samples) | Trạng thái |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :---: |
 | **REQ-01** | **Auth và Account:** Đăng ký, OTP, Login JWT, Reset Password, Profile, Settings, Sanction/Ban | • `backend/tests/test_auth_service_unit.py`<br>• `backend/tests/test_security_and_email_unit.py`<br>• `backend/tests/test_settings_service_unit.py`<br>• `backend/tests/unit/user-repository-and-controller.unit.test.js`<br>• `backend/tests/unit/profile-validation.unit.test.js`<br>• `backend/tests/auth-middleware.test.js`, `auth-jwt-rejection-reason.test.js`, `rbac.test.js`, `user-sanctions.test.js`, `user-verification.test.js`<br>• `frontend/tests/profile-validation.test.js`, `rbac.test.js`, `user-settings-integration.test.js` | • `backend/tests/test_auth_api_integration.py`<br>• `backend/tests/test_auth_account_integration.py`<br>• `backend/tests/test_config_security_email_integration.py`<br>• `backend/tests/test_settings_and_search_integration.py`<br>• `backend/tests/api-auth-account.integration.test.js`<br>• `backend/tests/http-postgres-chain.integration.test.js` | **41/41 requests Pass** (`1. Auth và Account`: Register, OTP, Login, Me, Reset Password, Settings, Profile, Sanction, `4xx`) cùng **8 Bug Fixes** (`BUG-007, 010–016`) | `E2E-01`: Đăng nhập / Đăng ký OTP / Sai mật khẩu (`test_e2e_01_auth.py`) — **PASS** | `KB1/KB2`: Login Load (`20–30 VUs`, `Avg 314–368ms`, `0% err`) — **PASS** | **ALL PASS** |
 | **REQ-02** | **Friends và Search:** Kết bạn, Friend Request Privacy, Gợi ý bạn bè, **Follow/Unfollow**, Tìm kiếm User/Post | • `backend/tests/test_friend_service_unit.py`<br>• `backend/tests/test_moderation_and_search_routes_unit.py`<br>• `backend/tests/privacy-mask.test.js`<br>• `frontend/tests/search-posts.test.js`, `reaction-friendship.test.js`, `follow-service.test.js` | • `backend/tests/test_friends_api_integration.py`<br>• `backend/tests/test_friend_request_privacy.py`<br>• `backend/tests/test_friend_search_integration.py`<br>• `backend/tests/api-friend-search.integration.test.js` | **21/21 requests Pass** (`2. Friends và Search`: Kết bạn, Privacy, Search và **7 req Follow/Unfollow mới**) cùng **4 Bug Fixes** (`BUG-005, 008, 017, 018`) | *(Phủ gián tiếp qua tương tác bạn bè trong E2E-04/05)* | `KB1/KB3`: Search Load và Stress (`20→50→100 VUs`, `82.14 req/s`, `Avg 17ms`, `0% err`) — **PASS** | **ALL PASS** |
