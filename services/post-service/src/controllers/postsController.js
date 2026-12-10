@@ -61,17 +61,19 @@ export function mapPostToResponse(post, viewerId = null) {
     content: post.content,
     image: post.image_url || null,
     ...(post.video_url ? { mediaType: post.media_type || 'video' } : {}),
-    ...(post.video_url ? { video: {
-      url: post.video_url,
-      thumbnailUrl: post.video_thumbnail_url || null,
-      durationSeconds: post.video_duration_seconds == null ? null : Number(post.video_duration_seconds),
-      width: post.video_width == null ? null : Number(post.video_width),
-      height: post.video_height == null ? null : Number(post.video_height),
-      processingStatus: post.video_processing_status || null,
-      moderationStatus: post.video_moderation_status || null,
-      moderationLabel: post.video_moderation_label || null,
-      moderationSummary: post.video_moderation_summary || null,
-    } } : {}),
+    ...(post.video_url ? {
+      video: {
+        url: post.video_url,
+        thumbnailUrl: post.video_thumbnail_url || null,
+        durationSeconds: post.video_duration_seconds == null ? null : Number(post.video_duration_seconds),
+        width: post.video_width == null ? null : Number(post.video_width),
+        height: post.video_height == null ? null : Number(post.video_height),
+        processingStatus: post.video_processing_status || null,
+        moderationStatus: post.video_moderation_status || null,
+        moderationLabel: post.video_moderation_label || null,
+        moderationSummary: post.video_moderation_summary || null,
+      }
+    } : {}),
     ...(Object.prototype.hasOwnProperty.call(post, 'privacy') ? { privacy: post.privacy || 'public' } : {}),
     imageModeration,
     createdAt: formatRelativeTime(post.created_at),
@@ -101,17 +103,17 @@ export function mapPostToResponse(post, viewerId = null) {
     isSaved: Boolean(post.is_saved || post.isSaved),
     ...((Object.prototype.hasOwnProperty.call(post, 'is_pinned') || Object.prototype.hasOwnProperty.call(post, 'isPinned'))
       ? {
-          isPinned:
-            Boolean(post.is_pinned || post.isPinned) &&
-            post.ai_status !== 'hidden' &&
-            !['pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending', 'rejected_final'].includes(post.image_moderation_status),
-          pinnedAt:
-            Boolean(post.is_pinned || post.isPinned) &&
+        isPinned:
+          Boolean(post.is_pinned || post.isPinned) &&
+          post.ai_status !== 'hidden' &&
+          !['pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending', 'rejected_final'].includes(post.image_moderation_status),
+        pinnedAt:
+          Boolean(post.is_pinned || post.isPinned) &&
             post.ai_status !== 'hidden' &&
             !['pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending', 'rejected_final'].includes(post.image_moderation_status)
-              ? (post.pinned_at || post.pinnedAt || null)
-              : null,
-        }
+            ? (post.pinned_at || post.pinnedAt || null)
+            : null,
+      }
       : {}),
     comments: (post.comments || []).map((c) => ({
       id: String(c.id),
@@ -157,20 +159,20 @@ export function mapPostToResponse(post, viewerId = null) {
     // Thông tin bài gốc nếu đây là bài chia sẻ
     originalPost: post.original_post
       ? {
-          id: String(post.original_post.id),
-          content: post.original_post.content,
-          image: post.original_post.image_url || null,
-          createdAt: formatRelativeTime(post.original_post.created_at),
-          likesCount: Number(post.original_post.likes_count || 0),
-          commentsCount: Number(post.original_post.comments_count || 0),
-          sharesCount: Number(post.original_post.shares_count || 0),
-          author: {
-            id: post.original_post.author_id,
-            name: post.original_post.full_name,
-            username: post.original_post.username,
-            avatar: post.original_post.avatar_url,
-          },
-        }
+        id: String(post.original_post.id),
+        content: post.original_post.content,
+        image: post.original_post.image_url || null,
+        createdAt: formatRelativeTime(post.original_post.created_at),
+        likesCount: Number(post.original_post.likes_count || 0),
+        commentsCount: Number(post.original_post.comments_count || 0),
+        sharesCount: Number(post.original_post.shares_count || 0),
+        author: {
+          id: post.original_post.author_id,
+          name: post.original_post.full_name,
+          username: post.original_post.username,
+          avatar: post.original_post.avatar_url,
+        },
+      }
       : post.original_post_id
         ? null   // Bài gốc đã bị xóa (SET NULL không còn)
         : undefined,
@@ -400,7 +402,7 @@ export function createPostsController({ postService, postRepository, imageModera
           try {
             const p = await postRepository.findById(postId, req.user?.id);
             postAuthorId = p?.author_id || p?.author?.id;
-          } catch {}
+          } catch { }
         }
 
         let authorKeywords = [];
@@ -485,7 +487,7 @@ export function createPostsController({ postService, postRepository, imageModera
                   postId
                 ]
               );
-            } catch (err) {}
+            } catch (err) { }
           }
 
           return res.status(200).json({
@@ -572,7 +574,7 @@ export function createPostsController({ postService, postRepository, imageModera
                  VALUES ($1, $2, 'ai_moderation', $3, $4)`,
                 [req.user.id, req.user.id, harmonized.notificationMessage, postId]
               );
-            } catch (err) {}
+            } catch (err) { }
           }
 
           // Trừ điểm uy tín khi bình luận bạo lực
@@ -937,3 +939,5 @@ export function createPostsController({ postService, postRepository, imageModera
     },
   };
 }
+
+// TEst
