@@ -4,6 +4,7 @@ import { createAppealRepository } from '../../../services/moderation-service/src
 import { createReportRepository } from '../../../services/moderation-service/src/repositories/reportRepository.js';
 import { createAdminRepository } from '../../../services/moderation-service/src/repositories/adminRepository.js';
 import { createAdminController } from '../../../services/moderation-service/src/controllers/adminController.js';
+import { createReportsController } from '../../../services/moderation-service/src/controllers/reportsController.js';
 import { broadcastPublishedItem, listReviewQueue } from '../../../services/moderation-service/src/routes/imageModerationRouter.js';
 import { createAdminRouter } from '../../../services/moderation-service/src/routes/adminRouter.js';
 import { createAppealsRouter } from '../../../services/moderation-service/src/routes/appealsRouter.js';
@@ -180,5 +181,62 @@ describe('ReportRepository, AdminRepository and AdminController unit tests', () 
     await broadcastPublishedItem(rtPool, { id: 2, type: 'comment' });
     const q = await listReviewQueue(rtPool, 'pending_review', { type: 'all', page: '1', limit: '10' }, true);
     assert.equal(q.data.length, 1);
+  });
+
+  test('adminController export fallbacks/errors and reportsController status/error branches', async () => {
+    const variedRepo = {
+      findAiOverridesForExport: async () => [
+        { contentType: 'post', rawText: 'post text', originalAiLabel: 'Toxic', correctedLabel: 'Normal', overrideReason: 'ok', adminName: 'Mod A', createdAt: '2026-01-01' },
+        { contentType: 'comment', imageUrl: 'https://cdn/c.jpg', originalAiLabel: '', correctedLabel: '', overrideReason: '', adminName: '', createdAt: '' },
+        { contentType: 'image', rawText: '', imageUrl: '', originalAiLabel: null, correctedLabel: null, overrideReason: null, adminName: null, createdAt: null },
+      ],
+      findUncertainImages: async () => [
+        { content_type: 'post', author_name: 'An', content: 'abc', image_url: 'https://cdn/1.jpg', image_moderation_safe: 0.5, image_moderation_nsfw: 0.3, image_moderation_violence: 0.2 },
+        { content_type: 'comment', author_name: null, content: '', image_url: null, image_moderation_safe: null, image_moderation_nsfw: null, image_moderation_violence: null },
+      ],
+    };
+    const ctrl = createAdminController({ adminRepository: variedRepo });
+    const csvRes = makeRes();
+    await ctrl.exportAiOverridesCsv({ query: {} }, csvRes, (e) => { throw e; });
+    assert.ok(String(csvRes.body).includes('Bài viết') && String(csvRes.body).includes('Bình luận'));
+
+    const xlsRes = makeRes();
+    await ctrl.exportAiOverridesExcel({ query: {} }, xlsRes, (e) => { throw e; });
+    assert.ok(Buffer.isBuffer(xlsRes.body));
+
+    const uncRes = makeRes();
+    await ctrl.exportUncertainExcel({}, uncRes, (e) => { throw e; });
+    assert.ok(Buffer.isBuffer(uncRes.body));
+
+    const boom = new Error('export failed');
+    const brokenCtrl = createAdminController({
+      adminRepository: {
+        findAiOverridesForExport: async () => { throw boom; },
+        findUncertainImages: async () => { throw boom; },
+      },
+    });
+    for (const fn of ['exportAiOverridesCsv', 'exportAiOverridesExcel', 'exportUncertainExcel']) {
+      let caught = null;
+      await brokenCtrl[fn]({ query: {} }, makeRes(), (e) => { caught = e; });
+      assert.equal(caught, boom);
+    }
+
+    const rptCtrl = createReportsController({
+      reportRepository: {
+        findAllReports: async () => { throw boom; },
+        create: async () => { throw boom; },
+        updateReportStatus: async () => { throw boom; },
+      },
+    });
+    const badStatusRes = makeRes();
+    await rptCtrl.resolveReport({ params: { id: '1' }, body: { status: 'invalid' }, user: null }, badStatusRes, () => {});
+    assert.equal(badStatusRes.statusCode, 400);
+
+    let rptErr = null;
+    await rptCtrl.listReports({}, makeRes(), (e) => { rptErr = e; });
+    assert.equal(rptErr, boom);
+    rptErr = null;
+    await rptCtrl.resolveReport({ params: { id: '1' }, body: { status: 'dismissed' }, user: { id: ADMIN } }, makeRes(), (e) => { rptErr = e; });
+    assert.equal(rptErr, boom);
   });
 });

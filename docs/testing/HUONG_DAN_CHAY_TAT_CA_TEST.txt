@@ -1,0 +1,203 @@
+================================================================================
+  HƯỚNG DẪN CHẠY TẤT CẢ CÁC BỘ KIỂM THỬ — DỰ ÁN WINGS
+================================================================================
+
+Tài liệu tổng hợp câu lệnh chuẩn Windows PowerShell cho toàn bộ 6 mảng kiểm thử
+(Unit, Integration PG17, API Newman, E2E Selenium, Performance JMeter, Security
+OWASP ZAP/SCA), dùng chung cho máy chính, máy thành viên mới clone về và buổi
+demo bảo vệ BTL.
+
+
+--------------------------------------------------------------------------------
+PHẦN A — CHUẨN BỊ 1 LẦN DUY NHẤT (DÀNH CHO MÁY THÀNH VIÊN MỚI)
+--------------------------------------------------------------------------------
+
+1. Phần mềm yêu cầu:
+   - Node.js >= 22.x (bắt buộc cho Vitest 5.1+ để tránh lỗi Map.groupBy)
+   - Python >= 3.11 (kèm pip)
+   - Docker Desktop (bật sẵn khi chạy Integration PG17 và Staging)
+   - Google Chrome (cho Selenium E2E)
+   - Apache JMeter 5.6.3 (tải và giải nén, vd: C:\Users\ADMIN\Downloads\apache-jmeter-5.6.3)
+   - Newman + HTML Reporter (cho API Test CLI):
+       npm install -g newman newman-reporter-htmlextra
+   - (Tùy chọn cho Security DAST) OWASP ZAP và:
+       pip install pip-audit
+
+2. Cài đặt thư viện (chạy tại thư mục gốc dự án D:\BTL_Project1):
+   cd frontend; npm install; cd ..
+   cd backend; npm install; pip install -r requirements.txt; pip install pytest pytest-cov httpx; cd ..
+
+3. Tạo file cấu hình cục bộ backend\.env:
+   copy backend\.env.example backend\.env
+   -> Mở backend\.env và điền JWT_SECRET_KEY (chuỗi bất kỳ dài tối thiểu 32 ký tự).
+
+4. Lưu 2 biến môi trường Staging vào Windows (chỉ chạy 1 lần):
+   setx POSTGRES_STAGING_PASSWORD "wings_staging_only_password"
+   setx STAGING_DATABASE_URL "postgresql://wings_staging:wings_staging_only_password@127.0.0.1:5434/wings_staging?sslmode=disable"
+   -> Sau khi chạy setx, ĐÓNG cửa sổ PowerShell cũ và MỞ cửa sổ mới để Windows nạp 2 biến.
+   -> Từ đó trở đi chỉ cần chạy: .\start-staging.bat
+
+5. Khởi tạo container DB Integration Test (chỉ chạy lần đầu):
+   docker compose -f docker-compose.dev-db.yml up -d --wait postgres-test
+
+
+--------------------------------------------------------------------------------
+PHẦN B — CÂU LỆNH CHẠY TẤT CẢ CÁC BỘ KIỂM THỬ
+--------------------------------------------------------------------------------
+(Chạy tại thư mục gốc dự án, vd: cd D:\BTL_Project1. KHÔNG dán chữ "powershell" ở đầu dòng.)
+
+
+1. UNIT TEST (Không cần Docker / Không cần Staging)
+---------------------------------------------------
+
+a) Frontend React 19 (Vitest + V8 Coverage — 1.573 tests / 119 files):
+   cd frontend; npm run test:coverage; cd ..
+   -> Báo cáo HTML: frontend\coverage\index.html
+      (Mở trang tổng "All files": 91.41% Stmts / 80.94% Branches / 91.72% Funcs / 93.01% Lines)
+
+b) Backend Node.js & Microservices (Vitest + V8 Coverage — 553 tests / 94 files):
+   cd backend; npm run test:vitest:unit; cd ..
+   -> Báo cáo HTML: backend\coverage-unit\index.html
+      (92.42% Stmts / 82.57% Branches / 96.35% Funcs / 94.04% Lines)
+
+c) API Gateway Routing & Security Headers (Node Test Runner — 7 tests):
+   cd gateway; npm test; cd ..
+
+d) Backend Python FastAPI & AI Policy (Pytest -m unit — 107 tests):
+   cd backend; $env:PYTHONPATH="."; $env:JWT_SECRET_KEY="wings-unit-test-jwt-secret-key-at-least-32-chars-2026"; python -m pytest -m unit -p no:cacheprovider --cov --cov-fail-under=90 --cov-report=term --cov-report=html:coverage-py-unit tests; cd ..
+   -> Báo cáo HTML: backend\coverage-py-unit\index.html
+      (Xem ở tab "Files": 94.47% Stmts, 100% file >= 90%)
+
+
+2. INTEGRATION TEST (Docker PostgreSQL 17 — cổng :55432, DB wings_integration_test)
+-----------------------------------------------------------------------------------
+
+Bước 0 — Bật container DB test (nếu đang tắt):
+   docker start wings-integration-test
+   (Nếu máy chưa từng tạo container thì chạy lệnh ở Phần A — mục 5.)
+
+a) Backend Node.js PG17 Integration (Vitest + Supertest — 118 tests / 21 files):
+   cd backend; $env:TEST_DATABASE_URL="postgresql://wings_test:wings_test_only_password@127.0.0.1:55432/wings_integration_test?sslmode=disable"; $env:DATABASE_URL=$env:TEST_DATABASE_URL; $env:JWT_SECRET_KEY="wings-integration-test-jwt-secret-key-at-least-32-chars-2026"; npm run test:vitest:integration; cd ..
+   -> Báo cáo HTML: backend\coverage-integration\index.html
+      (93.89% Stmts / 84.02% Branches / 97.94% Funcs / 95.33% Lines)
+
+b) Backend Python PG17 Integration (Pytest -m integration — 54 tests):
+   cd backend; $env:PYTHONPATH="."; $env:JWT_SECRET_KEY="wings-integration-test-jwt-secret-key-at-least-32-chars-2026"; $env:DATABASE_URL="postgresql://wings_test:wings_test_only_password@127.0.0.1:55432/wings_integration_test?sslmode=disable"; $env:TEST_DATABASE_URL=$env:DATABASE_URL; python -m pytest -m integration -p no:cacheprovider --cov --cov-fail-under=90 --cov-report=term --cov-report=html:htmlcov-integration tests; cd ..
+   -> Báo cáo HTML: backend\htmlcov-integration\index.html
+      (94.15% Stmts, 100% file >= 91%)
+
+LƯU Ý: Chạy TUẦN TỰ từng bộ Integration (không chạy 2 cửa sổ song song vì dùng chung DB wings_integration_test).
+
+
+3. KHỞI ĐỘNG MÔI TRƯỜNG STAGING (Bắt buộc cho Mục 4, 5, 6, 7)
+-------------------------------------------------------------
+
+   .\start-staging.bat
+
+- Bật Docker Desktop trước, chạy .\start-staging.bat sớm 5-10 phút trước giờ demo
+  để AI PhoBERT nạp sẵn vào RAM và DB wings_staging được khởi tạo sạch.
+- Chờ tới khi hiện "API Gateway da san sang!" (Gateway :5000, Frontend :5173, Staging DB :5434).
+- Kiểm tra nhanh sức khỏe cả 7 service:
+   curl.exe -s http://127.0.0.1:5000/api/health
+- Reset sạch dữ liệu Staging khi cần:
+   cd backend; node scripts\initializeStagingDatabase.js --reset; cd ..
+
+QUY TẮC THỨ TỰ CHẠY TRÊN STAGING:
+Chạy LẦN LƯỢT từng bộ, TUYỆT ĐỐI KHÔNG CHẠY SONG SONG để tránh nghẽn tải lẫn nhau.
+Thứ tự khuyên dùng: API (Newman) -> E2E (Selenium) -> Performance (JMeter sau cùng).
+
+
+4. API TEST (Postman / Newman — 228 requests, 700 assertions)
+-------------------------------------------------------------
+
+Chạy Newman CLI và xuất báo cáo HTML + JSON (1 dòng copy/paste):
+   newman run tests/api/WINGS_API_Collection.postman_collection.json -e tests/api/WINGS_Local.postman_environment.json -r cli,htmlextra,json --reporter-htmlextra-export tests/api/reports/newman_report.html --reporter-json-export tests/api/reports/newman_report.json --reporter-htmlextra-title "WINGS API Test Report (228 Requests)"
+
+-> Báo cáo HTML: tests\api\reports\newman_report.html
+-> Lưu ý bảo mật: Newman không ghi ngược token vào file environment. File
+   tests\api\WINGS_Local.postman_environment.json trong repo đã để trống "" toàn bộ
+   ownerToken, memberToken, tempUserToken. Nếu chạy bằng Postman app, KHÔNG Export đè
+   file environment khi đang còn dính token eyJ...
+
+
+5. UI / E2E AUTOMATION TEST (Selenium POM — 6 luồng E2E-01 -> E2E-06)
+---------------------------------------------------------------------
+
+a) Chạy đầy đủ 6 luồng có mở Chrome thật (khuyên dùng khi demo bảo vệ):
+   .\run-e2e.bat
+
+b) Chạy ẩn (headless) kèm reset sạch DB Staging:
+   .\run-e2e.bat --reset-db --headless
+
+c) Chạy lẻ 1 luồng cụ thể (khi cần kiểm tra nhanh / demo 1 luồng):
+   cd tests\e2e; .\.venv\Scripts\python.exe -m pytest tests/test_e2e_04_direct_message_recall.py -v; cd ..\..
+   (Các file luồng: test_e2e_01_auth.py, test_e2e_02_post_ai_moderation.py,
+    test_e2e_03_community_group.py, test_e2e_04_direct_message_recall.py,
+    test_e2e_05_story_and_notification.py, test_e2e_06_report_appeal_admin.py)
+
+-> Báo cáo HTML + ảnh bằng chứng: tests\e2e\reports\e2e_report.html
+-> Lưu ý chống flaky: Không dùng chuột click vào cửa sổ Chrome khi Selenium đang tự chạy.
+   Bộ E2E đã tích hợp auto-maximize (driver_factory.py), fallback BottomNav (message_page.py)
+   và xử lý modal tự động đóng sau 1.5s (moderation_page.py).
+
+
+6. PERFORMANCE TEST (Apache JMeter 5.6.3 — 3 kịch bản KB1-KB3, 20 -> 50 -> 100 VUs)
+-----------------------------------------------------------------------------------
+
+Kịch bản tests\performance\wings_performance_all_in_one.jmx đã tắt sẵn View Results Tree
+(enabled="false"). Luôn chạy chế độ Non-GUI (-n) để không làm sai lệch số liệu.
+
+a) Chạy Non-GUI xuất results.jtl và HTML Dashboard report\ (tự xóa bản cũ — 1 dòng):
+   cd D:\BTL_Project1\tests\performance; Remove-Item -Force -ErrorAction SilentlyContinue results.jtl, jmeter.log; Remove-Item -Recurse -Force -ErrorAction SilentlyContinue report; & "C:\Users\ADMIN\Downloads\apache-jmeter-5.6.3\bin\jmeter.bat" -n -t wings_performance_all_in_one.jmx -Jjmeter.reportgenerator.overall_granularity=2000 -l results.jtl -e -o report
+   (Máy thành viên khác thay đường dẫn jmeter.bat cho đúng máy mình, hoặc gõ "jmeter" nếu đã thêm vào PATH.)
+
+b) Mở báo cáo HTML Dashboard sau khi terminal báo "... end of run" (~4 - 4.5 phút):
+   start D:\BTL_Project1\tests\performance\report\index.html
+
+-> Các artifact cần nộp (Checklist Buổi 9):
+   - tests\performance\wings_performance_all_in_one.jmx (đã tắt View Results Tree)
+   - tests\performance\results.jtl
+   - Cả thư mục tests\performance\report\ (có đủ 95th pct/p95, Throughput, Error %)
+   - Số liệu chuẩn đã xác minh: 10.321 requests, 0.00% lỗi, p95 = 73 ms, 39.6 req/s,
+     đỉnh KB3 100 VUs = 81.85 req/s (p95 = 69 ms).
+
+
+7. SECURITY TEST (SCA & OWASP ZAP Passive Scan)
+-----------------------------------------------
+
+a) Quét lỗ hổng thư viện phụ thuộc (SCA):
+   cd frontend; npm audit; cd ..
+   cd backend; npm audit; cd ..
+   cd backend; pip-audit; cd ..
+
+b) Kiểm thử bảo mật động (DAST — OWASP ZAP):
+   1. Mở OWASP ZAP và bật Local Proxy tại 127.0.0.1:8090.
+   2. Duyệt ứng dụng Staging (http://localhost:5173) và chạy bộ API qua proxy để thu thập Passive Alerts.
+   3. Đối chiếu kết quả với 7 tài liệu trong thư mục docs\security\ (giảm từ 17 xuống 13 nhóm cảnh báo, 0 High).
+
+
+--------------------------------------------------------------------------------
+PHẦN C — LỆNH MỞ NHANH TẤT CẢ 8 BÁO CÁO HTML (CHẠY TẠI D:\BTL_Project1)
+--------------------------------------------------------------------------------
+
+1. Frontend Unit (Vitest):            start frontend\coverage\index.html
+2. Backend Node.js Unit (Vitest):     start backend\coverage-unit\index.html
+3. Backend Node.js PG17 Integration:  start backend\coverage-integration\index.html
+4. Backend Python Unit (Pytest):      start backend\coverage-py-unit\index.html
+5. Backend Python PG17 Integration:   start backend\htmlcov-integration\index.html
+6. API Test (Newman):                 start tests\api\reports\newman_report.html
+7. UI / E2E Automation (Selenium):    start tests\e2e\reports\e2e_report.html
+8. Performance Test (JMeter):         start tests\performance\report\index.html
+
+
+--------------------------------------------------------------------------------
+PHẦN D — CHECKLIST NHANH TRƯỚC BUỔI BẢO VỆ (15 PHÚT DEMO + 10 PHÚT HỎI ĐÁP)
+--------------------------------------------------------------------------------
+
+[ ] Mở Docker Desktop và chạy .\start-staging.bat trước giờ báo cáo 5-10 phút.
+[ ] Mở sẵn trình duyệt các tab báo cáo HTML (Phần C) và trang GitHub Actions CI xanh dự phòng.
+[ ] Không chạy song song JMeter với Selenium E2E / Newman trên cùng phiên Staging.
+[ ] Đảm bảo nhánh Git đã có đủ commit mới nhất (bản vá chống flaky E2E + results.jtl + report\).
+[ ] Đủ sản phẩm nộp kèm: Báo cáo PDF, Slide <= 12 trang (có trang Demo Plan), Excel
+    WINGS_Test_Cases_and_Bug_Report.xlsx, Postman Collection + Environment sạch token,
+    kịch bản Selenium + JMeter (.jmx, results.jtl, report\).

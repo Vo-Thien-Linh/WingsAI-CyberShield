@@ -223,5 +223,54 @@ describe('Notifications, Stories, Posts, Reactions and Upload controllers unit t
     res = makeRes(); await pCtrl.toggleSavePost(cReq, res, () => {}); assert.equal(res.body.isSaved, true);
     res = makeRes(); await pCtrl.getSavedPosts(cReq, res, () => {}); assert.equal(res.body.data.length, 1);
     res = makeRes(); await pCtrl.togglePinPost({ ...cReq, body: { isPinned: true } }, res, () => {}); assert.equal(res.body.isPinned, true);
+
+    // Extra postsController guard branches (authorFilterKeywords array/string, banned/missing user, invalid parent, 409 review, next(err))
+    res = makeRes();
+    await pCtrl.createComment({ ...cReq, user: { ...cReq.user, status: 'banned' }, body: { content: 'hi' } }, res, () => {});
+    assert.equal(res.statusCode, 403);
+
+    const U3 = '99999999-9999-4999-8999-999999999999';
+    res = makeRes();
+    await pCtrl.createComment({ ...cReq, user: { id: U3, full_name: 'Other', status: 'active' }, body: { content: 'clean comment', authorFilterKeywords: ['spam', ' '] } }, res, () => {});
+    assert.equal(res.statusCode, 201);
+
+    res = makeRes();
+    await pCtrl.createComment({ ...cReq, user: { id: U3, full_name: 'Other', status: 'active' }, body: { content: 'contains badword here', authorFilterKeywords: 'badword, other' } }, res, () => {});
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.warningType, 'keyword_blacklist');
+
+    res = makeRes();
+    await pCtrl.editComment({ ...cReq, user: null, params: { postId: '10', commentId: '30' }, body: { content: 'x' } }, res, () => {});
+    assert.equal(res.statusCode, 401);
+
+    res = makeRes();
+    await pCtrl.editComment({ ...cReq, user: { id: U1, status: 'banned' }, params: { postId: '10', commentId: '30' }, body: { content: 'x' } }, res, () => {});
+    assert.equal(res.statusCode, 403);
+
+    const errCtrl = createPostsController({
+      postService: {
+        listVisiblePosts: async () => { throw new Error('list fail'); },
+        getVisiblePost: async () => ({ id: 10, author_id: U1, image_moderation_status: 'rejected_admin' }),
+        sharePost: async () => { throw new Error('share fail'); },
+        togglePinPost: async () => { throw new Error('pin fail'); },
+      },
+      postRepository: {
+        getSavedPosts: async () => { throw new Error('saved fail'); },
+        toggleSavePost: async () => { throw new Error('toggle fail'); },
+        findCommentById: async () => null,
+        updateComment: async () => null,
+      },
+    });
+    res = makeRes();
+    await errCtrl.createComment({ ...cReq, params: { postId: '10' }, body: { content: 'hi' } }, res, () => {});
+    assert.equal(res.statusCode, 409);
+
+    let forwardedCount = 0;
+    await errCtrl.listPosts(cReq, makeRes(), () => { forwardedCount++; });
+    await errCtrl.sharePost(cReq, makeRes(), () => { forwardedCount++; });
+    await errCtrl.getSavedPosts(cReq, makeRes(), () => { forwardedCount++; });
+    await errCtrl.toggleSavePost(cReq, makeRes(), () => { forwardedCount++; });
+    await errCtrl.togglePinPost(cReq, makeRes(), () => { forwardedCount++; });
+    assert.equal(forwardedCount, 5);
   });
 });

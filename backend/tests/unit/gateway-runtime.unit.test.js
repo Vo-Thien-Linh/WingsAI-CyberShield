@@ -4,6 +4,7 @@ import net from 'node:net';
 import {Readable,Writable} from 'node:stream';
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
 import gateway from '../../../gateway/server.js';
+import { applyCorsHeaders, applySecurityHeaders, getAllowedOrigins } from '../../../gateway/src/security.js';
 const handler=gateway.listeners('request')[0];
 function request(url,method='GET',extraHeaders={}) {const req=Readable.from(method==='POST'?['payload']:[]);Object.assign(req,{url,method,headers:{host:'gateway.local',authorization:'Bearer test',origin:'http://localhost:5173',...extraHeaders}});return req;}
 function response(){const chunks=[];const res=new Writable({write(chunk,_encoding,done){chunks.push(chunk.toString());done();}});res.headers={};res.setHeader=(name,value)=>{res.headers[name]=value;};res.getHeader=(name)=>res.headers[name];res.removeHeader=(name)=>{delete res.headers[name];};res.writeHead=(status,headers={})=>{res.status=status;res.headersSent=true;Object.assign(res.headers,headers);};res.body=()=>chunks.join('');return res;}
@@ -22,3 +23,20 @@ test('WebSocket upgrade serializes the original handshake and forwards buffered 
 test('synchronous upgrade connection failures close the client',()=>{vi.spyOn(net,'connect').mockImplementation(()=>{throw Error('invalid endpoint');});const client=new EventEmitter();client.destroy=vi.fn();gateway.emit('upgrade',{url:'/api/livestreams/ws/l1/u1'},client,Buffer.alloc(0));expect(client.destroy).toHaveBeenCalledOnce();});
 test('gateway process handlers distinguish dropped sockets from unexpected failures',()=>{const uncaught=process.listeners('uncaughtException').at(-1),rejection=process.listeners('unhandledRejection').at(-1);const warn=vi.spyOn(console,'warn'),error=vi.spyOn(console,'error');uncaught(Object.assign(Error('reset'),{code:'ECONNRESET'}));uncaught(Object.assign(Error('pipe'),{code:'EPIPE'}));uncaught(Error('unexpected'));rejection('rejected');expect(warn).toHaveBeenCalledTimes(3);expect(error).toHaveBeenCalledWith('[Gateway Uncaught Exception]:',expect.objectContaining({message:'unexpected'}));expect(warn).toHaveBeenCalledWith('⚠️ [Gateway Unhandled Rejection]:','rejected');});
 test('WebSocket proxy error logs unexpected errors and always closes the client',()=>{const upstream=new EventEmitter();upstream.write=vi.fn();upstream.pipe=vi.fn();const client=new EventEmitter();client.pipe=vi.fn();client.destroy=vi.fn();vi.spyOn(net,'connect').mockImplementation((_port,_host,connected)=>{queueMicrotask(connected);return upstream;});gateway.emit('upgrade',{url:'/api/v1/messages/ws/u1',method:'GET',httpVersion:'1.1',headers:{}},client,Buffer.alloc(0));upstream.emit('error',Object.assign(Error('reset'),{code:'ECONNRESET'}));upstream.emit('error',Error('unexpected'));expect(client.destroy).toHaveBeenCalledTimes(2);expect(console.error).toHaveBeenCalledWith('[Gateway WebSocket Error]:','unexpected');});
+test('gateway security helpers cover CORS allowlist, production default, headers and preflight rejection',()=>{
+  expect(getAllowedOrigins({ CORS_ALLOWED_ORIGINS: ' https://wings.vn , http://localhost:5173 ' })).toEqual(['https://wings.vn', 'http://localhost:5173']);
+  expect(getAllowedOrigins({ NODE_ENV: 'production' })).toEqual([]);
+  expect(getAllowedOrigins({ NODE_ENV: 'development' })).toEqual(['http://localhost:5173', 'http://127.0.0.1:5173']);
+  expect(getAllowedOrigins({})).toEqual(['http://localhost:5173', 'http://127.0.0.1:5173']);
+
+  const resNoOrigin = response();
+  applySecurityHeaders(resNoOrigin);
+  applyCorsHeaders({ headers: {} }, resNoOrigin);
+  expect(resNoOrigin.headers['X-Frame-Options']).toBe('DENY');
+  expect(resNoOrigin.headers['Access-Control-Allow-Origin']).toBeUndefined();
+
+  const resBlocked = response();
+  handler(request('/api/posts', 'OPTIONS', { origin: 'https://evil.example' }), resBlocked);
+  expect(resBlocked.status).toBe(403);
+  expect(resBlocked.headers['Access-Control-Allow-Origin']).toBeUndefined();
+});

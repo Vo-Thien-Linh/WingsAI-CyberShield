@@ -2,6 +2,7 @@ import http from 'node:http';
 import net from 'node:net';
 import {afterAll,beforeAll,expect,test,vi} from 'vitest';
 import request from 'supertest';
+import { getAllowedOrigins } from '../../gateway/src/security.js';
 let gateway,upstream;
 const received=[];
 beforeAll(async()=>{
@@ -16,7 +17,21 @@ beforeAll(async()=>{
 afterAll(async()=>{if(gateway){gateway.closeAllConnections();await new Promise(resolve=>gateway.close(resolve));}if(upstream?.listening){upstream.closeAllConnections();await new Promise(resolve=>upstream.close(resolve));}vi.unstubAllEnvs();});
 test.each(['/api/posts','/api/users','/api/groups','/api/reports','/api/appeals','/api/notifications','/api/v1/auth','/api/v1/messages','/api/v1/livestreams','/api/v1/moderate'])('gateway forwards real HTTP requests for %s',async path=>{const response=await request(gateway).post(path+'?page=2').set('Authorization','Bearer gateway-test').send({message:'Tiếng Việt'});expect(response.status).toBe(201);expect(response.headers['x-upstream']).toBe('real-http');expect(JSON.parse(response.body.body)).toEqual({message:'Tiếng Việt'});expect(received.at(-1)).toMatchObject({url:path+'?page=2',headers:expect.objectContaining({authorization:'Bearer gateway-test','x-forwarded-proto':'http'})});});
 test('gateway health contacts all six actual local HTTP endpoints',async()=>{const response=await request(gateway).get('/api/gateway/health');expect(response.status).toBe(200);expect(response.body.services).toHaveLength(6);expect(response.body.services.every(service=>service.status==='UP')).toBe(true);});
-test('gateway returns inventory, CORS preflight and unknown-route contracts',async()=>{expect((await request(gateway).get('/api/gateway/routes')).body.routes.length).toBeGreaterThan(10);expect((await request(gateway).options('/api/posts')).status).toBe(204);expect((await request(gateway).get('/unowned')).status).toBe(404);});
+test('gateway returns inventory, CORS preflight and unknown-route contracts',async()=>{
+  expect((await request(gateway).get('/api/gateway/routes')).body.routes.length).toBeGreaterThan(10);
+  expect((await request(gateway).options('/api/posts')).status).toBe(204);
+  const allowedPreflight = await request(gateway).options('/api/posts').set('Origin', 'http://localhost:5173');
+  expect(allowedPreflight.status).toBe(204);
+  expect(allowedPreflight.headers['access-control-allow-origin']).toBe('http://localhost:5173');
+  expect(allowedPreflight.headers.vary).toContain('Origin');
+  const blockedPreflight = await request(gateway).options('/api/posts').set('Origin', 'https://evil.example');
+  expect(blockedPreflight.status).toBe(403);
+  expect(blockedPreflight.headers['access-control-allow-origin']).toBeUndefined();
+  expect(getAllowedOrigins({ CORS_ALLOWED_ORIGINS: 'https://wings.vn, http://localhost:5173' })).toEqual(['https://wings.vn', 'http://localhost:5173']);
+  expect(getAllowedOrigins({ NODE_ENV: 'production' })).toEqual([]);
+  expect(getAllowedOrigins({})).toEqual(['http://localhost:5173', 'http://127.0.0.1:5173']);
+  expect((await request(gateway).get('/unowned')).status).toBe(404);
+});
 test('gateway transports an actual TCP WebSocket upgrade handshake to its owner',async()=>{
   const data=await new Promise((resolve,reject)=>{const socket=net.connect(gateway.address().port,'127.0.0.1',()=>{socket.write('GET /api/v1/messages/ws/test-user HTTP/1.1\r\nHost: localhost\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');});let result='';socket.on('data',chunk=>{result+=chunk;});socket.on('end',()=>{socket.destroy();resolve(result);});socket.on('error',reject);socket.setTimeout(3000,()=>{socket.destroy();reject(Error('Upgrade timed out'));});});
   expect(data).toContain('101 Switching Protocols');expect(data).toContain('upgraded');expect(received.at(-1)).toMatchObject({url:'/api/v1/messages/ws/test-user',upgrade:true});

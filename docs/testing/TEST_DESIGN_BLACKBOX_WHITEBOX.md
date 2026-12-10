@@ -6,7 +6,7 @@
 **Tài liệu liên quan:**
 - Kế hoạch kiểm thử và ma trận truy vết (RTM): [`docs/testing/TEST_PLAN_AND_RTM.md`](./TEST_PLAN_AND_RTM.md)
 - Sổ quản lý test case và báo cáo lỗi (253 TCs / 25 Bugs): [`docs/testing/WINGS_Test_Cases_and_Bug_Report.xlsx`](./WINGS_Test_Cases_and_Bug_Report.xlsx)
-- Báo cáo tổng kết kiểm thử: [`docs/testing/TEST_SUMMARY_REPORT.md`](./TEST_SUMMARY_REPORT.md)
+- Báo cáo tổng kết kiểm thử: [`docs/testing/TEST_SUMMARY_REPORT.xlsx`](./TEST_SUMMARY_REPORT.xlsx)
 
 ---
 
