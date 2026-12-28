@@ -255,7 +255,7 @@ describe('MessagesView, LiveStreamModal, CreateLiveStreamModal & MeshCallManager
     await act(async () => { fireEvent.submit(liveInput.closest('form')); });
 
     // Trigger reaction & polling check for ENDED
-    const heartBtn = screen.queryByText('❤️');
+    const heartBtn = screen.queryByRole('button', { name: 'Thả biểu tượng ❤️' });
     if (heartBtn) fireEvent.click(heartBtn);
     await act(async () => { vi.advanceTimersByTime(3200); });
   });

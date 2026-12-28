@@ -23,6 +23,20 @@ async function ensureSavedPostsTable(pool) {
 }
 
 let postPinColumnsEnsured = false;
+const imageAttachmentColumns = new WeakMap();
+async function ensureImageAttachmentColumn(pool) {
+  if (!imageAttachmentColumns.has(pool)) {
+    const pending = (async () => {
+      const result = await pool.query("SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'posts' AND column_name = 'image_attachments'");
+      if (!result.rows.length) {
+        await pool.query('ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_attachments JSONB DEFAULT NULL');
+      }
+    })();
+    imageAttachmentColumns.set(pool, pending);
+    pending.catch(() => imageAttachmentColumns.delete(pool));
+  }
+  return imageAttachmentColumns.get(pool);
+}
 async function ensurePostPinColumns(pool) {
   if (postPinColumnsEnsured || !pool || typeof pool.query !== 'function') return;
   postPinColumnsEnsured = true;
@@ -42,6 +56,7 @@ export const postSelect = `
     p.author_id,
     p.content,
     p.image_url,
+    to_jsonb(p)->'image_attachments' AS image_attachments,
     p.media_type,
     p.video_url,
     p.video_thumbnail_url,
@@ -295,6 +310,7 @@ export function createPostRepository({ pool }) {
       authorId,
       content,
       imageUrl,
+      imageAttachments,
       imageModeration,
       privacy,
       mediaType = null,
@@ -319,6 +335,9 @@ export function createPostRepository({ pool }) {
                      : 'Safe';
       const videoScores = videoModeration?.scores || videoModeration?.images?.[0]?.scores || {};
 
+      if (imageAttachments?.length > 1) {
+        await ensureImageAttachmentColumn(pool);
+      }
       const result = await runPostTransaction(pool, async (db) => {
         const insertResult = await db.query(
           `INSERT INTO posts (author_id, content, image_url, media_type, video_url, video_thumbnail_url,
@@ -347,6 +366,9 @@ export function createPostRepository({ pool }) {
             imageModeration?.thresholds || null,
             aiLabel, aiConfidence, aiStatus]
         );
+        if (imageAttachments?.length > 1) {
+          await db.query('UPDATE posts SET image_attachments = $2::jsonb WHERE id = $1', [insertResult.rows[0].id, JSON.stringify(imageAttachments)]);
+        }
         await replacePostHashtags(db, insertResult.rows[0].id, content, { clearExisting: false });
         return insertResult;
       });
@@ -363,6 +385,7 @@ export function createPostRepository({ pool }) {
         author_id: authorId,
         content,
         image_url: imageUrl,
+        image_attachments: imageAttachments || null,
         media_type: mediaType,
         video_url: videoUrl,
         video_thumbnail_url: videoThumbnailUrl,
@@ -463,7 +486,7 @@ export function createPostRepository({ pool }) {
       // Nếu là bài chia sẻ, lấy thêm thông tin bài gốc
       if (post && post.original_post_id) {
         const originalResult = await pool.query(
-          `SELECT p.id, p.content, p.image_url, p.created_at, p.ai_status,
+          `SELECT p.id, p.content, p.image_url, to_jsonb(p)->'image_attachments' AS image_attachments, p.image_moderation_status, p.created_at, p.ai_status,
                   p.likes_count, p.comments_count, p.shares_count,
                   u.id AS author_id, u.full_name, u.username, u.avatar_url
            FROM posts p
@@ -488,7 +511,7 @@ export function createPostRepository({ pool }) {
       return result.rows[0] || null;
     },
 
-    async updatePost({ postId, authorId, content, imageUrl, imageModeration, aiStatus, aiLabel, aiConfidence }) {
+    async updatePost({ postId, authorId, content, imageUrl, imageAttachments, imageModeration, aiStatus, aiLabel, aiConfidence }) {
       const moderationFields = imageModeration ? `,
          image_moderation_status = $5,
          image_moderation_label = $6,
@@ -508,9 +531,9 @@ export function createPostRepository({ pool }) {
         values.push(
           imageModeration?.decision || null,
           imageModeration?.label || null,
-          imageModeration?.images?.[0]?.scores?.safe ?? null,
-          imageModeration?.images?.[0]?.scores?.nsfw ?? null,
-          imageModeration?.images?.[0]?.scores?.violence ?? null,
+          imageModeration?.scores?.safe ?? imageModeration?.images?.[0]?.scores?.safe ?? null,
+          imageModeration?.scores?.nsfw ?? imageModeration?.images?.[0]?.scores?.nsfw ?? null,
+          imageModeration?.scores?.violence ?? imageModeration?.images?.[0]?.scores?.violence ?? null,
           imageModeration?.thresholds || null
         );
       }
@@ -532,6 +555,9 @@ export function createPostRepository({ pool }) {
       const shouldAutoUnpin = aiStatus === 'hidden' || ['pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending', 'rejected_final'].includes(imageModeration?.decision);
       const pinResetFields = shouldAutoUnpin ? `, is_pinned = FALSE, pinned_at = NULL` : '';
 
+      if (imageAttachments !== undefined) {
+        await ensureImageAttachmentColumn(pool);
+      }
       const result = await runPostTransaction(pool, async (db) => {
         const updateResult = await db.query(
           `UPDATE posts
@@ -542,6 +568,9 @@ export function createPostRepository({ pool }) {
           values
         );
         if (updateResult.rows[0]) {
+          if (imageAttachments !== undefined) {
+            await db.query('UPDATE posts SET image_attachments = $2::jsonb WHERE id = $1', [postId, imageAttachments.length ? JSON.stringify(imageAttachments) : null]);
+          }
           await replacePostHashtags(db, updateResult.rows[0].id, content);
         }
         return updateResult;
@@ -807,7 +836,7 @@ export function createPostRepository({ pool }) {
 
       if (originalPostIds.length > 0) {
         const originalPostsResult = await pool.query(
-          `SELECT p.id, p.content, p.image_url, p.created_at, p.ai_status,
+          `SELECT p.id, p.content, p.image_url, to_jsonb(p)->'image_attachments' AS image_attachments, p.image_moderation_status, p.created_at, p.ai_status,
                   p.likes_count, p.comments_count, p.shares_count,
                   u.id AS author_id, u.full_name, u.username, u.avatar_url
            FROM posts p
@@ -973,7 +1002,7 @@ export function createPostRepository({ pool }) {
 
       if (originalPostIds.length > 0) {
         const originalPostsResult = await pool.query(
-          `SELECT p.id, p.content, p.image_url, p.created_at, p.ai_status,
+          `SELECT p.id, p.content, p.image_url, to_jsonb(p)->'image_attachments' AS image_attachments, p.image_moderation_status, p.created_at, p.ai_status,
                   p.likes_count, p.comments_count, p.shares_count,
                   u.id AS author_id, u.full_name, u.username, u.avatar_url
            FROM posts p

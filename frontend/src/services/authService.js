@@ -33,15 +33,21 @@ function isJwtTokenExpired(token) {
 export const authService = {
   // Kiểm tra trạng thái máy chủ FastAPI đã sẵn sàng chưa
   checkHealth: async () => {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 4500);
     try {
       const fastApiRoot = API_ROOT;
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
       const res = await fetch(`${fastApiRoot}/api/health`, { signal: controller.signal });
-      clearTimeout(timeoutId);
-      return res.ok;
+      if (!res.ok) return false;
+      const health = await res.json();
+      if (Array.isArray(health.services)) {
+        return health.services.some((service) => service.port === 8000 && service.status === 'UP');
+      }
+      return true;
     } catch {
       return false;
+    } finally {
+      clearTimeout(timeoutId);
     }
   },
 
@@ -244,7 +250,10 @@ export const authService = {
   },
 
   // ĐĂNG KÝ TÀI KHOẢN MỚI
-  register: async ({ fullName, email, phone, password, confirmPassword }) => {
+  register: async ({ fullName, email, phone, password, confirmPassword, termsAccepted }) => {
+    if (termsAccepted !== true) {
+      throw new Error('Vui lòng đồng ý điều khoản sử dụng trước khi đăng ký.');
+    }
     // 1. Kiểm tra thiếu trường
     if (!fullName || !email || !phone || !password || !confirmPassword) {
       throw new Error("Vui lòng điền đầy đủ tất cả các trường bắt buộc");
@@ -293,7 +302,8 @@ export const authService = {
           email: email.trim(),
           phone: phone.trim(),
           password: password,
-          confirm_password: confirmPassword
+          confirm_password: confirmPassword,
+          terms_accepted: true
         }),
         signal: regController.signal
       });

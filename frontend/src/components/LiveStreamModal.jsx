@@ -1,8 +1,9 @@
+import { isLiveCameraOffRemembered, rememberLiveCameraOff, isLiveMicOffRemembered, rememberLiveMicOff } from '../utils/liveCameraPreference';
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   Video, VideoOff, Mic, MicOff, PhoneOff, Users, ShieldAlert,
   Send, Heart, AlertTriangle, Radio, Sparkles, MessageSquare,
-  Eye, X, ShieldCheck, Flag, Volume2, VolumeX, RefreshCw, Smile
+  Eye, X, ShieldCheck, Flag, Volume2, VolumeX, RefreshCw, Smile, Maximize2, Minimize2
 } from 'lucide-react';
 import { DEFAULT_AVATAR } from '../constants/defaults';
 import { livestreamService } from '../services/livestreamService';
@@ -99,6 +100,19 @@ export default function LiveStreamModal({
     (currentUser?.id && session?.streamer_id && String(session.streamer_id) === String(currentUser.id))
   );
   const effectiveMode = isHostStreamer ? 'broadcast' : 'view';
+  const [isExpanded, setIsExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setIsExpanded(false);
+      return;
+    }
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
 
   const [localStream, setLocalStream] = useState(initialStream);
   const [remoteStream, setRemoteStream] = useState(null);
@@ -109,13 +123,36 @@ export default function LiveStreamModal({
   const [hasCamera, setHasCamera] = useState(true);
   const [hasMic, setHasMic] = useState(true);
   const [cameraError, setCameraError] = useState(null);
-  const [isMuted, setIsMuted] = useState(false);
-  const [isVideoOff, setIsVideoOff] = useState(false);
+  const [isMuted, setIsMuted] = useState(isLiveMicOffRemembered);
+  const [isVideoOff, setIsVideoOff] = useState(isLiveCameraOffRemembered);
   const [viewerCount, setViewerCount] = useState(session?.viewer_count || 1);
   const [comments, setComments] = useState([]);
   const [inputComment, setInputComment] = useState('');
   const [nudgeAlert, setNudgeAlert] = useState(null);
+  const nudgeTimerRef = useRef(null);
   const [floatingReactions, setFloatingReactions] = useState([]);
+  const reactionTimers = useRef(new Set());
+  const reactionSequence = useRef(0);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setLocalStream(null);
+      localStreamRef.current = null;
+      rawCameraStreamRef.current = null;
+      return;
+    }
+    const timers = reactionTimers.current;
+    return () => {
+      timers.forEach(clearTimeout);
+      timers.clear();
+      clearTimeout(nudgeTimerRef.current);
+      cameraRequestGenerationRef.current += 1;
+      cameraTogglePendingRef.current = false;
+      micTogglePendingRef.current = false;
+      ownedBroadcastStreamRef.current?.getTracks().forEach((track) => track.stop());
+      ownedBroadcastStreamRef.current = null;
+    };
+  }, [isOpen, session?.id]);
   const [isTerminated, setIsTerminated] = useState(session?.status === 'TERMINATED_FOR_VIOLATION');
   const [terminationReason, setTerminationReason] = useState(session?.termination_reason || '');
   const [isStreamEnded, setIsStreamEnded] = useState(
@@ -159,6 +196,12 @@ export default function LiveStreamModal({
   const viewerPcRef = useRef(null);
   const streamerPcsRef = useRef({});
   const localStreamRef = useRef(null);
+  const ownedBroadcastStreamRef = useRef(null);
+  const videoOffRef = useRef(isVideoOff);
+  videoOffRef.current = isVideoOff;
+  const cameraTogglePendingRef = useRef(false);
+  const micTogglePendingRef = useRef(false);
+  const cameraRequestGenerationRef = useRef(0);
   const viewerPendingCandidatesRef = useRef([]);
   const streamerPendingCandidatesRef = useRef({});
   const lastRequestTimeRef = useRef(0);
@@ -170,8 +213,20 @@ export default function LiveStreamModal({
       rawCameraStreamRef.current = initialStream;
       localStreamRef.current = initialStream;
       setLocalStream(initialStream);
-      setHasCamera(initialStream.getVideoTracks().length > 0);
-      setHasMic(initialStream.getAudioTracks().length > 0);
+      const videoTracks = initialStream.getVideoTracks();
+      if (effectiveMode === 'broadcast' && isLiveCameraOffRemembered()) {
+        videoTracks.forEach((track) => { track.enabled = false; });
+      }
+      const audioTracks = initialStream.getAudioTracks();
+      if (effectiveMode === 'broadcast' && isLiveMicOffRemembered()) {
+        audioTracks.forEach((track) => { track.enabled = false; });
+      }
+      setHasCamera(videoTracks.length > 0);
+      setHasMic(audioTracks.length > 0);
+      if (effectiveMode === 'broadcast') {
+        setIsVideoOff(!videoTracks.some((track) => track.enabled && track.readyState !== 'ended'));
+        setIsMuted(!audioTracks.some((track) => track.enabled && track.readyState !== 'ended'));
+      }
       setCameraError(null);
       if (effectiveMode === 'view') {
         setRemoteStream(initialStream);
@@ -222,6 +277,25 @@ export default function LiveStreamModal({
     }));
     stopRemoteStream();
   }, [session?.streamer_name, stopRemoteStream]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setIsStreamEnded(session?.status === 'ENDED' || Boolean(session?.ended_at));
+    setIsTerminated(session?.status === 'TERMINATED_FOR_VIOLATION');
+    setTerminationReason(session?.termination_reason || '');
+    setStreamEndedInfo({
+      message: session?.status === 'ENDED' ? 'Buổi phát trực tiếp đã kết thúc' : '',
+      endedAt: session?.ended_at || null,
+      streamerName: session?.streamer_name || 'Người phát sóng'
+    });
+    setFloatingReactions([]);
+    setShowInteractiveStickers(false);
+    setShowStickerDrawer(false);
+    setNudgeAlert(null);
+    setComments([]);
+    setInputComment('');
+    setViewerCount(session?.viewer_count || 1);
+  }, [isOpen, session?.id]);
 
   // Đồng bộ trạng thái kết thúc hoặc vi phạm từ props session
   useEffect(() => {
@@ -292,10 +366,35 @@ export default function LiveStreamModal({
 
   // Khởi động Camera/Mic nếu là người phát và chưa có stream sẵn (chuẩn HD 540p 30fps siêu mượt, không lag)
   useEffect(() => {
-    if (!isOpen || effectiveMode !== 'broadcast' || localStream) return;
+    if (!isOpen || effectiveMode !== 'broadcast' || localStream || initialStream) return;
 
     let isMounted = true;
     const acquireMedia = async () => {
+      const cameraOff = isLiveCameraOffRemembered();
+      const micOff = isLiveMicOffRemembered();
+      setIsVideoOff(cameraOff);
+      setIsMuted(micOff);
+      if (cameraOff) {
+        let stream;
+        try {
+          stream = micOff ? new MediaStream() : await navigator.mediaDevices.getUserMedia({ video: false, audio: true });
+        } catch {
+          stream = new MediaStream();
+        }
+        if (!isMounted) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        ownedBroadcastStreamRef.current = stream;
+        rawCameraStreamRef.current = stream;
+        localStreamRef.current = stream;
+        setLocalStream(stream);
+        setHasCamera(false);
+        setHasMic(stream.getAudioTracks().length > 0);
+        setIsMuted(stream.getAudioTracks().length === 0);
+        setCameraError(null);
+        return;
+      }
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: {
@@ -304,21 +403,28 @@ export default function LiveStreamModal({
             frameRate: { ideal: 30, max: 30 },
             facingMode: 'user'
           },
-          audio: {
+          audio: micOff ? false : {
             echoCancellation: true,
             noiseSuppression: true,
             autoGainControl: true
           }
         });
+        if (!isMounted) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         if (isMounted) {
+          ownedBroadcastStreamRef.current = stream;
           rawCameraStreamRef.current = stream;
           localStreamRef.current = stream;
           setLocalStream(stream);
           setHasCamera(true);
-          setHasMic(true);
+          setHasMic(!micOff && stream.getAudioTracks().length > 0);
+          setIsMuted(micOff || stream.getAudioTracks().length === 0);
           setCameraError(null);
         }
       } catch (err1) {
+        if (!isMounted) return;
         console.warn('Lỗi lấy cả camera và mic, thử lấy chỉ video:', err1);
         try {
           const videoOnly = await navigator.mediaDevices.getUserMedia({
@@ -330,12 +436,18 @@ export default function LiveStreamModal({
             },
             audio: false
           });
+          if (!isMounted) {
+            videoOnly.getTracks().forEach((track) => track.stop());
+            return;
+          }
           if (isMounted) {
+            ownedBroadcastStreamRef.current = videoOnly;
             rawCameraStreamRef.current = videoOnly;
             localStreamRef.current = videoOnly;
             setLocalStream(videoOnly);
             setHasCamera(true);
             setHasMic(false);
+            setIsMuted(true);
             setCameraError(null);
           }
         } catch (err2) {
@@ -343,11 +455,13 @@ export default function LiveStreamModal({
           if (isMounted) {
             try {
               const synthetic = createSyntheticBroadcastStream(session?.title || 'Phòng phát trực tiếp');
+              ownedBroadcastStreamRef.current = synthetic;
               rawCameraStreamRef.current = synthetic;
               localStreamRef.current = synthetic;
               setLocalStream(synthetic);
               setHasCamera(true);
               setHasMic(false);
+              setIsMuted(true);
               setCameraError(null);
             } catch {
               setHasCamera(false);
@@ -363,19 +477,24 @@ export default function LiveStreamModal({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, effectiveMode, localStream]);
+  }, [isOpen, effectiveMode, localStream, initialStream]);
 
-  // Đảm bảo gắn srcObject vào video element ngay khi stream hoặc ref sẵn sàng
+  // Gắn lại video sau khi bật camera, kể cả khi MediaStream vẫn giữ nguyên đối tượng.
   useEffect(() => {
-    if (videoRef.current && localStream) {
-      if (videoRef.current.srcObject !== localStream) {
-        videoRef.current.srcObject = localStream;
-      }
-      videoRef.current.play().catch((err) => {
-        console.warn('Autoplay video stream:', err);
-      });
+    const video = videoRef.current;
+    if (video && localStream && !isVideoOff) {
+      const resumePlayback = () => {
+        video.play()?.catch((err) => {
+          if (err.name !== 'AbortError') console.warn('Autoplay video stream:', err);
+        });
+      };
+      video.addEventListener('loadedmetadata', resumePlayback);
+      video.srcObject = null;
+      video.srcObject = localStream;
+      resumePlayback();
+      return () => video.removeEventListener('loadedmetadata', resumePlayback);
     }
-  }, [localStream]);
+  }, [localStream, isVideoOff, isOpen, isStreamEnded, isTerminated]);
 
   // Gắn luồng video nhận được vào video element của người xem
   useEffect(() => {
@@ -457,6 +576,13 @@ export default function LiveStreamModal({
         }
       });
 
+      if (!currentStream.getAudioTracks().length && pc.addTransceiver) {
+        pc.addTransceiver('audio', { direction: 'sendonly' });
+      }
+      if (!currentStream.getVideoTracks().length && pc.addTransceiver) {
+        pc.addTransceiver('video', { direction: 'sendonly' });
+      }
+
       pc.onicecandidate = (event) => {
         if (event.candidate && wsRef.current?.readyState === WebSocket.OPEN) {
           wsRef.current.send(JSON.stringify({
@@ -485,6 +611,7 @@ export default function LiveStreamModal({
         wsRef.current.send(JSON.stringify({
           type: 'STREAM_OFFER',
           offer: { type: offer.type, sdp },
+          isVideoOff: videoOffRef.current,
           target_user_id: vId
         }));
       }
@@ -715,6 +842,7 @@ export default function LiveStreamModal({
             }
           } else if (data.type === 'STREAM_OFFER') {
             if (effectiveMode === 'view') {
+              if (data.isVideoOff !== undefined) setStreamerIsVideoOff(data.isVideoOff);
               handleReceiveOffer(data.offer, data.from_user_id || session?.streamer_id);
             }
           } else if (data.type === 'STREAM_ANSWER') {
@@ -748,10 +876,14 @@ export default function LiveStreamModal({
           } else if (data.type === 'NEW_LIVE_COMMENT') {
             setComments((prev) => [...prev, data]);
           } else if (data.type === 'CHAT_MODERATION_ALERT') {
-            setNudgeAlert(data.message || 'Bình luận chứa ngôn từ không phù hợp đã bị ẩn.');
-            setTimeout(() => setNudgeAlert(null), 5000);
+            setNudgeAlert({
+              message: data.message || 'Bình luận chứa ngôn từ không phù hợp đã bị ẩn.',
+              label: data.label || null
+            });
+            clearTimeout(nudgeTimerRef.current);
+            nudgeTimerRef.current = setTimeout(() => setNudgeAlert(null), 5000);
           } else if (data.type === 'FLOATING_REACTION') {
-            triggerFloatingReaction(data.reaction || '❤️');
+            if (String(data.user_id) !== String(currentUser?.id)) triggerFloatingReaction(data.reaction || '❤️');
           } else if (data.type === 'STREAM_TERMINATED') {
             setIsTerminated(true);
             setTerminationReason(data.reason || 'Vi phạm tiêu chuẩn cộng đồng');
@@ -790,32 +922,37 @@ export default function LiveStreamModal({
   }, [comments]);
 
   const triggerFloatingReaction = (emoji) => {
-    const createBubble = (delay = 0, scaleMultiplier = 1) => {
-      const id = Date.now() + Math.random();
-      const animationType = Math.floor(Math.random() * 3) + 1; // 1, 2, hoặc 3 cho các quỹ đạo uốn lượn phong phú
-      // Tỏa ra tự nhiên từ khu vực các nút reaction (dưới bên phải) và lan tỏa bồng bềnh lên toàn màn hình
-      const rightOffset = Math.floor(Math.random() * 58) + 5; // 5% đến 63% từ mép phải
-      const baseSize = Math.floor(Math.random() * 14) + 34; // 34px đến 48px
-      const size = Math.round(baseSize * scaleMultiplier);
-      const duration = (2.6 + Math.random() * 0.8).toFixed(2); // 2.6s đến 3.4s
-
-      setTimeout(() => {
-        setFloatingReactions((prev) => [
-          ...prev.slice(-45),
-          { id, emoji, right: rightOffset, size, animationType, duration }
-        ]);
-
-        setTimeout(() => {
-          setFloatingReactions((prev) => prev.filter((r) => r.id !== id));
-        }, 3600);
-      }, delay);
+    const createBubble = (delay = 0, scale = 1) => {
+      const bubble = {
+        id: ++reactionSequence.current,
+        emoji,
+        right: 4 + Math.random() * 86,
+        size: Math.round((34 + Math.random() * 14) * scale),
+        animationType: Math.floor(Math.random() * 3) + 1,
+        duration: (4.5 + Math.random() * 0.8).toFixed(2)
+      };
+      const show = () => {
+        setFloatingReactions((prev) => [...prev.slice(-45), bubble]);
+        const removeTimer = setTimeout(() => {
+          setFloatingReactions((prev) => prev.filter((r) => r.id !== bubble.id));
+          reactionTimers.current.delete(removeTimer);
+        }, 5400);
+        reactionTimers.current.add(removeTimer);
+      };
+      if (!delay) {
+        show();
+      } else {
+        const timer = setTimeout(() => {
+          reactionTimers.current.delete(timer);
+          show();
+        }, delay);
+        reactionTimers.current.add(timer);
+      }
     };
 
     createBubble(0, 1.1);
-    // 50% cơ hội xuất hiện thêm 1 bong bóng nhỏ bay kèm tăng hiệu ứng bồng bềnh như TikTok Live
-    if (Math.random() > 0.5) {
-      createBubble(120, 0.85);
-    }
+    createBubble(150, 0.9);
+    createBubble(300, 1);
   };
 
   const handleSendReaction = (emoji = '❤️') => {
@@ -843,10 +980,17 @@ export default function LiveStreamModal({
       // Gửi trực tiếp tới API REST thật để lưu CSDL và kiểm duyệt AI thật
       try {
         const savedComment = await livestreamService.postComment(session.id, content);
-        setComments((prev) => [...prev, savedComment]);
+        if (savedComment.is_blocked) {
+          setNudgeAlert({ message: 'Bình luận của bạn đã bị chặn do vi phạm tiêu chuẩn cộng đồng.', label: savedComment.moderation_label || null });
+          clearTimeout(nudgeTimerRef.current);
+          nudgeTimerRef.current = setTimeout(() => setNudgeAlert(null), 5000);
+        } else {
+          setComments((prev) => [...prev, savedComment]);
+        }
       } catch (err) {
-        setNudgeAlert(err.message || 'Bình luận vi phạm tiêu chuẩn an toàn mạng');
-        setTimeout(() => setNudgeAlert(null), 5000);
+        setNudgeAlert({ message: err.message || 'Không thể gửi bình luận.', label: null });
+        clearTimeout(nudgeTimerRef.current);
+        nudgeTimerRef.current = setTimeout(() => setNudgeAlert(null), 5000);
       }
     }
   };
@@ -923,52 +1067,131 @@ export default function LiveStreamModal({
     }
   };
 
-  const toggleMic = () => {
-    if (localStream) {
-      localStream.getAudioTracks().forEach((track) => {
-        track.enabled = isMuted;
-      });
-      const newMuted = !isMuted;
-      setIsMuted(newMuted);
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({
-          type: 'STREAMER_STATUS',
-          isMuted: newMuted,
-          isVideoOff
-        }));
+  const toggleMic = async () => {
+    if (!localStream || micTogglePendingRef.current) return;
+    const rawStream = rawCameraStreamRef.current || localStream;
+    const tracks = new Set([...localStream.getAudioTracks(), ...rawStream.getAudioTracks()]);
+    const nextMuted = !isMuted;
+    if (!nextMuted && ![...tracks].some((track) => track.readyState !== 'ended' && !track.muted)) {
+      micTogglePendingRef.current = true;
+      const generation = cameraRequestGenerationRef.current;
+      try {
+        const acquired = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        if (generation !== cameraRequestGenerationRef.current) {
+          acquired.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        const track = acquired.getAudioTracks()[0];
+        if (!track) {
+          acquired.getTracks().forEach((item) => item.stop());
+          throw new Error('Không tìm thấy micro');
+        }
+        tracks.forEach((old) => {
+          localStream.removeTrack(old);
+          if (rawStream !== localStream) rawStream.removeTrack(old);
+          old.stop();
+        });
+        localStream.addTrack(track);
+        if (rawStream !== localStream) rawStream.addTrack(track);
+        for (const pc of Object.values(streamerPcsRef.current)) {
+          if (pc.signalingState === 'closed') continue;
+          const sender = pc.getSenders().find((item) => item.track?.kind === 'audio')
+            || pc.getTransceivers?.().find((item) => item.receiver?.track?.kind === 'audio')?.sender;
+          if (sender) await sender.replaceTrack(track).catch(() => {});
+          else if (pc.addTrack) pc.addTrack(track, localStream);
+        }
+        if (generation !== cameraRequestGenerationRef.current) return;
+        setHasMic(true);
+      } catch {
+        if (generation === cameraRequestGenerationRef.current) {
+          setNudgeAlert({ message: 'Không thể bật micro. Vui lòng kiểm tra quyền truy cập micro.', label: null });
+        }
+        return;
+      } finally {
+        micTogglePendingRef.current = false;
       }
+    } else {
+      tracks.forEach((track) => { track.enabled = !nextMuted; });
+    }
+    setIsMuted(nextMuted);
+    rememberLiveMicOff(nextMuted);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'STREAMER_STATUS', isMuted: nextMuted, isVideoOff }));
     }
   };
 
-  const toggleVideo = () => {
-    if (localStream) {
-      localStream.getVideoTracks().forEach((track) => {
-        track.enabled = isVideoOff;
-      });
-      const newVideoOff = !isVideoOff;
-      setIsVideoOff(newVideoOff);
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(JSON.stringify({
-          type: 'STREAMER_STATUS',
-          isMuted,
-          isVideoOff: newVideoOff
-        }));
+  const toggleVideo = async () => {
+    if (!localStream || cameraTogglePendingRef.current) return;
+    const nextOff = !isVideoOff;
+    const rawStream = rawCameraStreamRef.current || localStream;
+    const rawTrack = rawStream.getVideoTracks()[0];
+
+    if (!nextOff && (!rawTrack || rawTrack.readyState === 'ended' || rawTrack.muted)) {
+      cameraTogglePendingRef.current = true;
+      const generation = cameraRequestGenerationRef.current;
+      try {
+        const camera = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 960, max: 1280 }, height: { ideal: 540, max: 720 }, frameRate: { ideal: 30, max: 30 }, facingMode: 'user' },
+          audio: false
+        });
+        if (generation !== cameraRequestGenerationRef.current) {
+          camera.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        const newTrack = camera.getVideoTracks()[0];
+        if (!newTrack) throw new Error('Không tìm thấy track camera');
+        filterManagerRef.current?.destroy();
+        filterManagerRef.current = null;
+        setActiveFilterId('none');
+        const restored = new MediaStream([...rawStream.getAudioTracks(), newTrack]);
+        ownedBroadcastStreamRef.current = restored;
+        rawCameraStreamRef.current = restored;
+        localStreamRef.current = restored;
+        setLocalStream(restored);
+        for (const pc of Object.values(streamerPcsRef.current)) {
+          if (pc.signalingState === 'closed') continue;
+          const sender = pc.getSenders().find((item) => item.track?.kind === 'video')
+            || pc.getTransceivers?.().find((item) => item.receiver?.track?.kind === 'video')?.sender;
+          if (sender) await sender.replaceTrack(newTrack).catch((err) => console.warn('Không thể cập nhật video WebRTC:', err));
+        }
+        if (generation !== cameraRequestGenerationRef.current) return;
+        rawStream.getVideoTracks().forEach((track) => { if (track !== newTrack) track.stop(); });
+        setCameraError(null);
+        setHasCamera(true);
+      } catch (err) {
+        if (generation !== cameraRequestGenerationRef.current) return;
+        setCameraError('Không thể bật lại camera. Vui lòng kiểm tra quyền truy cập camera.');
+        setNudgeAlert({ message: 'Không thể bật lại camera. Vui lòng kiểm tra quyền truy cập camera.', label: null });
+        return;
+      } finally {
+        if (generation === cameraRequestGenerationRef.current) cameraTogglePendingRef.current = false;
       }
+    } else {
+      const tracks = new Set([...rawStream.getVideoTracks(), ...localStream.getVideoTracks()]);
+      tracks.forEach((track) => { track.enabled = !nextOff; });
+    }
+
+    setIsVideoOff(nextOff);
+    rememberLiveCameraOff(nextOff);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'STREAMER_STATUS', isMuted, isVideoOff: nextOff }));
     }
   };
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-0 sm:p-4 animate-fadeIn">
-      <div className="relative w-full max-w-6xl h-[100dvh] sm:h-[90vh] bg-slate-900 border-0 sm:border border-slate-800 rounded-none sm:rounded-3xl overflow-hidden shadow-2xl flex flex-col lg:flex-row">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/85 animate-fadeIn ${isExpanded ? 'p-0' : 'p-3 sm:p-4'}`}>
+      <div className={`relative flex w-full flex-col overflow-hidden bg-white dark:bg-slate-900 lg:flex-row ${isExpanded
+        ? 'h-[100dvh]'
+        : 'h-[85dvh] max-h-[760px] max-w-5xl rounded-2xl border border-slate-800 shadow-2xl'}`}>
         
         {/* KHUNG TRÁI: VIDEO STREAM CHÍNH */}
-        <div className="relative flex-1 bg-black flex flex-col justify-between overflow-hidden">
+        <div className="relative min-h-0 min-w-0 flex-1 bg-black flex flex-col justify-between overflow-hidden">
           
           {/* Header Video */}
-          <div className="absolute top-4 left-4 right-4 z-20 flex items-center justify-between pointer-events-auto">
-            <div className="flex items-center gap-3 bg-black/50 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-white/10">
+          <div className="absolute top-3 left-3 right-3 z-20 flex items-center justify-between gap-2 pointer-events-auto sm:top-4 sm:left-4 sm:right-4">
+            <div className="flex min-w-0 items-center gap-2 bg-black/50 backdrop-blur-md px-2.5 py-1.5 rounded-full border border-white/10 sm:gap-3 sm:px-3.5">
               {isStreamEnded ? (
                 <span id="live-stream-ended-badge" className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 text-xs font-bold uppercase tracking-wider border border-white/10">
                   <Radio className="w-3.5 h-3.5 text-slate-400" />
@@ -980,7 +1203,7 @@ export default function LiveStreamModal({
                   Trực tiếp
                 </span>
               )}
-              <span className="text-white text-sm font-semibold truncate max-w-[200px]">
+              <span className="min-w-0 max-w-[200px] truncate text-white text-sm font-semibold">
                 {session?.title || 'Phòng phát trực tiếp'}
               </span>
               <span className="flex items-center gap-1 text-slate-300 text-xs font-medium pl-2 border-l border-white/20">
@@ -989,14 +1212,25 @@ export default function LiveStreamModal({
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2">
               <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs rounded-full font-medium">
                 <ShieldCheck className="w-3.5 h-3.5" />
                 Kiểm duyệt AI tự động
               </div>
               <button
                 type="button"
+                onClick={() => setIsExpanded((expanded) => !expanded)}
+                title={isExpanded ? 'Thu nhỏ' : 'Phóng to'}
+                aria-label={isExpanded ? 'Thu nhỏ livestream' : 'Phóng to livestream'}
+                aria-pressed={isExpanded}
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/10 bg-black/60 text-white hover:bg-black/90"
+              >
+                {isExpanded ? <Minimize2 className="h-4 w-4" /> : <Maximize2 className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
                 onClick={onClose}
+                aria-label="Đóng phòng livestream"
                 className="w-9 h-9 rounded-full bg-black/60 hover:bg-black/90 text-white flex items-center justify-center transition border border-white/10"
               >
                 <X className="w-5 h-5" />
@@ -1005,7 +1239,7 @@ export default function LiveStreamModal({
           </div>
 
           {/* Màn hình Video / Cảnh báo ngắt sóng */}
-          <div className="relative w-full h-full flex items-center justify-center bg-gradient-to-b from-slate-950 via-slate-900 to-black">
+          <div className="relative w-full h-full flex items-center justify-center bg-gradient-to-b from-slate-100 via-slate-100 to-slate-200 dark:from-slate-950 dark:via-slate-900 dark:to-black">
             {isStreamEnded ? (
               /* MÀN HÌNH THÔNG BÁO LIVESTREAM ĐÃ KẾT THÚC CHUẨN FACEBOOK / TIKTOK */
               <div id="live-ended-overlay" className="relative w-full h-full flex items-center justify-center p-6 bg-gradient-to-b from-slate-950 via-slate-900 to-black overflow-hidden animate-fadeIn">
@@ -1095,12 +1329,12 @@ export default function LiveStreamModal({
                 
                 {/* Khi streamer tạm tắt camera */}
                 {isVideoOff && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-slate-950/90 backdrop-blur-md">
-                    <div className="w-20 h-20 rounded-full bg-slate-800 border-2 border-slate-700 flex items-center justify-center mb-3 shadow-inner">
-                      <VideoOff className="w-8 h-8 text-rose-400" />
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-slate-100/95 dark:bg-slate-950/90 backdrop-blur-md">
+                    <div className="w-20 h-20 rounded-full bg-white border-2 border-slate-200 dark:bg-slate-800 dark:border-slate-700 flex items-center justify-center mb-3 shadow-inner">
+                      <VideoOff className="w-8 h-8 text-slate-500 dark:text-rose-400" />
                     </div>
-                    <p className="text-sm font-bold text-white mb-1">Camera đang tạm tắt</p>
-                    <p className="text-xs text-slate-400">Micro và âm thanh vẫn đang được phát sóng trực tiếp</p>
+                    <p className="text-sm font-bold text-slate-800 dark:text-white mb-1">Camera đang tạm tắt</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">Micro và âm thanh vẫn đang được phát sóng trực tiếp</p>
                   </div>
                 )}
 
@@ -1157,12 +1391,12 @@ export default function LiveStreamModal({
 
                 {/* Khi streamer tạm tắt camera */}
                 {streamerIsVideoOff && (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-slate-950/90 backdrop-blur-md">
-                    <div className="w-20 h-20 rounded-full bg-slate-800 border-2 border-slate-700 flex items-center justify-center mb-3 shadow-inner">
-                      <VideoOff className="w-8 h-8 text-rose-400" />
+                  <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-slate-100/95 dark:bg-slate-950/90 backdrop-blur-md">
+                    <div className="w-20 h-20 rounded-full bg-white border-2 border-slate-200 dark:bg-slate-800 dark:border-slate-700 flex items-center justify-center mb-3 shadow-inner">
+                      <VideoOff className="w-8 h-8 text-slate-500 dark:text-rose-400" />
                     </div>
-                    <p className="text-sm font-bold text-white mb-1">Streamer đang tạm tắt Camera</p>
-                    <p className="text-xs text-slate-400">Âm thanh vẫn đang được phát sóng trực tiếp</p>
+                    <p className="text-sm font-bold text-slate-800 dark:text-white mb-1">Streamer đang tạm tắt Camera</p>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">Âm thanh vẫn đang được phát sóng trực tiếp</p>
                   </div>
                 )}
 
@@ -1204,9 +1438,9 @@ export default function LiveStreamModal({
               </div>
             ) : effectiveMode === 'view' ? (
               /* ĐANG ĐỒNG BỘ TÍN HIỆU WEBRTC HOẶC CHỜ STREAMER */
-              <div className="flex flex-col items-center justify-center text-center p-8 bg-gradient-to-b from-slate-950 via-slate-900 to-black text-slate-300 max-w-lg m-4">
+              <div className="flex flex-col items-center justify-center text-center p-8 text-slate-700 dark:text-slate-300 max-w-lg m-4">
                 <div className="relative mb-5">
-                  <div className="w-24 h-24 rounded-full bg-slate-800/90 border-2 border-blue-500/40 flex items-center justify-center shadow-2xl shadow-blue-500/20">
+                  <div className="w-24 h-24 rounded-full bg-white border-2 border-slate-200 dark:bg-slate-800/90 dark:border-blue-500/40 flex items-center justify-center">
                     <Radio className="w-10 h-10 text-blue-400 animate-pulse" />
                   </div>
                   <span className="absolute -top-1 -right-1 flex h-4 w-4">
@@ -1215,13 +1449,13 @@ export default function LiveStreamModal({
                   </span>
                 </div>
 
-                <h4 className="text-white text-lg font-bold mb-1.5">
+                <h4 className="text-slate-900 dark:text-white text-lg font-bold mb-1.5">
                   {session?.title || 'Phòng phát trực tiếp'}
                 </h4>
-                <p className="text-sm text-blue-300 font-semibold mb-2">
+                <p className="text-sm text-blue-700 dark:text-blue-300 font-semibold mb-2">
                   {session?.streamer_name || 'Người dùng'} đang phát sóng
                 </p>
-                <p className="text-xs text-slate-400 max-w-sm mb-5 leading-relaxed">
+                <p className="text-xs text-slate-600 dark:text-slate-400 max-w-sm mb-5 leading-relaxed">
                   {streamerOnline
                     ? 'Đang đồng bộ tín hiệu video thời gian thực từ camera của streamer qua giao thức WebRTC độ trễ cực thấp...'
                     : `Streamer (${session?.streamer_name || 'Người dùng'}) hiện chưa vào phòng live hoặc thiết bị chưa sẵn sàng.`}
@@ -1237,11 +1471,11 @@ export default function LiveStreamModal({
                 </button>
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center text-center p-6 text-slate-400">
-                <div className="w-24 h-24 rounded-full bg-slate-800/80 border-2 border-blue-500/30 flex items-center justify-center mb-4 shadow-inner">
+              <div className="flex flex-col items-center justify-center text-center p-6 text-slate-600 dark:text-slate-400">
+                <div className="w-24 h-24 rounded-full bg-white border-2 border-slate-200 dark:bg-slate-800/80 dark:border-blue-500/30 flex items-center justify-center mb-4 shadow-inner">
                   <Video className="w-10 h-10 text-blue-400 animate-pulse" />
                 </div>
-                <h4 className="text-white text-lg font-bold mb-1">
+                <h4 className="text-slate-900 dark:text-white text-lg font-bold mb-1">
                   {session?.streamer_name || 'Người dùng'} đang phát sóng
                 </h4>
                 <p className="text-xs text-slate-400 max-w-sm">
@@ -1250,34 +1484,27 @@ export default function LiveStreamModal({
               </div>
             )}
 
-            {/* Hiệu ứng bong bóng cảm xúc bay lượn sinh động trên màn hình video */}
-            <div className="absolute inset-0 pointer-events-none overflow-hidden z-30">
-              {floatingReactions.map((r) => {
-                const animClass = r.animationType === 1
-                  ? 'animate-float-sway-1'
-                  : r.animationType === 2
-                  ? 'animate-float-sway-2'
-                  : 'animate-float-sway-3';
-                return (
-                  <div
-                    key={r.id}
-                    style={{
-                      right: `${r.right}%`,
-                      fontSize: `${r.size || 36}px`,
-                      '--float-duration': `${r.duration || 2.8}s`,
-                      textShadow: '0 2px 8px rgba(0, 0, 0, 0.4)'
-                    }}
-                    className={`absolute bottom-20 select-none pointer-events-none will-change-transform ${animClass}`}
-                  >
-                    {r.emoji}
-                  </div>
-                );
-              })}
+            {/* Cảm xúc bay trong vùng video, giữ khu vực trò chuyện thông thoáng. */}
+            <div aria-hidden="true" data-testid="live-floating-reactions" className="absolute inset-0 pointer-events-none overflow-hidden z-30">
+              {floatingReactions.map((r) => (
+                <div
+                  key={r.id}
+                  data-reaction={r.emoji}
+                  style={{
+                    right: `${r.right}%`,
+                    fontSize: `${r.size}px`,
+                    '--float-duration': `${r.duration}s`
+                  }}
+                  className={`live-reaction-bubble absolute select-none animate-float-sway-${r.animationType}`}
+                >
+                  {r.emoji}
+                </div>
+              ))}
             </div>
 
             {/* Drawer chọn Sticker & Hiệu ứng AR cho Streamer */}
             {showStickerDrawer && effectiveMode === 'broadcast' && !isStreamEnded && (
-              <div className="absolute bottom-20 left-4 right-4 z-40 bg-slate-900/90 backdrop-blur-xl border border-white/10 rounded-2xl p-3 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-200">
+              <div className="absolute bottom-20 left-4 right-4 z-50 bg-slate-900/90 backdrop-blur-xl border border-white/10 rounded-2xl p-3 shadow-2xl animate-in fade-in slide-in-from-bottom-2 duration-200">
                 <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
                   <div className="flex items-center gap-2">
                     <Sparkles className="w-4 h-4 text-amber-400" />
@@ -1341,8 +1568,8 @@ export default function LiveStreamModal({
           </div>
 
           {/* Thanh điều khiển dưới đáy Video */}
-          <div className="absolute bottom-4 left-4 right-4 z-20 flex items-center justify-between pointer-events-auto">
-            <div className="flex items-center gap-2">
+          <div className="absolute bottom-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-auto sm:bottom-4 sm:left-4 sm:right-4">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {!isStreamEnded && effectiveMode === 'broadcast' && (
                 <>
                   <button
@@ -1390,73 +1617,60 @@ export default function LiveStreamModal({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
-              {!isStreamEnded && (
-                <div className="flex items-center gap-1.5 bg-black/60 backdrop-blur-md p-1.5 rounded-full border border-white/10">
-                  {['❤️', '👏', '🔥', '🛡️'].map((emoji) => (
-                    <button
-                      key={emoji}
-                      id={`btn-reaction-${emoji}`}
-                      onClick={() => handleSendReaction(emoji)}
-                      className="w-9 h-9 rounded-full hover:bg-white/20 flex items-center justify-center text-lg transition transform hover:scale-125 active:scale-95 cursor-pointer"
-                    >
-                      {emoji}
-                    </button>
-                  ))}
-
-                  {/* Nút mở rộng Sticker tương tác */}
-                  <div className="relative">
-                    <button
-                      id="btn-open-interactive-stickers"
-                      type="button"
-                      onClick={() => setShowInteractiveStickers((prev) => !prev)}
-                      title="Gửi sticker tương tác"
-                      className={`w-9 h-9 rounded-full flex items-center justify-center text-lg transition transform hover:scale-125 active:scale-95 cursor-pointer ${
-                        showInteractiveStickers ? 'bg-amber-500/30 text-amber-300' : 'hover:bg-white/20 text-slate-300'
-                      }`}
-                    >
-                      <Smile className="w-5 h-5 text-amber-400" />
-                    </button>
-
-                    {showInteractiveStickers && (
-                      <>
-                        <div
-                          className="fixed inset-0 z-40"
-                          onClick={() => setShowInteractiveStickers(false)}
-                        />
-                        <div className="absolute right-0 bottom-12 z-50 w-64 bg-slate-900/95 backdrop-blur-xl border border-white/10 rounded-2xl p-2.5 shadow-2xl animate-in fade-in zoom-in-95 duration-150">
-                          <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-white/10 text-xs font-bold text-slate-300">
-                            <span>Sticker tương tác</span>
-                            <button
-                              type="button"
-                              onClick={() => setShowInteractiveStickers(false)}
-                              className="text-slate-400 hover:text-white p-0.5 rounded transition"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          <div className="grid grid-cols-5 gap-1.5 max-h-40 overflow-y-auto p-1">
-                            {INTERACTIVE_STICKERS.map((s) => (
-                              <button
-                                key={s.name}
-                                type="button"
-                                onClick={() => {
-                                  handleSendReaction(s.emoji);
-                                  setShowInteractiveStickers(false);
-                                }}
-                                title={s.name}
-                                className="w-10 h-10 rounded-xl hover:bg-white/15 flex items-center justify-center text-2xl transition transform hover:scale-125 active:scale-95 cursor-pointer"
-                              >
-                                {s.emoji}
-                              </button>
-                            ))}
-                          </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+            {!isStreamEnded && !isTerminated && (
+              <div className="relative z-40 flex flex-row items-center gap-1 rounded-full border border-white/15 bg-black/60 p-1 backdrop-blur-md">
+                {['❤️', '👏', '🔥', '🛡️'].map((emoji) => (
+                  <button
+                    key={emoji}
+                    id={`btn-reaction-${emoji}`}
+                    type="button"
+                    aria-label={`Thả biểu tượng ${emoji}`}
+                    onClick={() => handleSendReaction(emoji)}
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-xl transition hover:scale-110 hover:bg-white/20 active:scale-95"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+                <div className="relative">
+                  <button
+                    id="btn-open-interactive-stickers"
+                    type="button"
+                    onClick={() => setShowInteractiveStickers((prev) => !prev)}
+                    title="Gửi sticker tương tác"
+                    aria-label="Gửi sticker tương tác"
+                    aria-expanded={showInteractiveStickers}
+                    className="flex h-9 w-9 items-center justify-center rounded-full text-white hover:bg-white/20"
+                  >
+                    <Smile className="h-5 w-5" />
+                  </button>
+                  {showInteractiveStickers && (
+                    <div className="absolute right-0 bottom-full z-50 mb-2 w-56 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-lg dark:border-slate-700 dark:bg-slate-900 sm:w-64">
+                        <div className="mb-1.5 flex items-center justify-between border-b border-slate-200 pb-1.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:text-slate-300">
+                          <span>Sticker tương tác</span>
+                          <button type="button" aria-label="Đóng sticker" onClick={() => setShowInteractiveStickers(false)} className="rounded p-1 text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
+                            <X className="h-4 w-4" />
+                          </button>
                         </div>
-                      </>
-                    )}
-                  </div>
+                        <div className="grid max-h-40 grid-cols-5 gap-1 overflow-y-auto">
+                          {INTERACTIVE_STICKERS.map((sticker) => (
+                            <button
+                              key={sticker.name}
+                              type="button"
+                              title={sticker.name}
+                              aria-label={sticker.name}
+                              onClick={() => handleSendReaction(sticker.emoji)}
+                              className="flex h-9 items-center justify-center rounded-lg text-xl hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-500 dark:hover:bg-slate-800"
+                            >
+                              {sticker.emoji}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                  )}
                 </div>
-              )}
+              </div>
+            )}
 
               {!isStreamEnded && effectiveMode === 'broadcast' && (
                 <button
@@ -1487,15 +1701,15 @@ export default function LiveStreamModal({
         </div>
 
         {/* KHUNG PHẢI: KHUNG CHAT REALTIME CÓ KIỂM DUYỆT TỰ ĐỘNG */}
-        <div className="w-full lg:w-96 bg-slate-900 border-t lg:border-t-0 lg:border-l border-slate-800 flex flex-col h-60 sm:h-72 lg:h-full shrink-0">
+        <div className="flex h-[32%] min-h-0 w-full shrink-0 flex-col border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 lg:h-full lg:w-96 lg:border-t-0 lg:border-l">
           
           {/* Header Chat */}
-          <div className="p-3.5 border-b border-slate-800 flex items-center justify-between bg-slate-900/90">
+          <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/90">
             <div className="flex items-center gap-2">
               <MessageSquare className="w-4 h-4 text-blue-400" />
-              <span className="text-white text-sm font-semibold">Trò chuyện trực tiếp</span>
+              <span className="text-slate-900 dark:text-white text-sm font-semibold">Trò chuyện trực tiếp</span>
             </div>
-            <span className="text-[11px] text-slate-400 flex items-center gap-1">
+            <span className="text-[11px] text-slate-600 dark:text-slate-400 flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
               Lọc bạo lực mạng
             </span>
@@ -1511,12 +1725,12 @@ export default function LiveStreamModal({
             ) : (
               comments.map((c, idx) => (
                 <div key={idx} className="flex items-start gap-2.5 text-xs animate-fadeIn live-comment-item">
-                  <div className="w-7 h-7 rounded-full bg-slate-800 border border-slate-700 flex items-center justify-center text-white font-bold shrink-0">
+                  <div className="w-7 h-7 rounded-full bg-slate-200 border border-slate-300 dark:bg-slate-800 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-white font-bold shrink-0">
                     {c.user_name?.charAt(0) || 'U'}
                   </div>
-                  <div className="flex-1 min-w-0 bg-slate-800/60 p-2.5 rounded-2xl rounded-tl-none border border-slate-700/50">
-                    <span className="font-semibold text-blue-300 block mb-0.5">{c.user_name}</span>
-                    <p className="text-slate-200 break-words leading-relaxed">{c.content}</p>
+                  <div className="flex-1 min-w-0 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-2xl rounded-tl-none border border-slate-200 dark:border-slate-700/50">
+                    <span className="font-semibold text-blue-700 dark:text-blue-300 block mb-0.5">{c.user_name}</span>
+                    <p className="text-slate-700 dark:text-slate-200 break-words leading-relaxed">{c.content}</p>
                   </div>
                 </div>
               ))
@@ -1526,9 +1740,12 @@ export default function LiveStreamModal({
 
           {/* Cảnh báo vi phạm (Nudge / Warning Toast) */}
           {nudgeAlert && (
-            <div id="live-nudge-alert" className="mx-3 mb-2 p-2.5 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-300 text-xs flex items-center gap-2 animate-fadeIn">
-              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-400" />
-              <span className="leading-tight font-medium">{nudgeAlert}</span>
+            <div id="live-nudge-alert" role="alert" className="mx-3 mb-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-amber-900 dark:bg-amber-500/10 dark:border-amber-500/30 dark:text-amber-300 text-xs flex items-start gap-2 animate-fadeIn">
+              <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div className="space-y-1">
+                <span className="leading-tight font-medium">{nudgeAlert.message}</span>
+                {nudgeAlert.label && <div><span className="inline-block rounded-md border border-amber-300 px-2 py-0.5 font-semibold dark:border-amber-500/40">Nhãn vi phạm · {nudgeAlert.label}</span></div>}
+              </div>
             </div>
           )}
 
@@ -1541,14 +1758,14 @@ export default function LiveStreamModal({
           )}
 
           {/* Ô nhập bình luận */}
-          <form onSubmit={handleSendComment} className="p-3 border-t border-slate-800 bg-slate-900/90 flex items-center gap-2">
+          <form onSubmit={handleSendComment} className="p-3 border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/90 flex items-center gap-2">
             <input
               id="live-chat-input"
               type="text"
               value={inputComment}
               onChange={(e) => setInputComment(e.target.value)}
               placeholder={isStreamEnded ? "Buổi phát trực tiếp đã kết thúc" : "Gửi bình luận văn minh..."}
-              className="flex-1 bg-slate-800/80 border border-slate-700 rounded-full px-4 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500 transition disabled:opacity-60 disabled:cursor-not-allowed"
+              className="flex-1 min-w-0 bg-slate-50 border border-slate-200 text-slate-900 dark:bg-slate-800/80 dark:border-slate-700 dark:text-white rounded-full px-4 py-2 text-xs placeholder-slate-500 focus:outline-none focus:border-blue-500 transition disabled:opacity-60 disabled:cursor-not-allowed"
               disabled={isTerminated || isStreamEnded}
             />
             <button

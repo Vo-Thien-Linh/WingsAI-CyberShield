@@ -223,7 +223,7 @@ def test_auth_routes_unit(monkeypatch):
         with TestClient(app) as client:
             assert client.get("/").status_code == 200
             assert client.get("/health").status_code == 200
-            assert client.post("/api/auth/register", json={"full_name": "Test", "email": "t@e.com", "phone": "0912345678", "password": "Password123", "confirm_password": "Password123"}).status_code == 200
+            assert client.post("/api/auth/register", json={"full_name": "Test", "email": "t@e.com", "phone": "0912345678", "password": "Password123", "confirm_password": "Password123", "terms_accepted": True}).status_code == 200
             assert client.post("/api/auth/verify-email", json={"email": "t@e.com", "otp": "123456"}).status_code == 200
             assert client.post("/api/auth/resend-verification-otp", json={"email": "t@e.com"}).status_code == 200
             assert client.post("/api/auth/forgot-password", json={"identifier": "t@e.com"}).status_code == 200

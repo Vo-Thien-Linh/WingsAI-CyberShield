@@ -15,6 +15,13 @@ if "%POSTGRES_STAGING_PASSWORD%"=="" (
 )
 set "DATABASE_URL=%STAGING_DATABASE_URL%"
 
+echo [*] Kiem tra cac cong ung dung...
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\check-wings-ports.ps1" -Ports "5000,5001,5002,5003,5004,5173,8000,8001"
+if errorlevel 1 (
+    pause
+    exit /b 1
+)
+
 echo [1/9] Khoi dong Docker Staging DB (wings-pg-staging :5434)...
 docker compose -f "%~dp0docker-compose.dev-db.yml" up -d --wait postgres-staging
 if errorlevel 1 (
@@ -34,12 +41,7 @@ if errorlevel 1 (
 )
 popd
 
-echo [3/9] Giai phong cac cong 5000-5004, 8000-8001, 5173 (neu dang chay)...
-for %%P in (5000 5001 5002 5003 5004 5173 8000 8001) do (
-    for /f "tokens=5" %%a in ('netstat -aon ^| findstr :%%P ^| findstr LISTENING') do (
-        taskkill /F /PID %%a >nul 2>&1
-    )
-)
+echo [3/9] Cac cong ung dung da san sang.
 timeout /t 1 >nul
 
 echo [4/9] Khoi dong Platform API (Port 8000)...

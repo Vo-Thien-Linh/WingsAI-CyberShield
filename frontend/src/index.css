@@ -3,30 +3,31 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --wings-ground: #f4f6f9;
+  --wings-ground: #f5f7fa;
   --wings-surface: #ffffff;
   --wings-surface-subtle: #f8fafc;
-  --wings-border: rgba(15, 23, 42, 0.09);
-  --wings-border-strong: rgba(15, 23, 42, 0.16);
+  --wings-border: #e7ebf0;
+  --wings-border-strong: #d9e0e8;
   --wings-ink: #0f172a;
-  --wings-muted: #475569;
-  --wings-accent: #2563eb;
-  --wings-accent-hover: #1d4ed8;
+  --wings-muted: #64748b;
+  --wings-accent: #245db5;
+  --wings-accent-hover: #1e4f9b;
   --wings-radius-card: 1rem;
-  --wings-radius-control: 0.75rem;
+  --wings-radius-control: 0.7rem;
+  --wings-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.035), 0 8px 22px -18px rgba(15, 23, 42, 0.18);
   --wings-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 html.dark {
-  --wings-ground: #090d16;
-  --wings-surface: #0f172a;
-  --wings-surface-subtle: #162032;
-  --wings-border: rgba(148, 163, 184, 0.14);
-  --wings-border-strong: rgba(148, 163, 184, 0.24);
+  --wings-ground: #0b1018;
+  --wings-surface: #111923;
+  --wings-surface-subtle: #151f2b;
+  --wings-border: #202b38;
+  --wings-border-strong: #2b3949;
   --wings-ink: #f1f5f9;
   --wings-muted: #94a3b8;
-  --wings-accent: #3b82f6;
-  --wings-accent-hover: #60a5fa;
+  --wings-accent: #5a91e8;
+  --wings-accent-hover: #76a5ef;
 }
 
 @layer base {
@@ -76,6 +77,66 @@ html.dark {
 .taste-card-link:hover {
   transform: translateY(-2px);
   box-shadow: 0 10px 24px -12px rgba(15, 23, 42, 0.14);
+}
+
+.wings-app-shell {
+  background: var(--wings-ground);
+  color: var(--wings-ink);
+}
+
+.wings-navbar {
+  background: color-mix(in srgb, var(--wings-surface) 94%, transparent);
+  border-color: var(--wings-border);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.035);
+  backdrop-filter: blur(16px);
+}
+
+.wings-surface-card {
+  background: var(--wings-surface);
+  border: 1px solid var(--wings-border);
+  border-radius: var(--wings-radius-card);
+  box-shadow: var(--wings-shadow-card);
+}
+
+.wings-card-frame {
+  border-radius: var(--wings-radius-card);
+  border-color: var(--wings-border);
+  box-shadow: var(--wings-shadow-card);
+  transition: border-color 180ms var(--wings-ease), box-shadow 180ms var(--wings-ease);
+}
+
+.wings-card-frame:hover {
+  border-color: var(--wings-border-strong);
+  box-shadow: 0 3px 12px -8px rgba(15, 23, 42, 0.2);
+}
+
+.wings-field {
+  border: 1px solid var(--wings-border-strong);
+  border-radius: var(--wings-radius-control);
+  background: var(--wings-surface);
+  color: var(--wings-ink);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.wings-field::placeholder {
+  color: #94a3b8;
+}
+
+.wings-field:focus {
+  border-color: var(--wings-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--wings-accent) 14%, transparent);
+  outline: none;
+}
+
+.wings-section-heading {
+  color: var(--wings-ink);
+  letter-spacing: -0.025em;
+}
+
+/* Shared finish for the app's white, rounded surface cards. */
+.wings-app-shell [class~="rounded-2xl"][class~="border"][class~="bg-white"] {
+  border-color: var(--wings-border);
+  box-shadow: var(--wings-shadow-card);
 }
 
 .taste-media-frame {
@@ -582,116 +643,84 @@ html.dark .target-post-highlight {
 /* LIVESTREAM FLOATING EMOJI ANIMATIONS (TikTok / FB Live)  */
 /* ======================================================== */
 @keyframes liveFloatUp1 {
-  0% {
-    opacity: 0;
-    transform: translateY(0) translateX(0) scale(0.6) rotate(0deg);
-  }
-  12% {
-    opacity: 1;
-    transform: translateY(-60px) translateX(-18px) scale(1.25) rotate(-14deg);
-  }
-  38% {
-    opacity: 0.95;
-    transform: translateY(-180px) translateX(24px) scale(1.2) rotate(16deg);
-  }
-  68% {
-    opacity: 0.85;
-    transform: translateY(-320px) translateX(-20px) scale(1.1) rotate(-10deg);
-  }
-  88% {
-    opacity: 0.5;
-    transform: translateY(-450px) translateX(12px) scale(0.95) rotate(6deg);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-600px) translateX(-6px) scale(0.8) rotate(0deg);
-  }
+  0% { top: 94%; opacity: 0; transform: translateX(0px); }
+  5% { top: 89.45%; opacity: 1; transform: translateX(-8px); }
+  30% { top: 66.7%; opacity: 1; transform: translateX(5px); }
+  55% { top: 43.95%; opacity: 1; transform: translateX(12px); }
+  76% { top: 24.84%; opacity: 1; transform: translateX(0px); }
+  100% { top: 3%; opacity: 0; transform: translateX(-6px); }
 }
 
 @keyframes liveFloatUp2 {
-  0% {
-    opacity: 0;
-    transform: translateY(0) translateX(0) scale(0.6) rotate(0deg);
-  }
-  12% {
-    opacity: 1;
-    transform: translateY(-55px) translateX(20px) scale(1.3) rotate(15deg);
-  }
-  38% {
-    opacity: 0.95;
-    transform: translateY(-190px) translateX(-22px) scale(1.15) rotate(-14deg);
-  }
-  68% {
-    opacity: 0.85;
-    transform: translateY(-340px) translateX(25px) scale(1.05) rotate(12deg);
-  }
-  88% {
-    opacity: 0.5;
-    transform: translateY(-460px) translateX(-14px) scale(0.9) rotate(-6deg);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-610px) translateX(8px) scale(0.75) rotate(0deg);
-  }
+  0% { top: 94%; opacity: 0; transform: translateX(0px); }
+  5% { top: 89.45%; opacity: 1; transform: translateX(8px); }
+  30% { top: 66.7%; opacity: 1; transform: translateX(13px); }
+  55% { top: 43.95%; opacity: 1; transform: translateX(0px); }
+  76% { top: 24.84%; opacity: 1; transform: translateX(-9px); }
+  100% { top: 3%; opacity: 0; transform: translateX(-4px); }
 }
 
 @keyframes liveFloatUp3 {
-  0% {
-    opacity: 0;
-    transform: translateY(0) translateX(0) scale(0.65) rotate(0deg);
-  }
-  15% {
-    opacity: 1;
-    transform: translateY(-70px) translateX(-10px) scale(1.35) rotate(-8deg);
-  }
-  42% {
-    opacity: 0.95;
-    transform: translateY(-210px) translateX(16px) scale(1.2) rotate(10deg);
-  }
-  72% {
-    opacity: 0.8;
-    transform: translateY(-360px) translateX(-18px) scale(1.05) rotate(-8deg);
-  }
-  90% {
-    opacity: 0.45;
-    transform: translateY(-480px) translateX(10px) scale(0.9) rotate(4deg);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-630px) translateX(0) scale(0.7) rotate(0deg);
-  }
+  0% { top: 94%; opacity: 0; transform: translateX(0px); }
+  5% { top: 89.45%; opacity: 1; transform: translateX(-4px); }
+  30% { top: 66.7%; opacity: 1; transform: translateX(-11px); }
+  55% { top: 43.95%; opacity: 1; transform: translateX(-2px); }
+  76% { top: 24.84%; opacity: 1; transform: translateX(9px); }
+  100% { top: 3%; opacity: 0; transform: translateX(4px); }
 }
 
 .animate-floatUp {
   animation-name: liveFloatUp1;
   animation-duration: 3s;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-timing-function: linear;
   animation-fill-mode: forwards;
-  will-change: transform, opacity;
+  will-change: top, transform, opacity;
 }
 
 .animate-float-sway-1 {
   animation-name: liveFloatUp1;
   animation-duration: var(--float-duration, 3s);
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-timing-function: linear;
   animation-fill-mode: forwards;
-  will-change: transform, opacity;
+  will-change: top, transform, opacity;
 }
 
 .animate-float-sway-2 {
   animation-name: liveFloatUp2;
   animation-duration: var(--float-duration, 3s);
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-timing-function: linear;
   animation-fill-mode: forwards;
-  will-change: transform, opacity;
+  will-change: top, transform, opacity;
 }
 
 .animate-float-sway-3 {
   animation-name: liveFloatUp3;
   animation-duration: var(--float-duration, 3s);
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-timing-function: linear;
   animation-fill-mode: forwards;
-  will-change: transform, opacity;
+  will-change: top, transform, opacity;
 }
 
-
+@keyframes liveReactionReducedMotion {
+  0% { top: 94%; opacity: 0; }
+  5% { top: 89.45%; opacity: 1; }
+  76% { top: 24.84%; opacity: 1; }
+  100% { top: 3%; opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-reaction-bubble.animate-float-sway-1,
+  .live-reaction-bubble.animate-float-sway-2,
+  .live-reaction-bubble.animate-float-sway-3 {
+    animation-name: liveReactionReducedMotion;
+    animation-duration: var(--float-duration, 5s) !important;
+    animation-timing-function: linear;
+  }
+}
+
+.live-reaction-bubble {
+  top: 94%;
+  line-height: 1;
+  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}

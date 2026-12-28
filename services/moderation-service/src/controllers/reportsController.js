@@ -116,6 +116,23 @@ export function createReportsController({ reportRepository, postRepository }) {
           });
         }
 
+        if (String(id).startsWith('group-report:')) {
+          const groupReportId = String(id).slice('group-report:'.length);
+          const report = await reportRepository.resolveGroupEscalation({
+            id: groupReportId,
+            status,
+            adminNotes,
+            reviewerId,
+          });
+          return res.json({
+            success: true,
+            message: status === 'resolved_violation'
+              ? 'Admin tổng đã xác nhận vi phạm và ghi nhận kết quả xử lý báo cáo nhóm.'
+              : 'Admin tổng đã bác bỏ báo cáo nhóm và ghi nhận quyết định.',
+            data: report,
+          });
+        }
+
         const { report, overrideLog, overrideLogs, finalNewLabel } = await reportRepository.updateReportStatus({
           id,
           status,

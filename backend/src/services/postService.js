@@ -1,3 +1,4 @@
+import { normalizePostImageUrls, moderatePostImages } from './postImageAttachments.js';
 import { calculateTrustDeduction, applyTrustPenalty } from './trustScoreService.js';
 import { moderateTextContent } from '../utils/textModerator.js';
 import { harmonizeModeration } from '../utils/moderationHarmonizer.js';
@@ -30,6 +31,7 @@ export function createPostService({ postRepository, moderationHook, imageModerat
       user,
       content,
       imageUrl,
+      imageUrls,
       videoUrl,
       videoThumbnailUrl,
       videoDurationSeconds,
@@ -52,10 +54,11 @@ export function createPostService({ postRepository, moderationHook, imageModerat
 
       const normalizedContent = normalizeText(content);
       const normalizedVideoUrl = normalizeText(videoUrl) || null;
-      const normalizedImageUrl = normalizeImageUrl(imageUrl);
+      const normalizedImageUrls = normalizePostImageUrls(imageUrls, imageUrl);
+      const normalizedImageUrl = normalizedImageUrls[0] || null;
 
       if (normalizedImageUrl && normalizedVideoUrl) {
-        const error = new Error('Mỗi bài viết chỉ được đính kèm một ảnh hoặc một video.');
+        const error = new Error('Mỗi bài viết chỉ được đính kèm tối đa 5 ảnh hoặc một video.');
         error.statusCode = 400;
         throw error;
       }
@@ -99,9 +102,11 @@ export function createPostService({ postRepository, moderationHook, imageModerat
 
       const textMod = await moderateTextContent(normalizedContent);
 
-      const imageModeration = normalizedImageUrl && imageModerationClient
-        ? await imageModerationClient(normalizedImageUrl)
+      const multiImageResult = normalizedImageUrls.length > 1
+        ? await moderatePostImages(normalizedImageUrls, imageModerationClient)
         : null;
+      const imageModeration = multiImageResult ? multiImageResult.moderation
+        : normalizedImageUrl && imageModerationClient ? await imageModerationClient(normalizedImageUrl) : null;
       const videoModeration = normalizedVideoUrl
         ? await moderateVideoFrames({
           videoUrl: normalizedVideoUrl,
@@ -166,7 +171,8 @@ export function createPostService({ postRepository, moderationHook, imageModerat
         const hiddenPost = await postRepository.createPost({
           authorId: user.id,
           content: normalizedContent,
-          imageUrl: normalizeText(imageUrl) || null,
+          imageUrl: normalizedImageUrl,
+        ...(multiImageResult ? { imageAttachments: multiImageResult.attachments } : {}),
           ...(normalizedVideoUrl ? {
             mediaType: 'video',
             videoUrl: normalizedVideoUrl,
@@ -232,7 +238,8 @@ export function createPostService({ postRepository, moderationHook, imageModerat
       const postInput = {
         authorId: user.id,
         content: normalizedContent,
-        imageUrl: normalizeText(imageUrl) || null,
+        imageUrl: normalizedImageUrl,
+        ...(multiImageResult ? { imageAttachments: multiImageResult.attachments } : {}),
         ...(privacyWasProvided || requestedPrivacy !== 'public' ? { privacy: requestedPrivacy } : {}),
         createdAt: clock(),
       };
@@ -341,7 +348,7 @@ export function createPostService({ postRepository, moderationHook, imageModerat
       return post;
     },
 
-    async editPost({ user, postId, content, imageUrl, privacy, forcePost }) {
+    async editPost({ user, postId, content, imageUrl, imageUrls, privacy, forcePost }) {
       if (!user?.id) {
         const error = new Error('Bạn cần đăng nhập để tiếp tục');
         error.statusCode = 401;
@@ -398,7 +405,12 @@ export function createPostService({ postRepository, moderationHook, imageModerat
       }
 
       const sameContent = normalizedContent === normalizeText(existingPost.content);
-      const sameImage = normalizeImageUrl(imageUrl) === normalizeImageUrl(existingPost.image_url);
+      const requestedImages = imageUrls == null ? null : normalizePostImageUrls(imageUrls, imageUrl);
+      const existingImages = Array.isArray(existingPost.image_attachments) && existingPost.image_attachments.length
+        ? existingPost.image_attachments.map((item) => item.url) : [existingPost.image_url].filter(Boolean);
+      const imagesMatch = !requestedImages || JSON.stringify(requestedImages) === JSON.stringify(existingImages);
+      const effectiveImageUrl = requestedImages ? requestedImages[0] || null : normalizeImageUrl(imageUrl);
+      const sameImage = imagesMatch && effectiveImageUrl === normalizeImageUrl(existingPost.image_url);
       const currentPrivacy = normalizePostPrivacy(existingPost.privacy);
       if (requestedPrivacy !== undefined && sameContent && sameImage && requestedPrivacy !== currentPrivacy
           && typeof postRepository.updatePostPrivacy === 'function') {
@@ -407,12 +419,10 @@ export function createPostService({ postRepository, moderationHook, imageModerat
 
       const textMod = await moderateTextContent(normalizedContent);
 
-      const isImageUnchanged = Boolean(
-        imageUrl &&
-        existingPost.image_url &&
-        normalizeImageUrl(imageUrl) === normalizeImageUrl(existingPost.image_url)
-      );
+      const isImageUnchanged = sameImage && Boolean(effectiveImageUrl);
 
+      const multiEdit = !isImageUnchanged && requestedImages?.length > 1
+        ? await moderatePostImages(requestedImages, imageModerationClient) : null;
       const imageModeration = isImageUnchanged
         ? (existingPost.image_moderation_status ? {
             decision: existingPost.image_moderation_status,
@@ -431,7 +441,8 @@ export function createPostService({ postRepository, moderationHook, imageModerat
               },
             }],
           } : null)
-        : (imageUrl && imageModerationClient ? await imageModerationClient(imageUrl) : null);
+        : multiEdit ? multiEdit.moderation
+          : (effectiveImageUrl && imageModerationClient ? await imageModerationClient(effectiveImageUrl) : null);
       const heldModeration = isImageUnchanged ? imageModeration : holdViolent(imageModeration);
 
       const harmonized = harmonizeModeration({
@@ -480,7 +491,8 @@ export function createPostService({ postRepository, moderationHook, imageModerat
           postId,
           authorId: user.id,
           content: normalizedContent,
-          imageUrl: normalizeImageUrl(imageUrl),
+          imageUrl: requestedImages ? requestedImages[0] || null : normalizeImageUrl(imageUrl),
+          ...(!isImageUnchanged && (multiEdit || existingImages.length > 1) ? { imageAttachments: multiEdit?.attachments || [] } : {}),
           aiStatus: 'hidden',
           aiLabel: harmonized.finalLabel,
           aiConfidence: harmonized.confidence,
@@ -540,7 +552,8 @@ export function createPostService({ postRepository, moderationHook, imageModerat
         postId,
         authorId: user.id,
         content: normalizedContent,
-        imageUrl: normalizeImageUrl(imageUrl),
+        imageUrl: requestedImages ? requestedImages[0] || null : normalizeImageUrl(imageUrl),
+        ...(!isImageUnchanged && (multiEdit || existingImages.length > 1) ? { imageAttachments: multiEdit?.attachments || [] } : {}),
         aiStatus: harmonized.aiStatus,
         aiLabel: harmonized.finalLabel,
         aiConfidence: harmonized.confidence,

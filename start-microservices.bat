@@ -8,14 +8,13 @@ echo ===================================================================
 set "NODE_PATH=%~dp0backend\node_modules;%~dp0node_modules"
 
 :: ---------------------------------------------------------------
-:: Buoc 0: Giai phong cac cong cu neu con tien trinh chay ngam
+:: Buoc 0: Kiem tra cong truoc khi khoi dong
 :: ---------------------------------------------------------------
-echo [0/8] Dang giai phong cac cong dang su dung (neu co)...
-for %%P in (5000 5001 5002 5003 5004 5173 8000 8001) do (
-    for /f "tokens=5" %%a in ('netstat -aon ^| findstr :%%P ^| findstr LISTENING') do (
-        echo       Giai phong cong %%P - PID: %%a
-        taskkill /F /PID %%a >nul 2>&1
-    )
+echo [0/8] Dang kiem tra cac cong...
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\check-wings-ports.ps1" -Ports "5000,5001,5002,5003,5004,5173,8000,8001"
+if errorlevel 1 (
+    pause
+    exit /b 1
 )
 timeout /t 1 >nul
 

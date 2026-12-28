@@ -1,7 +1,7 @@
 from datetime import datetime
 import re
 from typing import Optional
-from pydantic import BaseModel, EmailStr, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, StrictBool, field_validator, model_validator
 
 class RegisterRequest(BaseModel):
     full_name: str
@@ -9,6 +9,7 @@ class RegisterRequest(BaseModel):
     phone: str
     password: str
     confirm_password: str
+    terms_accepted: StrictBool = False
 
     @field_validator("full_name")
     @classmethod

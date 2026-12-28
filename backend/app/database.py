@@ -72,6 +72,10 @@ def ensure_schema_migrations(eng):
             if "sqlite" in str(eng.url):
                 existing_user_cols = [r[1] for r in conn.execute(text("PRAGMA table_info(users)")).fetchall()]
                 if existing_user_cols:
+                    if "terms_version" not in existing_user_cols:
+                        conn.execute(text("ALTER TABLE users ADD COLUMN terms_version VARCHAR(20)"))
+                    if "terms_accepted_at" not in existing_user_cols:
+                        conn.execute(text("ALTER TABLE users ADD COLUMN terms_accepted_at TIMESTAMP"))
                     if "banned_until" not in existing_user_cols:
                         conn.execute(text("ALTER TABLE users ADD COLUMN banned_until TIMESTAMP"))
                     if "ban_reason" not in existing_user_cols:
@@ -142,6 +146,10 @@ def ensure_schema_migrations(eng):
                         "SELECT column_name FROM information_schema.columns WHERE table_name = 'users'"
                     )).fetchall()]
                     if user_cols:
+                        if "terms_version" not in user_cols:
+                            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version VARCHAR(20)"))
+                        if "terms_accepted_at" not in user_cols:
+                            conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMP"))
                         if "last_seen" not in user_cols:
                             conn.execute(text("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_seen TIMESTAMPTZ"))
                         if "banned_until" not in user_cols:

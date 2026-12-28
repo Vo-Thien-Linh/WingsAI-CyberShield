@@ -189,6 +189,49 @@ function OpenReportResolution({
     }
   };
 
+  if (report.isGroupEscalation) {
+    const submitGroupDecision = (status) => {
+      onConfirmResolve?.(report.id, {
+        status,
+        adminNotes: adminNotes.trim() || (status === 'resolved_violation'
+          ? 'Ban quản trị nền tảng xác nhận nội dung vi phạm quy định cộng đồng.'
+          : 'Ban quản trị nền tảng xác định báo cáo không đủ căn cứ.')
+      });
+    };
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4">
+        <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xl">
+          <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-5 py-4">
+            <div>
+              <h3 className="font-bold text-slate-900">Xử lý báo cáo được chuyển từ nhóm</h3>
+              <p className="mt-1 text-xs text-slate-500">Nhóm: {report.groupName || 'Nhóm'} · {report.groupTargetType === 'comment' ? 'Bình luận' : 'Bài viết'}</p>
+            </div>
+            <button type="button" onClick={onClose} className="rounded-lg p-2 text-slate-500 hover:bg-slate-200" aria-label="Đóng"><X size={18} /></button>
+          </div>
+          <div className="space-y-3 overflow-y-auto p-5">
+            <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">{report.targetExcerpt || report.contentExcerpt || '[Nội dung không còn tồn tại]'}</div>
+            {report.imageUrl && <img src={report.imageUrl} alt="Nội dung được báo cáo" className="max-h-64 w-full rounded-lg object-contain" />}
+            <div className="rounded-lg border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900">
+              <strong>
+                {report.isDirectSystemReport
+                  ? 'Ghi chú thành viên gửi thẳng:'
+                  : 'Lý do Ban quản trị nhóm chuyển:'}
+              </strong>{' '}
+              {report.escalationNote || 'Không có ghi chú'}
+            </div>
+            <label className="block text-xs font-semibold text-slate-700" htmlFor="group-escalation-admin-notes">Kết luận / ghi chú của Ban quản trị nền tảng</label>
+            <textarea id="group-escalation-admin-notes" value={adminNotes} onChange={(event) => setAdminNotes(event.target.value)} rows={3} maxLength={500} placeholder="Ghi nhận căn cứ và hướng xử lý…" className="w-full resize-y rounded-lg border border-slate-300 p-3 text-sm outline-none focus:border-blue-500" />
+          </div>
+          <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 p-4">
+            <button type="button" onClick={onClose} disabled={isSubmitting} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600">Để sau</button>
+            <button type="button" onClick={() => submitGroupDecision('dismissed')} disabled={isSubmitting} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-50">Bác bỏ báo cáo</button>
+            <button type="button" onClick={() => submitGroupDecision('resolved_violation')} disabled={isSubmitting} className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Xác nhận vi phạm</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const getBadgeStyle = (label) => {
     switch (label) {
       case 'Violence':
@@ -225,9 +268,9 @@ function OpenReportResolution({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header Modal */}
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-slate-50 to-blue-50/30">
+        <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-6 py-4">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-blue-600/10 text-blue-600 flex items-center justify-center">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600">
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>

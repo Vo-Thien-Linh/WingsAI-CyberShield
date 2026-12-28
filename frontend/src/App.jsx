@@ -1225,6 +1225,7 @@ export default function App() {
         postId,
         content: changes.content,
         imageUrl: changes.imageUrl,
+        ...(changes.imageUrls ? { imageUrls: changes.imageUrls } : {}),
         privacy: changes.privacy,
         forcePost: changes.forcePost,
       });
@@ -1482,6 +1483,17 @@ export default function App() {
     const isObj = typeof resolution === 'object' && resolution !== null;
     const status = isObj ? resolution.status : resolution;
     const adminNotes = isObj ? resolution.adminNotes : legacyNotes;
+    const report = reports.find(r => r.id === reportId);
+    if (report?.isGroupEscalation) {
+      try {
+        await resolveReportApi({ reportId, status, adminNotes, userId: currentUser?.id });
+        await loadModerationData();
+      } catch (error) {
+        console.warn('Lỗi xử lý báo cáo nhóm được chuyển Admin tổng:', error.message);
+        throw error;
+      }
+      return;
+    }
     const newLabel = isObj ? (resolution.newLabel || resolution.textAction?.newLabel || 'Toxic') : 'Toxic';
     const oldLabel = isObj ? (resolution.oldLabel || resolution.textAction?.oldLabel || 'Normal') : 'Normal';
     const newImageLabel = isObj ? (resolution.newImageLabel || resolution.imageAction?.newLabel || null) : null;
@@ -1507,7 +1519,6 @@ export default function App() {
       return r;
     }));
 
-    const report = reports.find(r => r.id === reportId);
     const hasImage = Boolean(report?.imageUrl || report?.image || newImageLabel);
 
     // 2. PHÂN NHÁNH XỬ LÝ TRÊN FEED BÀI VIẾT:
@@ -2175,7 +2186,7 @@ export default function App() {
   }
 
   return (
-    <div className={`w-full max-w-full overflow-x-clip bg-slate-100/80 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-500 selection:text-white flex flex-col font-sans transition-colors duration-200 ${activeTab === 'messages' ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'}`}>
+    <div className={`wings-app-shell w-full max-w-full overflow-x-clip text-slate-900 dark:text-slate-100 selection:bg-blue-500 selection:text-white flex flex-col font-sans transition-colors duration-200 ${activeTab === 'messages' ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'}`}>
 
 
       {/* Thanh điều hướng chính */}

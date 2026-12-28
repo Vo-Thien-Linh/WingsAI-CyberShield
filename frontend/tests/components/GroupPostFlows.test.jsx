@@ -54,8 +54,27 @@ test.each(['post', 'comment'])('a group report identifies the %s and its group c
   await act(async () => fireEvent.submit(details.closest('form')));
   expect(api.createCommunityGroupReport).toHaveBeenCalledWith(expect.objectContaining({
     groupId: 'g1', targetType, targetId: targetType === 'post' ? '101' : '201',
-    parentPostId: '101', details: 'Nội dung phản ánh',
+    parentPostId: '101', details: 'Nội dung phản ánh', reportTarget: 'group_admin',
   }));
+});
+
+test('a group post report can be sent directly to system admin', async () => {
+  await open();
+  fireEvent.click(screen.getByLabelText('Tùy chọn bài viết nhóm'));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Báo cáo bài viết' }));
+  fireEvent.click(screen.getByRole('button', { name: /Ban quản trị nền tảng/i }));
+  const details = screen.getByPlaceholderText(/Ví dụ: Người này/);
+  fireEvent.change(details, { target: { value: 'Admin nhóm bao che vi phạm' } });
+  await act(async () => fireEvent.submit(details.closest('form')));
+  expect(api.createCommunityGroupReport).toHaveBeenCalledWith(expect.objectContaining({
+    groupId: 'g1',
+    targetType: 'post',
+    targetId: '101',
+    parentPostId: '101',
+    details: 'Admin nhóm bao che vi phạm',
+    reportTarget: 'system_admin',
+  }));
+  expect(screen.getByText('Đã gửi báo cáo tới Ban quản trị nền tảng.')).toBeTruthy();
 });
 
 test.each(['approved', 'pending', 'rejected'])('editing group posts shows the resulting %s moderation state', async status => {

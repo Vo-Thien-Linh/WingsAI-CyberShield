@@ -20,7 +20,28 @@ from app.utils.security import create_access_token
 from tests.unit_mock_helpers import mock_query, mock_seq_db, mock_user
 
 
+@pytest.mark.parametrize("label", ["Toxic", "Hate Speech", "Violence"])
+def test_live_chat_returns_detected_label(monkeypatch, label):
+    monkeypatch.setattr("app.services.livestream_service.predict_vi_content", lambda _: {
+        "label": label, "confidence": 0.95, "action": "warn"
+    })
+    blocked, score, reason, detected = LiveStreamService.analyze_content_with_label("Nội dung thử nghiệm")
+    assert blocked is True
+    assert score == 0.95
+    assert reason
+    assert detected == label
+
+
+def test_live_chat_normal_and_keyword_fallback(monkeypatch):
+    monkeypatch.setattr("app.services.livestream_service.predict_vi_content", lambda _: {
+        "label": "Normal", "confidence": 0.99, "action": "allow"
+    })
+    assert LiveStreamService.analyze_content_with_label("Xin chào")[0::3] == (False, None)
+    assert LiveStreamService.analyze_content_with_label("đồ ngu")[3] == "Toxic"
+
+
 def test_livestream_service_unit(monkeypatch):
+    monkeypatch.setattr("app.services.livestream_service.predict_vi_content", lambda _: {"label": "Normal", "confidence": 0.99, "action": "allow"})
     now = datetime.utcnow()
     ls_sess = types.SimpleNamespace(id=5, streamer_id="u1", title="L", description="D", category="C", status="LIVE", viewer_count=1, violation_count=0, created_at=now, ended_at=None)
     db_ls = MagicMock()
@@ -69,6 +90,7 @@ def test_livestream_service_unit(monkeypatch):
 
 
 def test_livestream_routes_room_manager_and_websocket_unit(monkeypatch):
+    monkeypatch.setattr("app.services.livestream_service.predict_vi_content", lambda _: {"label": "Normal", "confidence": 0.99, "action": "allow"})
     async def _check_lm():
         lm = livestream_route.LiveRoomManager()
         ws = MagicMock()
@@ -114,7 +136,9 @@ def test_livestream_routes_room_manager_and_websocket_unit(monkeypatch):
                 lws.send_text("ping")
                 assert lws.receive_text() == "pong"
                 lws.send_text(json.dumps({"type": "LIVE_CHAT", "content": "Đồ ngu khốn"}))
-                assert lws.receive_json()["type"] == "CHAT_MODERATION_ALERT"
+                alert = lws.receive_json()
+                assert alert["type"] == "CHAT_MODERATION_ALERT"
+                assert alert["label"] == "Toxic"
                 lws.send_text(json.dumps({"type": "LIVE_CHAT", "content": "Tuyệt vời"}))
                 assert lws.receive_json()["type"] == "NEW_LIVE_COMMENT"
                 lws.send_text(json.dumps({"type": "LIVE_REACTION", "reaction": "❤️"}))

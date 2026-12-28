@@ -646,10 +646,14 @@ export function createCommunityGroupsService({
       };
     },
 
-    async createReport({ groupId, user, targetType, targetId, parentPostId = null, reason, details = '' }) {
+    async createReport({ groupId, user, targetType, targetId, parentPostId = null, reason, details = '', reportTarget = 'group_admin' }) {
       requireUser(user);
       requireGroupId(groupId);
       if (!['post', 'comment'].includes(targetType)) throw fail('Loại nội dung báo cáo không hợp lệ', 400);
+      const normalizedReportTarget = reportTarget || 'group_admin';
+      if (!['group_admin', 'system_admin'].includes(normalizedReportTarget)) {
+        throw fail('Đối tượng tiếp nhận báo cáo không hợp lệ', 400);
+      }
       requireId(targetId, 'Mã nội dung báo cáo');
       const cleanReason = String(reason || '').trim().slice(0, 50);
       if (!cleanReason) throw fail('Vui lòng chọn lý do báo cáo', 400);
@@ -679,6 +683,7 @@ export function createCommunityGroupsService({
           parentPostId: resolvedParentPostId,
           reason: cleanReason,
           details: String(details || '').trim().slice(0, 1000),
+          reportTarget: normalizedReportTarget,
         });
       } catch (err) {
         if (err?.code === '23505') {
@@ -699,7 +704,9 @@ export function createCommunityGroupsService({
       requireUser(user);
       requireGroupId(groupId);
       requireId(reportId, 'Mã báo cáo');
-      if (!['resolved_violation', 'dismissed'].includes(decision)) throw fail('Quyết định xử lý báo cáo không hợp lệ', 400);
+      if (!['resolved_violation', 'dismissed', 'escalated'].includes(decision)) throw fail('Quyết định xử lý báo cáo không hợp lệ', 400);
+      const reviewNote = String(adminNotes || '').trim().slice(0, 500);
+      if (decision === 'escalated' && !reviewNote) throw fail('Vui lòng ghi lý do chuyển báo cáo lên Admin tổng', 400);
       const group = await requireGroup(groupId, user.id);
       if (!isGroupModerator(group)) throw fail('Bạn không có quyền xử lý báo cáo của nhóm', 403);
       const report = await repository.findReportById({ groupId, reportId });
@@ -713,7 +720,7 @@ export function createCommunityGroupsService({
         reportId,
         reviewerId: user.id,
         status: decision,
-        adminNotes: String(adminNotes || '').trim().slice(0, 500),
+        adminNotes: reviewNote,
         authorTrustPenalty,
       });
       if (!reviewed) throw fail('Báo cáo không còn chờ xử lý', 409);
@@ -725,6 +732,7 @@ export function createCommunityGroupsService({
           payload: { postId: String(reviewed.targetId) },
         });
       }
+      if (decision === 'escalated') return { ...reviewed, escalationNote: reviewNote };
       return reviewed;
     },
 
@@ -740,7 +748,8 @@ export function createCommunityGroupsService({
       if (!post) throw fail('Không tìm thấy bài viết trong nhóm', 404);
       if (String(post.authorId) !== String(user.id)) throw fail('Chỉ tác giả mới có thể gửi kháng cáo', 403);
       const policyImg = normalizeImageModerationForPolicy(post.imageModeration);
-      const hasImageViolation = ['sensitive', 'rejected'].includes(policyImg?.decision);
+      const hasImageViolation = ['sensitive', 'rejected'].includes(policyImg?.decision)
+        || (policyImg?.decision === 'pending_review' && policyImg?.confidenceLabel === 'Bạo lực');
       if (post.status !== 'rejected' && (!post.aiLabel || ['Normal', 'No text'].includes(post.aiLabel)) && !hasImageViolation) {
         throw fail('Bài viết này không ở trạng thái bị từ chối hoặc gắn nhãn vi phạm', 400);
       }

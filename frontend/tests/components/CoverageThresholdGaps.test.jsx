@@ -136,10 +136,10 @@ describe('FriendlyNudgeModal', () => {
   });
 
   test.each([
-    ['violence', 'Cảnh báo Bạo lực', 'tạm khóa 10 phút'],
-    ['hate_speech', 'Cảnh báo Thù ghét', 'bị ẩn theo Tiêu chuẩn Cộng đồng'],
-    ['toxic', 'Gợi ý thân thiện', 'nhãn cảnh báo Tiêu cực'],
-    ['keyword_blacklist', 'Từ khóa cấm của chủ bài viết', 'danh sách cấm của chủ bài viết'],
+    ['violence', 'Ngôn ngữ bạo lực', 'tài khoản có thể bị hạn chế'],
+    ['hate_speech', 'Ngôn ngữ thù ghét', 'có thể bị ẩn'],
+    ['toxic', 'Ngôn ngữ tiêu cực', 'Vui lòng chỉnh sửa'],
+    ['keyword_blacklist', 'Từ khóa bị cấm', 'từ khóa bị cấm của chủ bài viết'],
   ])('renders the %s badge and its documented consequence', (warningType, badge, consequence) => {
     render(
       <FriendlyNudgeModal
@@ -154,8 +154,8 @@ describe('FriendlyNudgeModal', () => {
 
     expect(screen.getByText(badge)).toBeTruthy();
     expect(document.body.textContent).toContain(consequence);
-    expect(document.body.textContent).toContain('"trích đoạn"');
-    expect(screen.getByRole('button', { name: 'Vẫn gửi bình luận' })).toBeTruthy();
+    expect(screen.queryByText('Wings AI')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Tiếp tục gửi' })).toBeTruthy();
   });
 
   test('is hidden when closed and disables both actions while submitting', () => {
@@ -291,13 +291,13 @@ describe('EditPostModal', () => {
     render(<EditPostModal isOpen post={basePost} onClose={vi.fn()} onSave={onSave} />);
 
     fireEvent.click(screen.getByRole('button', { name: /^Lưu$/i }));
-    await waitFor(() => expect(screen.getByText('Nhắc nhở nhẹ nhàng từ AI')).toBeTruthy());
-    fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa lại' }));
-    expect(screen.queryByText('Nhắc nhở nhẹ nhàng từ AI')).toBeNull();
+    await waitFor(() => expect(screen.getByText('Ngôn ngữ tiêu cực')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Chỉnh sửa' }));
+    expect(screen.queryByText('Ngôn ngữ tiêu cực')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: /^Lưu$/i }));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Vẫn tiếp tục đăng' })).toBeTruthy());
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Vẫn tiếp tục đăng' })));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Tiếp tục đăng' })).toBeTruthy());
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục đăng' })));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(3));
     expect(onSave.mock.calls[2][0].forcePost).toBe(true);
   });
@@ -1174,7 +1174,9 @@ describe('PostCard comment and dialog flows', () => {
 
     const image = screen.getByAltText('Bình luận có ảnh');
     fireEvent.click(image);
-    expect(window.open).toHaveBeenCalledWith('/comment.png', '_blank');
+    const viewer = screen.getByRole('dialog', { name: /Xem ảnh/ });
+    expect(viewer.querySelector('img').getAttribute('src')).toBe('/comment.png');
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng ảnh' }));
 
     fireEvent.click(screen.getByRole('button', { name: /Ẩn lại/ }));
     expect(screen.queryByText('Bình luận nhạy cảm')).toBeNull();
@@ -2047,11 +2049,12 @@ describe('LiveStreamModal broadcast controls', () => {
 
     fireEvent.click(screen.getByTitle('Gửi sticker tương tác'));
     expect(screen.getByText('Sticker tương tác')).toBeTruthy();
-    fireEvent.click(document.querySelector('.fixed.inset-0.z-40'));
-    expect(screen.queryByText('Sticker tương tác')).toBeNull();
-    fireEvent.click(screen.getByTitle('Gửi sticker tương tác'));
     fireEvent.click(screen.getByTitle('Trái tim'));
     await flush(4);
+    expect(screen.getByText('Sticker tương tác')).toBeTruthy();
+    fireEvent.click(screen.getByTitle('Trái tim'));
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng sticker' }));
     expect(screen.queryByText('Sticker tương tác')).toBeNull();
+    expect(screen.getByTestId('live-floating-reactions').children.length).toBeGreaterThan(0);
   });
 });

@@ -156,7 +156,9 @@ class AuthService:
             status="active",
             avatar_url=None,
             cover_url=None,
-            is_verified=False
+            is_verified=False,
+            terms_version="1.0" if req.terms_accepted else None,
+            terms_accepted_at=datetime.now(timezone.utc).replace(tzinfo=None) if req.terms_accepted else None
         )
 
         try:

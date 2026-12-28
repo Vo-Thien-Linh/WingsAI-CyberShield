@@ -43,7 +43,7 @@ test('server AI precheck displays the prediction and changing text clears stale 
 });
 test('nudges retain the draft and confirmation sends forcePost',async()=>{
   api.createPost.mockResolvedValueOnce({nudge:true,message:'Xem lại ngữ cảnh',warningType:'toxic',predictedLabel:'Toxic'}).mockResolvedValueOnce({data:post});render(<CreatePostCard currentUser={viewer} onAddPost={vi.fn()}/>);type('Nội dung cần xem lại');await submit();
-  expect(screen.getByText('Xem lại ngữ cảnh')).toBeTruthy();const confirm=screen.getAllByRole('button').find(b=>/Vẫn.*đăng|Vẫn tiếp tục/.test(b.textContent));expect(confirm).toBeTruthy();await act(async()=>fireEvent.click(confirm));expect(api.createPost.mock.lastCall[0].forcePost).toBe(true);
+  expect(screen.getByRole('heading',{name:'Ngôn ngữ tiêu cực'})).toBeTruthy();const confirm=screen.getByRole('button',{name:'Tiếp tục đăng'});await act(async()=>fireEvent.click(confirm));expect(api.createPost.mock.lastCall[0].forcePost).toBe(true);
 });
 test.each(['Failed to fetch','Máy chủ từ chối'])('post error %s keeps the draft available for retry',async message=>{
   api.createPost.mockRejectedValue(new Error(message));render(<CreatePostCard currentUser={viewer} onAddPost={vi.fn()}/>);type('Keep this draft');await submit();expect(screen.getByRole('textbox').value).toBe('Keep this draft');expect(screen.getByText(message==='Failed to fetch'?/Không thể kết nối đến máy chủ bài viết/:message)).toBeTruthy();

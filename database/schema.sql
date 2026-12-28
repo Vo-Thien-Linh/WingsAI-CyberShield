@@ -815,3 +815,5 @@ CREATE INDEX IF NOT EXISTS idx_community_group_post_shares_post
     ON community_group_post_shares (post_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_community_group_moderation_logs_group
     ON community_group_moderation_logs (group_id, created_at DESC);
+
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_attachments JSONB DEFAULT NULL;

@@ -237,6 +237,7 @@ export function createCommunityGroupsRouter({ pool, realtimeService = null }) {
       parentPostId: req.body?.parentPostId,
       reason: req.body?.reason,
       details: req.body?.details,
+      reportTarget: req.body?.reportTarget,
     });
     res.status(201).json({ success: true, data });
   }));

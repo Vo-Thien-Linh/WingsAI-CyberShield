@@ -58,7 +58,7 @@ export default function Navbar({
 
   return (
     <>
-      <header className="fixed top-0 inset-x-0 z-40 bg-white/92 dark:bg-slate-900/92 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 transition-colors">
+      <header className="wings-navbar fixed top-0 inset-x-0 z-40 border-b transition-colors">
         <div className="w-full px-3 sm:px-4 lg:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-3">
           
           {/* Left Side: Logo & Search */}
@@ -72,7 +72,7 @@ export default function Navbar({
               <img 
                 src="/wings-logo.png" 
                 alt="WINGS Logo" 
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover ring-2 ring-blue-100 shadow-xs group-hover:scale-105 transition duration-200 shrink-0" 
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover ring-1 ring-slate-200 dark:ring-slate-700 group-hover:scale-[1.02] transition duration-200 shrink-0" 
               />
               <div className="flex items-baseline gap-1 shrink-0">
                 <span className="text-xl font-black text-blue-600 tracking-tight whitespace-nowrap">

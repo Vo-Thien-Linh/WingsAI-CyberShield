@@ -60,6 +60,8 @@ export function mapPostToResponse(post, viewerId = null) {
     id: String(post.id),
     content: post.content,
     image: post.image_url || null,
+    ...(Array.isArray(post.image_attachments) && post.image_attachments.length > 1
+      ? { imageUrls: post.image_attachments.map((item) => item.url) } : {}),
     ...(post.video_url ? { mediaType: post.media_type || 'video' } : {}),
     ...(post.video_url ? {
       video: {
@@ -162,6 +164,10 @@ export function mapPostToResponse(post, viewerId = null) {
         id: String(post.original_post.id),
         content: post.original_post.content,
         image: post.original_post.image_url || null,
+        ...(post.original_post.image_moderation_status === 'safe' && Array.isArray(post.original_post.image_attachments)
+          ? { imageUrls: post.original_post.image_attachments.map((item) => item.url) } : {}),
+        ...(post.original_post.image_moderation_status
+          ? { imageModeration: { status: post.original_post.image_moderation_status } } : {}),
         createdAt: formatRelativeTime(post.original_post.created_at),
         likesCount: Number(post.original_post.likes_count || 0),
         commentsCount: Number(post.original_post.comments_count || 0),
@@ -188,6 +194,7 @@ export function createPostsController({ postService, postRepository, imageModera
           user: req.user,
           content: req.body?.content,
           imageUrl: req.body?.imageUrl,
+          imageUrls: req.body?.imageUrls,
           videoUrl: req.body?.videoUrl,
           videoThumbnailUrl: req.body?.videoThumbnailUrl,
           videoDurationSeconds: req.body?.videoDurationSeconds,
@@ -266,6 +273,7 @@ export function createPostsController({ postService, postRepository, imageModera
           postId: req.params.postId,
           content: req.body?.content,
           imageUrl: req.body?.imageUrl,
+          imageUrls: req.body?.imageUrls,
           privacy: req.body?.privacy,
           forcePost: Boolean(req.body?.forcePost),
         });

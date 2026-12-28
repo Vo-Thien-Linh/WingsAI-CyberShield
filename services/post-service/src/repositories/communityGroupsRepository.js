@@ -91,7 +91,7 @@ export function createCommunityGroupsRepository({ pool }) {
                 p.content, p.image_url AS "imageUrl", p.image_moderation AS "imageModeration",
                 p.ai_label AS "aiLabel", p.ai_confidence AS "aiConfidence", FALSE AS "canRecommend",
                 p.ai_action AS "aiAction", p.ai_source AS "aiSource",
-                p.edited_at AS "editedAt", p.created_at AS "createdAt",
+                p.edited_at AS "editedAt", COALESCE(p.published_at, p.reviewed_at, p.created_at) AS "createdAt",
                 TRUE AS "isGroupPost",
                 ($1::uuid IS NOT NULL AND EXISTS (
                   SELECT 1 FROM saved_group_posts sp
@@ -127,7 +127,7 @@ export function createCommunityGroupsRepository({ pool }) {
                OR u.full_name ILIKE '%' || $2 || '%'
              ))
            )
-         ORDER BY p.created_at DESC
+         ORDER BY COALESCE(p.published_at, p.reviewed_at, p.created_at) DESC
          LIMIT 100`,
         [viewerId, search]
       );
@@ -144,7 +144,7 @@ export function createCommunityGroupsRepository({ pool }) {
                 p.ai_label AS "aiLabel", p.ai_confidence AS "aiConfidence", FALSE AS "canRecommend",
                 p.ai_action AS "aiAction", p.ai_source AS "aiSource",
                 p.review_status AS status, p.edited_at AS "editedAt",
-                p.created_at AS "createdAt", sp.created_at AS "savedAt",
+                COALESCE(p.published_at, p.reviewed_at, p.created_at) AS "createdAt", sp.created_at AS "savedAt",
                 TRUE AS "isGroupPost", TRUE AS "isSaved",
                 EXISTS (SELECT 1 FROM community_group_members mine
                         WHERE mine.group_id = p.group_id AND mine.user_id = $1 AND mine.status = 'active') AS "canInteract",
@@ -330,7 +330,8 @@ export function createCommunityGroupsRepository({ pool }) {
                 p.review_status AS status, p.ai_label AS "aiLabel",
                 p.ai_confidence AS "aiConfidence", p.ai_action AS "aiAction", p.ai_source AS "aiSource",
                 p.review_note AS "reviewNote", p.reviewed_at AS "reviewedAt",
-                p.edited_at AS "editedAt", p.created_at AS "createdAt",
+                p.edited_at AS "editedAt",
+                CASE WHEN p.review_status = 'approved' THEN COALESCE(p.published_at, p.reviewed_at, p.created_at) ELSE p.created_at END AS "createdAt",
                 COALESCE(p.is_pinned, FALSE) AS "isPinned",
                 p.pinned_at AS "pinnedAt",
                 ($2::uuid IS NOT NULL AND EXISTS (
@@ -353,7 +354,8 @@ export function createCommunityGroupsRepository({ pool }) {
              (p.review_status = 'approved' AND (${NOT_HARD_HIDDEN_POST_SQL} OR ($2::uuid IS NOT NULL AND p.author_id = $2)))
              OR (p.review_status = 'rejected' AND $2::uuid IS NOT NULL AND p.author_id = $2)
            )
-         ORDER BY COALESCE(p.is_pinned, FALSE) DESC, p.pinned_at DESC NULLS LAST, p.created_at DESC`,
+         ORDER BY COALESCE(p.is_pinned, FALSE) DESC, p.pinned_at DESC NULLS LAST,
+                  COALESCE(p.published_at, p.reviewed_at, p.created_at) DESC`,
         [groupId, viewerId]
       );
       return result.rows;
@@ -664,9 +666,10 @@ export function createCommunityGroupsRepository({ pool }) {
         const result = await db.query(
           `INSERT INTO community_group_posts
              (group_id, author_id, content, image_url, image_moderation, ai_label, ai_confidence, ai_action, ai_source,
-              review_status, reviewed_at, review_note)
+              review_status, reviewed_at, published_at, review_note)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::varchar,
-                   CASE WHEN $10::varchar IN ('approved', 'rejected') THEN CURRENT_TIMESTAMP ELSE NULL END, $11)
+                   CASE WHEN $10::varchar IN ('approved', 'rejected') THEN CURRENT_TIMESTAMP ELSE NULL END,
+                   CASE WHEN $10::varchar = 'approved' THEN CURRENT_TIMESTAMP ELSE NULL END, $11)
            RETURNING id::text AS id, group_id::text AS "groupId", author_id AS "authorId",
                      content, image_url AS "imageUrl", image_moderation AS "imageModeration",
                      review_status AS status, ai_label AS "aiLabel",
@@ -714,6 +717,7 @@ export function createCommunityGroupsRepository({ pool }) {
         const result = await db.query(
           `UPDATE community_group_posts p
            SET review_status = $4, reviewed_by = $3, reviewed_at = CURRENT_TIMESTAMP,
+               published_at = CASE WHEN $4 = 'approved' THEN COALESCE(p.published_at, CURRENT_TIMESTAMP) ELSE NULL END,
                review_note = $5, updated_at = CURRENT_TIMESTAMP
            WHERE p.group_id = $1 AND p.id = $2 AND p.review_status = 'pending'
              AND EXISTS (
@@ -855,6 +859,7 @@ export function createCommunityGroupsRepository({ pool }) {
                  ai_source = $9,
                  review_status = $10::varchar,
                  reviewed_at = CASE WHEN $10::varchar IN ('approved', 'rejected') THEN CURRENT_TIMESTAMP ELSE NULL END,
+                 published_at = CASE WHEN $10::varchar = 'approved' THEN COALESCE(published_at, CURRENT_TIMESTAMP) ELSE NULL END,
                  review_note = $11,
                  edited_at = CURRENT_TIMESTAMP,
                  updated_at = CURRENT_TIMESTAMP
@@ -924,7 +929,28 @@ export function createCommunityGroupsRepository({ pool }) {
       });
     },
 
-    async createReport({ groupId, reporterId, targetType, targetId, parentPostId = null, reason, details = '' }) {
+    async createReport({ groupId, reporterId, targetType, targetId, parentPostId = null, reason, details = '', reportTarget = 'group_admin' }) {
+      const isDirectSystemReport = reportTarget === 'system_admin';
+      if (isDirectSystemReport) {
+        const escalationNote = details
+          ? `Thành viên gửi thẳng tới Ban quản trị nền tảng: ${details}`
+          : 'Thành viên gửi thẳng tới Ban quản trị nền tảng';
+        const result = await pool.query(
+          `INSERT INTO community_group_reports (
+             group_id, reporter_id, target_type, target_id, parent_post_id, reason, details,
+             status, escalation_note, escalated_by, escalated_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, $7, 'escalated', $8, $2, NOW())
+           RETURNING id::text AS id, group_id::text AS "groupId", reporter_id AS "reporterId",
+                     target_type AS "targetType", target_id::text AS "targetId",
+                     parent_post_id::text AS "parentPostId", reason, details, status,
+                     escalation_note AS "escalationNote", escalated_at AS "escalatedAt",
+                     created_at AS "createdAt"`,
+          [groupId, reporterId, targetType, targetId, parentPostId, reason, details, escalationNote]
+        );
+        return result.rows[0] || null;
+      }
+
       const result = await pool.query(
         `INSERT INTO community_group_reports (group_id, reporter_id, target_type, target_id, parent_post_id, reason, details)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -940,9 +966,12 @@ export function createCommunityGroupsRepository({ pool }) {
       const result = await pool.query(
         `SELECT r.id::text AS id, r.group_id::text AS "groupId", r.reporter_id AS "reporterId",
                 rep.full_name AS "reporterName", rep.username AS "reporterUsername",
+                escalator.full_name AS "escalatedByName",
                 r.target_type AS "targetType", r.target_id::text AS "targetId",
                 r.parent_post_id::text AS "parentPostId", r.reason, r.details, r.status,
-                r.admin_notes AS "adminNotes", r.created_at AS "createdAt",
+                r.admin_notes AS "adminNotes", r.escalation_note AS "escalationNote",
+                r.escalated_at AS "escalatedAt", r.system_admin_notes AS "systemAdminNotes",
+                r.system_reviewed_at AS "systemReviewedAt", r.created_at AS "createdAt",
                 COALESCE(p.content, c.content, '') AS "targetContent",
                 COALESCE(p.image_url, c.image_url) AS "targetImageUrl",
                 COALESCE(p.author_id, c.author_id) AS "targetAuthorId",
@@ -950,12 +979,13 @@ export function createCommunityGroupsRepository({ pool }) {
                 COALESCE(p.ai_label, c.ai_label, 'Normal') AS "aiLabel"
          FROM community_group_reports r
          JOIN users rep ON rep.id = r.reporter_id
+         LEFT JOIN users escalator ON escalator.id = r.escalated_by
          LEFT JOIN community_group_posts p ON r.target_type = 'post' AND p.id = r.target_id
          LEFT JOIN users pu ON pu.id = p.author_id
          LEFT JOIN community_group_post_comments c ON r.target_type = 'comment' AND c.id = r.target_id
          LEFT JOIN users cu ON cu.id = c.author_id
          WHERE r.group_id = $1
-         ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, r.created_at DESC`,
+         ORDER BY CASE WHEN r.status = 'pending' THEN 0 WHEN r.status = 'escalated' THEN 1 ELSE 2 END, r.created_at DESC`,
         [groupId]
       );
       return result.rows;
@@ -980,6 +1010,20 @@ export function createCommunityGroupsRepository({ pool }) {
     },
 
     async reviewReport({ groupId, reportId, reviewerId, status, adminNotes = '', authorTrustPenalty = 0 }) {
+      if (status === 'escalated') {
+        const result = await pool.query(
+          `UPDATE community_group_reports
+           SET status = 'escalated', escalation_note = $3, escalated_by = $4,
+               escalated_at = CURRENT_TIMESTAMP, admin_notes = $3, reviewed_by = $4,
+               reviewed_at = CURRENT_TIMESTAMP
+           WHERE group_id = $1 AND id = $2 AND status = 'pending'
+           RETURNING id::text AS id, group_id::text AS "groupId", target_type AS "targetType",
+                     target_id::text AS "targetId", status, escalation_note AS "escalationNote",
+                     escalated_at AS "escalatedAt"`,
+          [groupId, reportId, adminNotes, reviewerId]
+        );
+        return result.rows[0] || null;
+      }
       const reviewed = await inTransaction(pool, async (db) => {
         const res = await db.query(
           `UPDATE community_group_reports
@@ -1116,6 +1160,7 @@ export function createCommunityGroupsRepository({ pool }) {
                  review_note = $3,
                  reviewed_by = $4,
                  reviewed_at = CURRENT_TIMESTAMP,
+                 published_at = CURRENT_TIMESTAMP,
                  updated_at = CURRENT_TIMESTAMP
              WHERE group_id = $1 AND id = $2`,
             [groupId, appeal.postId, adminNotes || 'Đã chấp nhận khiếu nại và khôi phục bài viết.', reviewerId]

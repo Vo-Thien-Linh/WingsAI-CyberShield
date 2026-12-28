@@ -47,7 +47,7 @@ export default function StoryBar({
         {/* THẺ 1: TẠO TIN (Chuẩn Facebook) */}
         <div
           onClick={handleCreateClick}
-          className="relative w-28 sm:w-32 h-48 sm:h-52 rounded-2xl overflow-hidden shadow-sm hover:shadow-md cursor-pointer shrink-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-col justify-between group/card transition transform hover:-translate-y-0.5"
+          className="wings-card-frame relative w-28 sm:w-32 h-48 sm:h-52 rounded-2xl overflow-hidden cursor-pointer shrink-0 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex flex-col justify-between group/card transition transform hover:-translate-y-0.5"
         >
           {/* Nửa trên: Ảnh đại diện người dùng */}
           <div className="relative w-full h-[72%] overflow-hidden bg-slate-200 dark:bg-slate-700">
@@ -107,7 +107,7 @@ export default function StoryBar({
               <div
                 key={tray.author?.id}
                 onClick={() => onOpenStoryViewer(tray)}
-                className="relative w-28 sm:w-32 h-48 sm:h-52 rounded-2xl overflow-hidden shadow-sm hover:shadow-md cursor-pointer shrink-0 border border-slate-200 dark:border-slate-700 group/story transition transform hover:-translate-y-0.5"
+                className="wings-card-frame relative w-28 sm:w-32 h-48 sm:h-52 rounded-2xl overflow-hidden cursor-pointer shrink-0 border border-slate-200 dark:border-slate-700 group/story transition transform hover:-translate-y-0.5"
               >
                 {/* Ảnh / Video nền hoặc Màu Gradient với Đám mây cho tin văn bản */}
                 {displayStory.storyType === 'text' ? (

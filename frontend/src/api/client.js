@@ -52,6 +52,7 @@ async function request(path, options = {}) {
 export async function fetchPosts({ userId } = {}) {
   return request('/api/posts', {
     headers: userId ? { 'x-user-id': userId } : {},
+    signal: AbortSignal.timeout(10000),
   });
 }
 
@@ -189,10 +190,17 @@ export async function fetchSavedCommunityGroupPosts() {
   return request('/api/groups/saved');
 }
 
-export async function createCommunityGroupReport({ groupId, targetType, targetId, parentPostId = null, reason, details = '' }) {
+export async function createCommunityGroupReport({ groupId, targetType, targetId, parentPostId = null, reason, details = '', reportTarget }) {
   return request(`/api/groups/${encodeURIComponent(groupId)}/reports`, {
     method: 'POST',
-    body: JSON.stringify({ targetType, targetId, parentPostId, reason, details }),
+    body: JSON.stringify({
+      targetType,
+      targetId,
+      parentPostId,
+      reason,
+      details,
+      ...(reportTarget ? { reportTarget } : {}),
+    }),
   });
 }
 
@@ -315,33 +323,33 @@ export async function fetchPostById({ postId, userId } = {}) {
   });
 }
 
-export async function createPost({ userId, content, imageUrl, videoUrl = null, videoThumbnailUrl = null, videoDurationSeconds = null, videoWidth = null, videoHeight = null, privacy = 'public', forcePost }) {
+export async function createPost({ userId, content, imageUrl, imageUrls, videoUrl = null, videoThumbnailUrl = null, videoDurationSeconds = null, videoWidth = null, videoHeight = null, privacy = 'public', forcePost }) {
   return request('/api/posts', {
     method: 'POST',
     headers: userId ? { 'x-user-id': userId } : {},
-    body: JSON.stringify({ content, imageUrl, videoUrl, videoThumbnailUrl, videoDurationSeconds, videoWidth, videoHeight, privacy: privacy || 'public', forcePost: Boolean(forcePost) }),
+    body: JSON.stringify({ content, imageUrl, ...(imageUrls ? { imageUrls } : {}), videoUrl, videoThumbnailUrl, videoDurationSeconds, videoWidth, videoHeight, privacy: privacy || 'public', forcePost: Boolean(forcePost) }),
   });
 }
 
-export async function updatePost({ userId, postId, content, imageUrl, privacy, forcePost }) {
+export async function updatePost({ userId, postId, content, imageUrl, imageUrls, privacy, forcePost }) {
   if (forcePost) {
     return request(`/api/posts/${postId}`, {
       method: 'PUT',
       headers: userId ? { 'x-user-id': userId } : {},
-      body: JSON.stringify({ content, imageUrl, privacy, forcePost: true }),
+      body: JSON.stringify({ content, imageUrl, ...(imageUrls ? { imageUrls } : {}), privacy, forcePost: true }),
     });
   }
   if (privacy === undefined) {
     return request(`/api/posts/${postId}`, {
       method: 'PUT',
       headers: userId ? { 'x-user-id': userId } : {},
-      body: JSON.stringify({ content, imageUrl }),
+      body: JSON.stringify({ content, imageUrl, ...(imageUrls ? { imageUrls } : {}) }),
     });
   }
   return request(`/api/posts/${postId}`, {
     method: 'PUT',
     headers: userId ? { 'x-user-id': userId } : {},
-    body: JSON.stringify({ content, imageUrl, privacy }),
+    body: JSON.stringify({ content, imageUrl, ...(imageUrls ? { imageUrls } : {}), privacy }),
   });
 }
 

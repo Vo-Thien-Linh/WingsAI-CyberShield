@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect } from 'react';
+import { useRef, useState, useEffect, useLayoutEffect } from 'react';
 import { Image, Sparkles, Send, CheckCircle2, AlertTriangle, Lock, Timer, Globe, Users, ShieldAlert, ShieldCheck, Clock, Loader2, Radio } from 'lucide-react';
 import { createPost, previewPostImage, uploadPostImage, uploadPostVideo } from '../api/client';
 import { DEFAULT_AVATAR } from '../constants/defaults';
@@ -28,6 +28,9 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
   const [imageUrl, setImageUrl] = useState('');
   const [imagePreview, setImagePreview] = useState('');
   const [imageFile, setImageFile] = useState(null);
+  const [extraImages, setExtraImages] = useState([]);
+  const extraImagesRef = useRef([]);
+  const uploadedExtrasRef = useRef(new Map());
   const [videoFile, setVideoFile] = useState(null);
   const [videoPreview, setVideoPreview] = useState('');
   const [videoMetadata, setVideoMetadata] = useState({ durationSeconds: null, width: null, height: null });
@@ -45,6 +48,63 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
   const submitLockRef = useRef(false);
   const hashtagHighlightRef = useRef(null);
   const imageInputRef = useRef(null);
+  const contentInputRef = useRef(null);
+  const returnToContentRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (nudgeData || !returnToContentRef.current) return;
+    returnToContentRef.current = false;
+    const input = contentInputRef.current;
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, [nudgeData]);
+
+  const clearExtraImages = () => {
+    extraImagesRef.current.forEach(({ preview }) => URL.revokeObjectURL(preview));
+    extraImagesRef.current = [];
+    uploadedExtrasRef.current.clear();
+    setExtraImages([]);
+  };
+
+  useEffect(() => () => {
+    extraImagesRef.current.forEach(({ preview }) => URL.revokeObjectURL(preview));
+  }, []);
+
+  const handleImageSelection = (event) => {
+    const files = Array.from(event.target.files || []);
+    if (!files.length) return;
+    if (files.length > 5 || (files.length > 1 && files.some((file) => file.type.startsWith('video/')))) {
+      setErrorMessage('Chọn tối đa 5 ảnh hoặc 1 video cho mỗi bài viết.');
+      event.target.value = '';
+      return;
+    }
+    for (const file of files.filter((item) => !item.type.startsWith('video/'))) {
+      const validation = validateImageFile(file);
+      if (!validation.valid) {
+        setErrorMessage(validation.message);
+        event.target.value = '';
+        return;
+      }
+    }
+    clearExtraImages();
+    const extras = files.slice(1).map((file) => ({ file, preview: URL.createObjectURL(file) }));
+    extraImagesRef.current = extras;
+    setExtraImages(extras);
+    handleImageChange(event);
+    event.target.value = '';
+  };
+
+  const removeExtraImage = (index) => {
+    const removed = extraImagesRef.current[index];
+    if (removed) {
+      URL.revokeObjectURL(removed.preview);
+      uploadedExtrasRef.current.delete(removed.file);
+    }
+    const next = extraImagesRef.current.filter((_, itemIndex) => itemIndex !== index);
+    extraImagesRef.current = next;
+    setExtraImages(next);
+  };
 
   const syncHashtagHighlightScroll = (event) => {
     if (!hashtagHighlightRef.current) return;
@@ -262,11 +322,25 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
         setIsUploadingImage(false);
       }
 
+      const imageUrls = finalImageUrl && extraImages.length ? [finalImageUrl] : null;
+      if (imageUrls) {
+        setSubmitStage('Đang tải ảnh lên...');
+        for (const { file } of extraImages) {
+          let url = uploadedExtrasRef.current.get(file);
+          if (!url) {
+            url = await uploadPostImage(file);
+            uploadedExtrasRef.current.set(file, url);
+          }
+          imageUrls.push(url);
+        }
+      }
+
       setSubmitStage('Đang đăng bài...');
       const result = await createPost({
         userId: currentUser.id,
         content: content.trim(),
         imageUrl: finalImageUrl || null,
+        ...(imageUrls ? { imageUrls } : {}),
         videoUrl: finalVideoUrl,
         videoThumbnailUrl: videoUpload?.thumbnailUrl || null,
         videoDurationSeconds: videoMetadata.durationSeconds,
@@ -292,6 +366,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
       setImageUrl('');
       setImagePreview('');
       setImageFile(null);
+      clearExtraImages();
       setVideoFile(null);
       setVideoPreview('');
       setVideoMetadata({ durationSeconds: null, width: null, height: null });
@@ -326,7 +401,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
   };
 
   return (
-    <form onSubmit={(e) => { e.preventDefault(); handleSubmit(e); }} className="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200/80 shadow-xs mb-5 transition duration-200">
+    <form onSubmit={(e) => { e.preventDefault(); handleSubmit(e); }} className="wings-surface-card p-4 sm:p-5 mb-5 transition duration-200">
       {/* Banner cảnh báo bị khóa tài khoản hoặc đang chịu án phạt cooldown */}
       {isBanned && (
         <div className="mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-2.5 text-xs">
@@ -375,6 +450,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
               ) : <span key={`text-${index}`}>{part.value}</span>)}
             </div>
             <textarea
+            ref={contentInputRef}
             rows={2}
             value={content}
             disabled={isBanned || isCooldown}
@@ -419,6 +495,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
             <div className="mt-3 p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
               <button
                 type="button"
+                disabled={isUploadingImage || isSubmitting}
                 onClick={() => imageInputRef.current?.click()}
                 className="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 transition hover:bg-blue-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
                 aria-label="Chọn tệp hình ảnh"
@@ -426,13 +503,14 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
                 Chọn tệp
               </button>
               <span className="ml-2 text-xs text-slate-600" aria-live="polite">
-                {getFilePickerLabel(imageFile)}
+                {getFilePickerLabel(imageFile)} · Tối đa 5 ảnh hoặc 1 video
               </span>
               <input
                 ref={imageInputRef}
                 type="file"
+                multiple
                 accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime,video/x-m4v"
-                onChange={handleImageChange}
+                onChange={handleImageSelection}
                 className="sr-only"
                 tabIndex={-1}
                 aria-hidden="true"
@@ -441,6 +519,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
                 src={imagePreview || imageUrl}
                 alt="Ảnh xem trước bài viết"
                 onRemove={() => {
+                  clearExtraImages();
                   setImageUrl('');
                   setImagePreview('');
                   setImageFile(null);
@@ -451,6 +530,17 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
                   if (imageInputRef.current) imageInputRef.current.value = '';
                 }}
               />
+              {extraImages.length > 0 && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {extraImages.map(({ preview }, index) => (
+                    <div key={preview} className="relative overflow-hidden rounded-lg bg-slate-100">
+                      <img src={preview} alt={'Ảnh xem trước ' + (index + 2)} className="h-24 w-full object-contain" />
+                      <button type="button" onClick={() => removeExtraImage(index)} aria-label={'Xóa ảnh ' + (index + 2)}
+                        className="absolute right-1 top-1 rounded bg-slate-900/75 px-2 py-1 text-xs text-white">Xóa</button>
+                    </div>
+                  ))}
+                </div>
+              )}
               {videoPreview && (
                 <div className="relative mt-2 overflow-hidden rounded-lg border border-slate-200 bg-black">
                   <video src={videoPreview} controls playsInline className="max-h-64 w-full object-contain" />
@@ -606,6 +696,7 @@ export default function CreatePostCard({ currentUser, onAddPost, onRequireAuth, 
         contentSnippet={nudgeData?.contentSnippet}
         isSubmitting={isSubmitting}
         onEdit={() => {
+          returnToContentRef.current = true;
           setNudgeData(null);
           submitLockRef.current = false;
         }}
