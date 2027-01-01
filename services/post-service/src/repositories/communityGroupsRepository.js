@@ -716,8 +716,8 @@ export function createCommunityGroupsRepository({ pool }) {
       const reviewed = await inTransaction(pool, async (db) => {
         const result = await db.query(
           `UPDATE community_group_posts p
-           SET review_status = $4, reviewed_by = $3, reviewed_at = CURRENT_TIMESTAMP,
-               published_at = CASE WHEN $4 = 'approved' THEN COALESCE(p.published_at, CURRENT_TIMESTAMP) ELSE NULL END,
+           SET review_status = $4::varchar, reviewed_by = $3, reviewed_at = CURRENT_TIMESTAMP,
+               published_at = CASE WHEN $4::varchar = 'approved' THEN COALESCE(p.published_at, CURRENT_TIMESTAMP) ELSE NULL END,
                review_note = $5, updated_at = CURRENT_TIMESTAMP
            WHERE p.group_id = $1 AND p.id = $2 AND p.review_status = 'pending'
              AND EXISTS (

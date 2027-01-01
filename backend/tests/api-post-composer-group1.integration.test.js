@@ -18,7 +18,7 @@ describe('Post Composer Group 1 (Mentions, Poll, Feeling/Location, Schedule, Lin
   });
 
   test('Create post with feeling, location, @mention, poll & linkPreview + vote poll + mention notification on PG17', async () => {
-    const mentionedUsername = seed.users.user2.username;
+    const mentionedUsername = USERS.regular2.username;
     const createRes = await request(app)
       .post('/api/posts')
       .set('Authorization', authHeader('user'))
@@ -53,10 +53,10 @@ describe('Post Composer Group 1 (Mentions, Poll, Feeling/Location, Schedule, Lin
     // Mention notification was persisted in PostgreSQL for user2
     const notifRes = await pool.query(
       `SELECT type, recipient_id, actor_id FROM notifications WHERE recipient_id = $1 AND type = 'mention'`,
-      [USERS.user2.id]
+      [USERS.regular2.id]
     );
     assert.equal(notifRes.rows.length, 1);
-    assert.equal(String(notifRes.rows[0].actor_id), String(USERS.user.id));
+    assert.equal(String(notifRes.rows[0].actor_id), String(USERS.regular.id));
 
     // Unauthenticated vote -> 401
     assert.equal(
@@ -93,7 +93,7 @@ describe('Post Composer Group 1 (Mentions, Poll, Feeling/Location, Schedule, Lin
 
     // Profile posts endpoint also exposes Group 1 fields
     const profilePosts = await request(app)
-      .get(`/api/users/${USERS.user.id}/posts`)
+      .get(`/api/users/${USERS.regular.id}/posts`)
       .set('Authorization', authHeader('user2'));
     assert.equal(profilePosts.status, 200);
     const matched = profilePosts.body.data.find((p) => String(p.id) === String(post.id));
@@ -108,7 +108,7 @@ describe('Post Composer Group 1 (Mentions, Poll, Feeling/Location, Schedule, Lin
       .post(`/api/posts/${post.id}/comments`)
       .set('Authorization', authHeader('user2'))
       .send({
-        content: `Chuẩn luôn @${seed.users.user.username} xem thêm https://wings.example.com/docs`,
+        content: `Chuẩn luôn @${USERS.regular.username} xem thêm https://wings.example.com/docs`,
         linkPreview: {
           url: 'https://wings.example.com/docs',
           title: 'Tài liệu WINGS',
@@ -116,15 +116,15 @@ describe('Post Composer Group 1 (Mentions, Poll, Feeling/Location, Schedule, Lin
         },
       });
     assert.equal(commentRes.status, 201, JSON.stringify(commentRes.body));
-    assert.ok(Array.isArray(commentRes.body.data.mentions) && commentRes.body.data.mentions.some((m) => m.username === seed.users.user.username));
+    assert.ok(Array.isArray(commentRes.body.data.mentions) && commentRes.body.data.mentions.some((m) => m.username === USERS.regular.username));
     assert.equal(commentRes.body.data.linkPreview.domain, 'wings.example.com');
 
     const cmtMentionNotifs = await pool.query(
       `SELECT type, recipient_id, actor_id FROM notifications WHERE recipient_id = $1 AND type = 'mention'`,
-      [USERS.user.id]
+      [USERS.regular.id]
     );
     assert.equal(cmtMentionNotifs.rows.length, 1);
-    assert.equal(String(cmtMentionNotifs.rows[0].actor_id), String(USERS.user2.id));
+    assert.equal(String(cmtMentionNotifs.rows[0].actor_id), String(USERS.regular2.id));
   });
 
   test('Scheduled post is visible only to author until due and SSRF link-preview rejects localhost/private IPs', async () => {
@@ -160,7 +160,7 @@ describe('Post Composer Group 1 (Mentions, Poll, Feeling/Location, Schedule, Lin
     assert.equal(otherSingle.status, 404);
 
     const otherProfileView = await request(app)
-      .get(`/api/users/${USERS.user.id}/posts`)
+      .get(`/api/users/${USERS.regular.id}/posts`)
       .set('Authorization', authHeader('user2'));
     assert.equal(otherProfileView.status, 200);
     assert.equal(otherProfileView.body.data.some((p) => String(p.id) === String(schedPost.id)), false);

@@ -41,6 +41,14 @@ export function buildPostContentFingerprint({ content = '', imageUrl = null, ima
   return crypto.createHash('sha256').update(payload).digest('hex');
 }
 
+const activeGuardStores = new Set();
+
+export function resetAllPostGuardStores() {
+  for (const store of activeGuardStores) {
+    store.reset();
+  }
+}
+
 export function createPostGuardStore({
   maxPostsPerWindow = DEFAULT_RATE_LIMIT_MAX,
   rateLimitWindowMs = DEFAULT_RATE_LIMIT_WINDOW_MS,
@@ -58,7 +66,7 @@ export function createPostGuardStore({
     }
   };
 
-  return {
+  const store = {
     beginIdempotentRequest(userId, key) {
       if (!userId || !key) return { state: 'none' };
       const now = clock();
@@ -157,6 +165,8 @@ export function createPostGuardStore({
       recentFingerprintsByUser.clear();
     },
   };
+  activeGuardStores.add(store);
+  return store;
 }
 
 /**

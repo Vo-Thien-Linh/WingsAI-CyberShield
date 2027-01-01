@@ -1860,11 +1860,11 @@ describe('CommunityGroupsView review actions and creation dialog', () => {
     await flush(6);
     expect(api.reviewCommunityGroupPost).toHaveBeenCalledWith({ groupId: '1', postId: '101', decision: 'approved' });
 
-    fireEvent.click(screen.getByRole('button', { name: /Chờ duyệt/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Báo cáo nhóm/ }));
     await flush(4);
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận vi phạm' }));
     await flush(6);
-    expect(api.reviewCommunityGroupReport).toHaveBeenCalledWith({ groupId: '1', reportId: 'report-1', decision: 'resolved_violation' });
+    expect(api.reviewCommunityGroupReport).toHaveBeenCalledWith({ groupId: '1', reportId: 'report-1', decision: 'resolved_violation', adminNotes: '' });
   });
 
   test('creates a private group with automatic approval from the dialog', async () => {

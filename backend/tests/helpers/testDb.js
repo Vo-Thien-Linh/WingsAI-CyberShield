@@ -1,4 +1,5 @@
 import { loadTestEnv } from './testEnv.js';
+import { resetAllPostGuardStores } from '../../src/utils/postGroup3Guards.js';
 
 // Force process.env.DATABASE_URL to safe local *_test URL BEFORE importing db.js
 export const TEST_DB_URL = loadTestEnv();
@@ -114,6 +115,7 @@ async function getPublicBaseTables() {
  * Truncates all public tables with RESTART IDENTITY CASCADE and seeds minimal deterministic fixtures.
  */
 export async function resetDb() {
+  resetAllPostGuardStores();
   const tables = await getPublicBaseTables();
   if (tables.length > 0) {
     await pool.query(`TRUNCATE TABLE ${tables.join(', ')} RESTART IDENTITY CASCADE`);
