@@ -69,5 +69,29 @@ export function handleRealtimeFeedEvent(prevPosts, payload) {
     });
   }
 
+  if (payload.type === 'POST_POLL_UPDATED') {
+    const { postId, poll } = payload;
+    if (!postId || !poll) return prevPosts;
+    return prevPosts.map((p) => {
+      if (String(p.id) !== String(postId)) return p;
+      const existingMyVotes = Array.isArray(p.poll?.myVotes) ? p.poll.myVotes : [];
+      return {
+        ...p,
+        poll: {
+          ...poll,
+          myVotes: existingMyVotes,
+        },
+      };
+    });
+  }
+
+  if (payload.type === 'POST_COMMENT_PERMISSION_UPDATED') {
+    const { postId, commentPermission } = payload;
+    if (!postId || !commentPermission) return prevPosts;
+    return prevPosts.map((p) => (
+      String(p.id) === String(postId) ? { ...p, commentPermission } : p
+    ));
+  }
+
   return prevPosts;
 }

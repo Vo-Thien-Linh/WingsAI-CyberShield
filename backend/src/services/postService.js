@@ -1,8 +1,25 @@
+import { normalizePostImageUrls, moderatePostImages } from './postImageAttachments.js';
 import { calculateTrustDeduction, applyTrustPenalty } from './trustScoreService.js';
 import { moderateTextContent } from '../utils/textModerator.js';
 import { harmonizeModeration } from '../utils/moderationHarmonizer.js';
 import { normalizePostPrivacy } from '../repositories/postVisibility.js';
 import { moderateVideoFrames, VIDEO_LIMITS } from './videoModerationService.js';
+import {
+  applyPollVote,
+  extractMentionUsernames,
+  formatPollForViewer,
+  normalizeFeeling,
+  normalizeLinkPreview,
+  normalizeLocation,
+  normalizeMentions,
+  normalizePollInput,
+  normalizeScheduledAt,
+} from '../utils/postComposerExtras.js';
+import {
+  canViewEditHistory,
+  normalizeCommentPermission,
+  normalizeImageAltTexts,
+} from '../utils/postGroup2Policy.js';
 
 export function createPostService({ postRepository, moderationHook, imageModerationClient, clock = () => new Date() }) {
   const holdViolent = (result) => result?.decision === 'rejected'
@@ -30,6 +47,7 @@ export function createPostService({ postRepository, moderationHook, imageModerat
       user,
       content,
       imageUrl,
+      imageUrls,
       videoUrl,
       videoThumbnailUrl,
       videoDurationSeconds,
@@ -37,6 +55,14 @@ export function createPostService({ postRepository, moderationHook, imageModerat
       videoHeight,
       privacy,
       forcePost,
+      feeling,
+      location,
+      mentions,
+      poll,
+      linkPreview,
+      scheduledAt,
+      commentPermission,
+      imageAltTexts,
     }) {
       if (!user?.id) {
         const error = new Error('Bạn cần đăng nhập để đăng bài');
@@ -52,10 +78,11 @@ export function createPostService({ postRepository, moderationHook, imageModerat
 
       const normalizedContent = normalizeText(content);
       const normalizedVideoUrl = normalizeText(videoUrl) || null;
-      const normalizedImageUrl = normalizeImageUrl(imageUrl);
+      const normalizedImageUrls = normalizePostImageUrls(imageUrls, imageUrl);
+      const normalizedImageUrl = normalizedImageUrls[0] || null;
 
       if (normalizedImageUrl && normalizedVideoUrl) {
-        const error = new Error('Mỗi bài viết chỉ được đính kèm một ảnh hoặc một video.');
+        const error = new Error('Mỗi bài viết chỉ được đính kèm tối đa 5 ảnh hoặc một video.');
         error.statusCode = 400;
         throw error;
       }
@@ -99,9 +126,11 @@ export function createPostService({ postRepository, moderationHook, imageModerat
 
       const textMod = await moderateTextContent(normalizedContent);
 
-      const imageModeration = normalizedImageUrl && imageModerationClient
-        ? await imageModerationClient(normalizedImageUrl)
+      const multiImageResult = normalizedImageUrls.length > 1
+        ? await moderatePostImages(normalizedImageUrls, imageModerationClient)
         : null;
+      const imageModeration = multiImageResult ? multiImageResult.moderation
+        : normalizedImageUrl && imageModerationClient ? await imageModerationClient(normalizedImageUrl) : null;
       const videoModeration = normalizedVideoUrl
         ? await moderateVideoFrames({
           videoUrl: normalizedVideoUrl,
@@ -166,7 +195,8 @@ export function createPostService({ postRepository, moderationHook, imageModerat
         const hiddenPost = await postRepository.createPost({
           authorId: user.id,
           content: normalizedContent,
-          imageUrl: normalizeText(imageUrl) || null,
+          imageUrl: normalizedImageUrl,
+        ...(multiImageResult ? { imageAttachments: multiImageResult.attachments } : {}),
           ...(normalizedVideoUrl ? {
             mediaType: 'video',
             videoUrl: normalizedVideoUrl,
@@ -229,11 +259,36 @@ export function createPostService({ postRepository, moderationHook, imageModerat
         throw error;
       }
 
+      const normalizedFeeling = normalizeFeeling(feeling);
+      const normalizedLocation = normalizeLocation(location);
+      const normalizedPoll = normalizePollInput(poll, clock());
+      const normalizedLinkPreview = normalizeLinkPreview(linkPreview);
+      const scheduleInfo = normalizeScheduledAt(scheduledAt, clock());
+      const normalizedCommentPermission = normalizeCommentPermission(commentPermission, { strict: true });
+      const normalizedImageAltTexts = normalizeImageAltTexts(imageAltTexts);
+
+      // Resolve @mentions from text and merge with explicitly selected mentions
+      const textMentionUsernames = extractMentionUsernames(normalizedContent);
+      let resolvedMentions = normalizeMentions(mentions);
+      if (textMentionUsernames.length > 0 && typeof postRepository.resolveMentionedUsers === 'function') {
+        const dbMentions = await postRepository.resolveMentionedUsers(textMentionUsernames);
+        resolvedMentions = normalizeMentions([...resolvedMentions, ...dbMentions]);
+      }
+
       const postInput = {
         authorId: user.id,
         content: normalizedContent,
-        imageUrl: normalizeText(imageUrl) || null,
+        imageUrl: normalizedImageUrl,
+        ...(multiImageResult ? { imageAttachments: multiImageResult.attachments } : {}),
         ...(privacyWasProvided || requestedPrivacy !== 'public' ? { privacy: requestedPrivacy } : {}),
+        ...(normalizedFeeling ? { feeling: normalizedFeeling } : {}),
+        ...(normalizedLocation ? { location: normalizedLocation } : {}),
+        ...(resolvedMentions.length > 0 ? { mentions: resolvedMentions } : {}),
+        ...(normalizedPoll ? { poll: normalizedPoll } : {}),
+        ...(normalizedLinkPreview ? { linkPreview: normalizedLinkPreview } : {}),
+        ...(scheduleInfo.scheduledAt ? { scheduledAt: scheduleInfo.scheduledAt, publishStatus: scheduleInfo.publishStatus } : {}),
+        ...(normalizedCommentPermission !== 'everyone' ? { commentPermission: normalizedCommentPermission } : {}),
+        ...(normalizedImageAltTexts ? { imageAltTexts: normalizedImageAltTexts } : {}),
         createdAt: clock(),
       };
       if (normalizedVideoUrl) {
@@ -300,12 +355,44 @@ export function createPostService({ postRepository, moderationHook, imageModerat
         }
       }
 
+      // Gửi thông báo gắn thẻ (@mention) khi bài viết đã xuất bản công khai/bình thường
+      const isPublishedVisible =
+        scheduleInfo.publishStatus !== 'scheduled'
+        && post?.ai_status !== 'hidden'
+        && !['pending_review', 'rejected_hold'].includes(heldModeration?.decision)
+        && !['pending_review', 'rejected_hold'].includes(mediaModeration?.decision);
+      if (isPublishedVisible && postRepository.pool && resolvedMentions.length > 0) {
+        const cleanPostId = Number(String(post?.id || '').replace(/\D/g, '')) || null;
+        const actorName = user.full_name || user.name || user.username || 'Một người bạn';
+        for (const m of resolvedMentions) {
+          if (!m.userId || String(m.userId) === String(user.id)) continue;
+          try {
+            await postRepository.pool.query(
+              `INSERT INTO notifications (recipient_id, actor_id, type, content, target_post_id)
+               VALUES ($1, $2, 'mention', $3, $4)`,
+              [m.userId, user.id, `${actorName} đã nhắc đến bạn trong một bài viết.`, cleanPostId]
+            );
+          } catch (mentionNotifErr) {
+            console.error('Lỗi gửi thông báo mention bài viết:', mentionNotifErr.message);
+          }
+        }
+      }
+
       await moderationHook.afterPostCreated(post);
       return post;
     },
 
     async listVisiblePosts({ user }) {
-      return postRepository.findVisiblePosts({ viewerId: user?.id || null });
+      if (typeof postRepository.publishDueScheduledPosts === 'function') {
+        await postRepository.publishDueScheduledPosts();
+      }
+      const posts = await postRepository.findVisiblePosts({ viewerId: user?.id || null });
+      const now = clock();
+      return posts.filter((p) => {
+        if (p?.publish_status !== 'scheduled') return true;
+        if (p.scheduled_at && new Date(p.scheduled_at) <= now) return true;
+        return Boolean(user?.id && String(p.author_id) === String(user.id));
+      });
     },
 
     async getVisiblePost({ user, postId }) {
@@ -315,6 +402,16 @@ export function createPostService({ postRepository, moderationHook, imageModerat
         ? await postRepository.findByIdForOwnerAction(postId)
         : await postRepository.findById(postId, user?.id || null);
       if (!post) {
+        const error = new Error('Bài viết không tồn tại');
+        error.statusCode = 404;
+        throw error;
+      }
+      if (
+        post.publish_status === 'scheduled'
+        && (!post.scheduled_at || new Date(post.scheduled_at) > clock())
+        && String(post.author_id) !== String(user?.id || '')
+        && !isPrivilegedViewer
+      ) {
         const error = new Error('Bài viết không tồn tại');
         error.statusCode = 404;
         throw error;
@@ -341,7 +438,7 @@ export function createPostService({ postRepository, moderationHook, imageModerat
       return post;
     },
 
-    async editPost({ user, postId, content, imageUrl, privacy, forcePost }) {
+    async editPost({ user, postId, content, imageUrl, imageUrls, privacy, forcePost, commentPermission }) {
       if (!user?.id) {
         const error = new Error('Bạn cần đăng nhập để tiếp tục');
         error.statusCode = 401;
@@ -398,21 +495,35 @@ export function createPostService({ postRepository, moderationHook, imageModerat
       }
 
       const sameContent = normalizedContent === normalizeText(existingPost.content);
-      const sameImage = normalizeImageUrl(imageUrl) === normalizeImageUrl(existingPost.image_url);
+      const requestedImages = imageUrls == null ? null : normalizePostImageUrls(imageUrls, imageUrl);
+      const existingImages = Array.isArray(existingPost.image_attachments) && existingPost.image_attachments.length
+        ? existingPost.image_attachments.map((item) => item.url) : [existingPost.image_url].filter(Boolean);
+      const imagesMatch = !requestedImages || JSON.stringify(requestedImages) === JSON.stringify(existingImages);
+      const effectiveImageUrl = requestedImages ? requestedImages[0] || null : normalizeImageUrl(imageUrl);
+      const sameImage = imagesMatch && effectiveImageUrl === normalizeImageUrl(existingPost.image_url);
       const currentPrivacy = normalizePostPrivacy(existingPost.privacy);
+      const requestedCommentPerm = commentPermission !== undefined
+        ? normalizeCommentPermission(commentPermission, { strict: true })
+        : undefined;
       if (requestedPrivacy !== undefined && sameContent && sameImage && requestedPrivacy !== currentPrivacy
           && typeof postRepository.updatePostPrivacy === 'function') {
-        return postRepository.updatePostPrivacy({ postId, authorId: user.id, privacy: requestedPrivacy });
+        const privacyUpdated = await postRepository.updatePostPrivacy({ postId, authorId: user.id, privacy: requestedPrivacy });
+        if (requestedCommentPerm !== undefined && typeof postRepository.updatePostCommentPermission === 'function') {
+          return postRepository.updatePostCommentPermission({ postId, authorId: user.id, commentPermission: requestedCommentPerm });
+        }
+        return privacyUpdated;
+      }
+      if (requestedCommentPerm !== undefined && sameContent && sameImage
+          && typeof postRepository.updatePostCommentPermission === 'function') {
+        return postRepository.updatePostCommentPermission({ postId, authorId: user.id, commentPermission: requestedCommentPerm });
       }
 
       const textMod = await moderateTextContent(normalizedContent);
 
-      const isImageUnchanged = Boolean(
-        imageUrl &&
-        existingPost.image_url &&
-        normalizeImageUrl(imageUrl) === normalizeImageUrl(existingPost.image_url)
-      );
+      const isImageUnchanged = sameImage && Boolean(effectiveImageUrl);
 
+      const multiEdit = !isImageUnchanged && requestedImages?.length > 1
+        ? await moderatePostImages(requestedImages, imageModerationClient) : null;
       const imageModeration = isImageUnchanged
         ? (existingPost.image_moderation_status ? {
             decision: existingPost.image_moderation_status,
@@ -431,7 +542,8 @@ export function createPostService({ postRepository, moderationHook, imageModerat
               },
             }],
           } : null)
-        : (imageUrl && imageModerationClient ? await imageModerationClient(imageUrl) : null);
+        : multiEdit ? multiEdit.moderation
+          : (effectiveImageUrl && imageModerationClient ? await imageModerationClient(effectiveImageUrl) : null);
       const heldModeration = isImageUnchanged ? imageModeration : holdViolent(imageModeration);
 
       const harmonized = harmonizeModeration({
@@ -476,11 +588,23 @@ export function createPostService({ postRepository, moderationHook, imageModerat
           );
         }
 
+        if ((!sameContent || !sameImage) && typeof postRepository.recordPostEditHistory === 'function') {
+          await postRepository.recordPostEditHistory({
+            postId,
+            editorId: user.id,
+            previousContent: existingPost.content,
+            previousImageUrl: existingPost.image_url || null,
+            previousImageAttachments: existingPost.image_attachments || null,
+            previousPrivacy: existingPost.privacy || 'public',
+          });
+        }
+
         const hiddenPost = await postRepository.updatePost({
           postId,
           authorId: user.id,
           content: normalizedContent,
-          imageUrl: normalizeImageUrl(imageUrl),
+          imageUrl: requestedImages ? requestedImages[0] || null : normalizeImageUrl(imageUrl),
+          ...(!isImageUnchanged && (multiEdit || existingImages.length > 1) ? { imageAttachments: multiEdit?.attachments || [] } : {}),
           aiStatus: 'hidden',
           aiLabel: harmonized.finalLabel,
           aiConfidence: harmonized.confidence,
@@ -536,11 +660,23 @@ export function createPostService({ postRepository, moderationHook, imageModerat
         throw error;
       }
 
+      if ((!sameContent || !sameImage) && typeof postRepository.recordPostEditHistory === 'function') {
+        await postRepository.recordPostEditHistory({
+          postId,
+          editorId: user.id,
+          previousContent: existingPost.content,
+          previousImageUrl: existingPost.image_url || null,
+          previousImageAttachments: existingPost.image_attachments || null,
+          previousPrivacy: existingPost.privacy || 'public',
+        });
+      }
+
       const post = await postRepository.updatePost({
         postId,
         authorId: user.id,
         content: normalizedContent,
-        imageUrl: normalizeImageUrl(imageUrl),
+        imageUrl: requestedImages ? requestedImages[0] || null : normalizeImageUrl(imageUrl),
+        ...(!isImageUnchanged && (multiEdit || existingImages.length > 1) ? { imageAttachments: multiEdit?.attachments || [] } : {}),
         aiStatus: harmonized.aiStatus,
         aiLabel: harmonized.finalLabel,
         aiConfidence: harmonized.confidence,
@@ -550,6 +686,10 @@ export function createPostService({ postRepository, moderationHook, imageModerat
             ? { imageModeration: { decision: null, label: null, images: [], thresholds: null } }
             : {}),
       });
+
+      if (requestedCommentPerm !== undefined && typeof postRepository.updatePostCommentPermission === 'function') {
+        await postRepository.updatePostCommentPermission({ postId, authorId: user.id, commentPermission: requestedCommentPerm });
+      }
 
       if (requestedPrivacy !== undefined && requestedPrivacy !== currentPrivacy
           && typeof postRepository.updatePostPrivacy === 'function') {
@@ -718,6 +858,111 @@ export function createPostService({ postRepository, moderationHook, imageModerat
       }
 
       return updatedPost;
+    },
+
+    async votePostPoll({ user, postId, optionId }) {
+      if (!user?.id) {
+        const error = new Error('Bạn cần đăng nhập để bình chọn khảo sát');
+        error.statusCode = 401;
+        throw error;
+      }
+      if (isRestrictedUser(user)) {
+        const error = new Error('Tài khoản của bạn đang bị hạn chế tương tác');
+        error.statusCode = 403;
+        throw error;
+      }
+      const post = await postRepository.findById(postId, user.id);
+      if (!post || post.ai_status === 'hidden') {
+        const error = new Error('Bài viết không tồn tại');
+        error.statusCode = 404;
+        throw error;
+      }
+      if (post.publish_status === 'scheduled' && post.scheduled_at && new Date(post.scheduled_at) > clock() && String(post.author_id) !== String(user.id)) {
+        const error = new Error('Bài viết không tồn tại');
+        error.statusCode = 404;
+        throw error;
+      }
+      const nextPoll = applyPollVote(post.poll, { userId: user.id, optionId, now: clock() });
+      await postRepository.updatePostPoll({ postId: post.id, poll: nextPoll });
+      return {
+        postId: String(post.id),
+        poll: formatPollForViewer(nextPoll, user.id, clock()),
+        rawPoll: nextPoll,
+      };
+    },
+
+    async updateCommentPermission({ user, postId, commentPermission }) {
+      if (!user?.id) {
+        const error = new Error('Bạn cần đăng nhập để tiếp tục');
+        error.statusCode = 401;
+        throw error;
+      }
+      const normalizedPermission = normalizeCommentPermission(commentPermission, { strict: true });
+      const existingPost = typeof postRepository.findByIdForOwnerAction === 'function'
+        ? await postRepository.findByIdForOwnerAction(postId)
+        : await postRepository.findById(postId, user.id);
+      if (!existingPost) {
+        const error = new Error('Bài viết không tồn tại');
+        error.statusCode = 404;
+        throw error;
+      }
+      if (String(existingPost.author_id) !== String(user.id)) {
+        const error = new Error('Chỉ tác giả mới có thể thay đổi quyền bình luận bài viết này');
+        error.statusCode = 403;
+        throw error;
+      }
+      const updated = await postRepository.updatePostCommentPermission({
+        postId,
+        authorId: user.id,
+        commentPermission: normalizedPermission,
+      });
+      return updated || { ...existingPost, comment_permission: normalizedPermission };
+    },
+
+    async getPostEditHistory({ user, postId }) {
+      const post = typeof postRepository.findByIdForOwnerAction === 'function'
+        ? await postRepository.findByIdForOwnerAction(postId)
+        : await postRepository.findById(postId, user?.id || null);
+      if (!post) {
+        const error = new Error('Bài viết không tồn tại');
+        error.statusCode = 404;
+        throw error;
+      }
+      const access = canViewEditHistory({ viewer: user, authorId: post.author_id });
+      if (!access.allowed) {
+        const error = new Error(access.message);
+        error.statusCode = access.statusCode || 403;
+        throw error;
+      }
+      const rows = typeof postRepository.findPostEditHistory === 'function'
+        ? await postRepository.findPostEditHistory(post.id)
+        : [];
+      const relatedReportCount = typeof postRepository.countRelatedReports === 'function'
+        ? await postRepository.countRelatedReports({ targetType: 'post', targetId: post.id })
+        : 0;
+      return {
+        postId: String(post.id),
+        accessReason: access.reason,
+        hasRelatedReport: relatedReportCount > 0,
+        relatedReportCount,
+        current: {
+          content: post.content,
+          imageUrl: post.image_url || null,
+          privacy: post.privacy || 'public',
+          editedAt: post.edited_at || null,
+        },
+        history: rows.map((row) => ({
+          id: String(row.id),
+          versionNumber: Number(row.version_number || 1),
+          previousContent: row.previous_content,
+          previousImageUrl: row.previous_image_url || null,
+          previousImageAttachments: Array.isArray(row.previous_image_attachments) ? row.previous_image_attachments : null,
+          previousPrivacy: row.previous_privacy || null,
+          editedAt: row.edited_at,
+          editorName: row.editor_name || null,
+          editorUsername: row.editor_username || null,
+        })),
+      };
     },
   };
 }

@@ -794,6 +794,11 @@ export default function ModeratorView({
                             Tin nhắn riêng tư
                           </span>
                         )}
+                        {report.isGroupEscalation && (
+                          <span className="inline-flex items-center gap-1 rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
+                            Báo cáo nhóm · {report.groupName}
+                          </span>
+                        )}
                         <span className="font-semibold text-slate-900">{report.reporter?.name || 'Người dùng'}</span>
                         <span className="text-slate-500">báo cáo vi phạm:</span>
                         <span className="font-medium text-rose-600">{report.reasonLabel || report.reason || 'Nội dung không phù hợp'}</span>
@@ -825,6 +830,21 @@ export default function ModeratorView({
                         )}
                       </div>
                     )}
+                    {report.isGroupEscalation && report.escalationNote && (
+                      <div className="rounded border border-blue-100 bg-blue-50/70 px-3 py-2 text-xs text-blue-900">
+                        <strong>
+                          {report.isDirectSystemReport
+                            ? 'Thành viên gửi thẳng tới Ban quản trị nền tảng:'
+                            : `Ban quản trị nhóm ${report.escalatedByName || ''} chuyển lên:`}
+                        </strong>{' '}
+                        {report.escalationNote}
+                      </div>
+                    )}
+                    {report.isGroupEscalation && report.systemAdminNotes && (
+                      <div className="rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+                        <strong>Kết luận Ban quản trị nền tảng:</strong> {report.systemAdminNotes}
+                      </div>
+                    )}
                     {report.status === 'pending' ? (
                       <div className="flex items-center gap-2 justify-end pt-1">
                         <button
@@ -843,7 +863,7 @@ export default function ModeratorView({
                             <div className="flex items-center gap-1.5">
                               <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                               <span>
-                                <strong>Báo cáo ĐÚNG:</strong> Đã xác nhận vi phạm &amp; gán lại nhãn <strong className="uppercase underline">{report.newLabel || 'Toxic'}</strong>
+                                <strong>{report.isGroupEscalation ? 'Ban quản trị nền tảng xác nhận vi phạm:' : 'Báo cáo ĐÚNG:'}</strong> {report.isGroupEscalation ? `Đã xử lý nội dung trong nhóm ${report.groupName || ''}.` : <>Đã xác nhận vi phạm &amp; gán lại nhãn <strong className="uppercase underline">{report.newLabel || 'Toxic'}</strong></>}
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
@@ -852,7 +872,7 @@ export default function ModeratorView({
                                   Ghi chú: {report.adminNotes}
                                 </span>
                               )}
-                              <button
+                              {!report.isGroupEscalation && <button
                                 type="button"
                                 onClick={() => setSelectedReportForResolve(report)}
                                 className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-rose-300 hover:bg-rose-100 text-rose-800 rounded-md shadow-2xs transition cursor-pointer shrink-0 flex items-center gap-1"
@@ -860,7 +880,7 @@ export default function ModeratorView({
                               >
                                 <RefreshCw className="w-3 h-3" />
                                 <span>Đổi phán quyết</span>
-                              </button>
+                              </button>}
                             </div>
                           </div>
                         )}
@@ -869,7 +889,7 @@ export default function ModeratorView({
                             <div className="flex items-center gap-1.5">
                               <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                               <span>
-                                <strong>Báo cáo SAI:</strong> Bác bỏ báo cáo &amp; giữ nguyên nhãn ban đầu (<strong>{report.oldLabel || 'Normal'}</strong>)
+                                <strong>{report.isGroupEscalation ? 'Ban quản trị nền tảng bác bỏ báo cáo:' : 'Báo cáo SAI:'}</strong> {report.isGroupEscalation ? 'Không xác nhận vi phạm; nội dung trong nhóm được giữ nguyên.' : <>Bác bỏ báo cáo &amp; giữ nguyên nhãn ban đầu (<strong>{report.oldLabel || 'Normal'}</strong>)</>}
                               </span>
                             </div>
                             <div className="flex items-center gap-2">
@@ -878,7 +898,7 @@ export default function ModeratorView({
                                   Ghi chú: {report.adminNotes}
                                 </span>
                               )}
-                              <button
+                              {!report.isGroupEscalation && <button
                                 type="button"
                                 onClick={() => setSelectedReportForResolve(report)}
                                 className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-800 rounded-md shadow-2xs transition cursor-pointer shrink-0 flex items-center gap-1"
@@ -886,7 +906,7 @@ export default function ModeratorView({
                               >
                                 <RefreshCw className="w-3 h-3" />
                                 <span>Đổi phán quyết</span>
-                              </button>
+                              </button>}
                             </div>
                           </div>
                         )}

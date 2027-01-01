@@ -86,6 +86,7 @@ def test_register_verify_email_and_login_full_lifecycle(db_session):
         phone="+84912345678",
         password="Password123",
         confirm_password="Password123",
+        terms_accepted=True,
     )
     reg_res = route_register(reg_req, db=db_session)
     assert reg_res.success is True
@@ -173,6 +174,7 @@ def test_register_duplicate_constraints_and_login_security(db_session):
             phone="0987654321",
             password="Password123",
             confirm_password="Password123",
+            terms_accepted=True,
         ),
         db=db_session,
     )
@@ -186,6 +188,7 @@ def test_register_duplicate_constraints_and_login_security(db_session):
                 phone="0911222333",
                 password="Password123",
                 confirm_password="Password123",
+                terms_accepted=True,
             ),
             db=db_session,
         )
@@ -201,6 +204,7 @@ def test_register_duplicate_constraints_and_login_security(db_session):
                 phone="0911222333",
                 password="Password123",
                 confirm_password="Password123",
+                terms_accepted=True,
             ),
             db=db_session,
         )
@@ -216,6 +220,7 @@ def test_register_duplicate_constraints_and_login_security(db_session):
                 phone="+84987654321",
                 password="Password123",
                 confirm_password="Password123",
+                terms_accepted=True,
             ),
             db=db_session,
         )
@@ -272,6 +277,7 @@ def test_forgot_and_reset_password_flow(db_session):
             phone="0933444555",
             password="OldPassword123",
             confirm_password="OldPassword123",
+            terms_accepted=True,
         ),
         db=db_session,
     )
@@ -336,6 +342,7 @@ def test_account_settings_profile_password_and_blocking_flow(db_session):
             phone="0977111222",
             password="Password123",
             confirm_password="Password123",
+            terms_accepted=True,
         ),
         db=db_session,
     )
@@ -346,6 +353,7 @@ def test_account_settings_profile_password_and_blocking_flow(db_session):
             phone="0977333444",
             password="Password123",
             confirm_password="Password123",
+            terms_accepted=True,
         ),
         db=db_session,
     )

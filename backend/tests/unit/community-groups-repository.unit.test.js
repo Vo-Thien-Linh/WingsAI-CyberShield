@@ -128,6 +128,8 @@ describe('CommunityGroupsRepository unit tests', () => {
     assert.ok(await repo.updatePost({ groupId: 1, postId: 10, content: 'u', reviewStatus: 'approved', authorTrustPenalty: 0 }));
     assert.ok(await repo.deletePost({ groupId: 1, postId: 10, actorId: U1, logModeration: true, reason: 'r' }));
     assert.ok(await repo.createReport({ groupId: 1, reporterId: U2, targetType: 'post', targetId: 10, parentPostId: 10, reason: 'spam' }));
+    assert.ok(await repo.createReport({ groupId: 1, reporterId: U2, targetType: 'post', targetId: 10, parentPostId: 10, reason: 'violence', details: 'gửi admin tổng', reportTarget: 'system_admin' }));
+    assert.ok(await repo.createReport({ groupId: 1, reporterId: U2, targetType: 'post', targetId: 10, parentPostId: 10, reason: 'violence', reportTarget: 'system_admin' }));
     assert.equal((await repo.listReports(1)).length, 1);
     assert.ok(await repo.findReportById({ groupId: 1, reportId: 30 }));
     assert.ok(await repo.reviewReport({ groupId: 1, reportId: 30, reviewerId: U1, status: 'resolved_violation', authorTrustPenalty: 10 }));

@@ -82,8 +82,8 @@ test('second confirmation explicitly sends the force flag after the nudge', asyn
   const field = screen.getByPlaceholderText(/Bình luận dưới tên/);
   fireEvent.change(field, { target: { value: 'Bình luận có cảnh báo' } });
   await act(async () => fireEvent.submit(field.closest('form')));
-  expect(screen.getByText('Vui lòng cân nhắc')).toBeTruthy();
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Vẫn gửi bình luận' })));
+  expect(screen.getByText('Ngôn ngữ tiêu cực')).toBeTruthy();
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục gửi' })));
   expect(add).toHaveBeenLastCalledWith(post.id, expect.objectContaining({ content: 'Bình luận có cảnh báo' }), { forceComment: true, parentId: null });
 });
 

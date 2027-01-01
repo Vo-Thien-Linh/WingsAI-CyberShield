@@ -1,4 +1,8 @@
 from datetime import datetime
+import json
+import os
+from urllib.error import URLError
+from urllib.request import Request, urlopen
 from typing import Optional, List, Dict, Tuple
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
@@ -6,7 +10,26 @@ from fastapi import HTTPException, status
 
 from ..models.livestream import LiveSession, LiveComment, LiveSanction
 from ..models.user import User
-from .ai_services import predict_vi_content
+from .text_keyword_moderation import predict_keyword_content
+
+def predict_vi_content(text: str) -> dict:
+    if not text or not text.strip():
+        return predict_keyword_content(text)
+    base_url = (os.getenv('AI_SERVICE_URL') or 'http://127.0.0.1:8001').rstrip('/')
+    try:
+        request = Request(
+            f'{base_url}/api/v1/moderate',
+            data=json.dumps({'text': text}).encode('utf-8'),
+            headers={'Content-Type': 'application/json'},
+            method='POST',
+        )
+        with urlopen(request, timeout=2.5) as response:
+            result = json.load(response)
+        if isinstance(result, dict) and result.get('label') in ('Normal', 'Toxic', 'Hate Speech', 'Violence'):
+            return result
+    except (URLError, TimeoutError, ValueError, OSError):
+        pass
+    return predict_keyword_content(text)
 
 # Từ điển kiểm duyệt từ khóa thù ghét, bạo lực và công kích cá nhân (Cyberbullying & Hate speech)
 BLACK_LIST_KEYWORDS: Dict[str, Tuple[float, str]] = {
@@ -30,6 +53,11 @@ BLACK_LIST_KEYWORDS: Dict[str, Tuple[float, str]] = {
 class LiveStreamService:
     @staticmethod
     def analyze_content(text: str) -> Tuple[bool, float, Optional[str]]:
+        blocked, score, reason, _ = LiveStreamService.analyze_content_with_label(text)
+        return blocked, score, reason
+
+    @staticmethod
+    def analyze_content_with_label(text: str) -> Tuple[bool, float, Optional[str], Optional[str]]:
         """
         Phân tích nội dung phòng chống bạo lực mạng kết hợp 2 lớp:
         1. Từ điển từ khóa cấm & tiếng lóng thô tục (BLACK_LIST_KEYWORDS).
@@ -39,10 +67,12 @@ class LiveStreamService:
         text_lower = text.lower().strip()
         highest_score = 0.0
         reasons = []
+        labels = []
 
         # 1. Quét từ khóa cấm / tiếng lóng thô tục
         for keyword, (score, reason) in BLACK_LIST_KEYWORDS.items():
             if keyword in text_lower:
+                labels.append('Violence' if keyword in {'giết', 'đánh chết', 'đập nát', 'chết đi'} else 'Toxic')
                 if score > highest_score:
                     highest_score = score
                 if reason not in reasons:
@@ -56,6 +86,8 @@ class LiveStreamService:
             reason_msg = ai_res.get("reason", "")
 
             if label in ["Violence", "Hate Speech", "Toxic"] or ai_res.get("action") in ["warn", "hide"]:
+                if confidence >= 0.60:
+                    labels.append(label if label in ('Violence', 'Hate Speech', 'Toxic') else 'Review needed')
                 if confidence > highest_score:
                     highest_score = confidence
                 label_vn = {
@@ -71,8 +103,10 @@ class LiveStreamService:
             pass
 
         if highest_score >= 0.60:
-            return True, highest_score, "; ".join(reasons)
-        return False, highest_score, None
+            severity = {'Review needed': 0, 'Toxic': 1, 'Hate Speech': 2, 'Violence': 3}
+            label = max(labels, key=lambda item: severity[item]) if labels else 'Review needed'
+            return True, highest_score, "; ".join(reasons), label
+        return False, highest_score, None, None
 
     @staticmethod
     def create_session(db: Session, streamer_id: str, title: str, description: Optional[str] = None, category: str = "Giao lưu") -> LiveSession:
@@ -158,7 +192,7 @@ class LiveStreamService:
                 )
 
         # Phân tích nội dung bình luận
-        is_blocked, toxic_score, reason = LiveStreamService.analyze_content(content)
+        is_blocked, toxic_score, reason, label = LiveStreamService.analyze_content_with_label(content)
 
         comment = LiveComment(
             session_id=session_id,
@@ -203,6 +237,7 @@ class LiveStreamService:
 
         db.commit()
         db.refresh(comment)
+        comment.moderation_label = label
         return comment
 
     @staticmethod

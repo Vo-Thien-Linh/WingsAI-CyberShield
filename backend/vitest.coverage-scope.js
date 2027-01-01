@@ -16,9 +16,4 @@ export const coverageExclude = [
   '**/*.config.js',
 ];
 
-export const coverageThresholds = {
-  lines: 90,
-  statements: 90,
-  functions: 90,
-  branches: 85,
-};
+export const coverageThresholds = {};

@@ -52,8 +52,11 @@ export function applyUpdatedPostToList(posts, updatedPost) {
     return {
       ...post,
       ...updatedPost,
+      ...(Object.prototype.hasOwnProperty.call(updatedPost, 'image') || Object.prototype.hasOwnProperty.call(updatedPost, 'imageUrls')
+        ? { imageUrls: updatedPost.imageUrls || [] } : {}),
       content: updatedPost.content ?? post.content,
-      image: updatedPost.image ?? updatedPost.image_url ?? post.image ?? null,
+      image: Object.prototype.hasOwnProperty.call(updatedPost, 'image')
+        ? updatedPost.image : updatedPost.image_url ?? post.image ?? null,
       createdAt: updatedPost.createdAt ?? post.createdAt,
       createdAtIso: updatedPost.createdAtIso ?? post.createdAtIso,
       editedAt: updatedPost.editedAt ?? post.editedAt,

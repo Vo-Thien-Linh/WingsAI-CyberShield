@@ -25,6 +25,8 @@ class User(Base):
     relationship_status = Column(String(50), nullable=True)
 
     is_verified = Column(Boolean, default=False)
+    terms_version = Column(String(20), nullable=True)
+    terms_accepted_at = Column(DateTime, nullable=True)
     cooldown_until = Column(DateTime, nullable=True)
     cooldown_reason = Column(Text, nullable=True)
     cooldown_violation_text = Column(Text, nullable=True)

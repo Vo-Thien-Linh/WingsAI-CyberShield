@@ -1,3 +1,4 @@
+import ZoomableImage from './ZoomableImage';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -40,6 +41,7 @@ import {
 import { DEFAULT_AVATAR } from '../constants/defaults';
 import { applyReactionCounts, applyReactionState, getSummaryReactions, getTotalReactionCount, normalizeReactionCounts, REACTIONS } from '../utils/reactionLogic';
 import { selectGroupModerationPreview } from '../utils/groupModerationPreview';
+import { hasNonNormalModerationLabel } from '../utils/imageModerationReviewLogic';
 import { validateImageFile } from '../utils/imageLogic';
 import DeletePostModal from './DeletePostModal';
 import EditPostModal from './EditPostModal';
@@ -78,7 +80,7 @@ function formatDate(value) {
 
 function getEffectivePostAiLabel(post) {
   const rank = { 'No text': 0, Normal: 0, 'Review needed': 1, Toxic: 2, 'Hate Speech': 3, Violence: 4 };
-  let effective = post.aiLabel || 'Normal';
+  let effective = post.aiLabel || post.ai_label || post.aiStatus?.label || 'Normal';
   const imgDecision = post.imageModeration?.decision;
   const imgConfLabel = post.imageModeration?.confidenceLabel;
   let imgMapped = null;
@@ -562,6 +564,7 @@ export default function GroupPostCard({
   };
 
   const handleSubmitReport = async (reportData) => {
+    const reportTarget = reportData.reportTarget || 'group_admin';
     try {
       await createCommunityGroupReport({
         groupId,
@@ -570,8 +573,13 @@ export default function GroupPostCard({
         parentPostId: reportData.parentPostId || post.id,
         reason: reportData.reason,
         details: reportData.details,
+        reportTarget,
       });
-      setNotice('Đã gửi báo cáo tới quản trị viên nhóm.');
+      setNotice(
+        reportTarget === 'system_admin'
+          ? 'Đã gửi báo cáo tới Ban quản trị nền tảng.'
+          : 'Đã gửi báo cáo tới Ban quản trị nhóm.'
+      );
     } catch (requestError) {
       setError(requestError.message || 'Không thể gửi báo cáo.');
     }
@@ -647,7 +655,7 @@ export default function GroupPostCard({
   }
 
   return (
-    <article id={inCommentModal ? undefined : `group-post-${post.id}`} className={inCommentModal ? 'bg-white dark:bg-slate-900' : 'overflow-hidden rounded-2xl border border-slate-200/85 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:border-slate-300/90 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700 transition-colors'}>
+    <article id={inCommentModal ? undefined : `group-post-${post.id}`} className={inCommentModal ? 'bg-white dark:bg-slate-900' : 'wings-card-frame overflow-hidden rounded-2xl border bg-white dark:bg-slate-900 transition-colors'}>
       {showGroup && <div className="border-b border-blue-100 bg-blue-50/70 px-4 py-2.5 dark:border-blue-900/50 dark:bg-blue-950/30">
         <button type="button" onClick={() => onOpenGroup?.(groupId, post.id)} className="inline-flex items-center gap-2 text-xs font-bold text-blue-800 hover:text-blue-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 dark:text-blue-200 dark:hover:text-white">
           <Users size={14} />Đã đăng trong nhóm {post.groupName || 'cộng đồng'}
@@ -746,12 +754,12 @@ export default function GroupPostCard({
                       <span>Xóa bài viết</span>
                     </button>
                   )}
-                  {isAuthor && appealStatus !== 'pending' && (post.status === 'rejected' || !['Normal', 'No text'].includes(effectiveAiLabel)) && (
+                  {isAuthor && appealStatus !== 'pending' && hasNonNormalModerationLabel({ ...post, aiStatus: { label: effectiveAiLabel } }) && (
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => { setMenuOpen(false); setAppealModalOpen(true); }}
-                      className="flex w-full items-center gap-2 px-3 py-2 text-left font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/30"
+                      className="flex w-full items-center gap-2 px-3 py-2 text-left font-semibold text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
                     >
                       <Scale className="h-4 w-4" />
                       <span>Khiếu nại kiểm duyệt</span>
@@ -764,6 +772,8 @@ export default function GroupPostCard({
                       onClick={() => {
                         setMenuOpen(false);
                         setReportTarget({
+                          isGroupContent: true,
+                          groupId,
                           targetType: 'post',
                           targetId: post.id,
                           parentPostId: post.id,
@@ -785,6 +795,11 @@ export default function GroupPostCard({
           )}
           </div>
         </div>
+        {isAuthor && !isHardHiddenPost && appealStatus !== 'pending' && hasNonNormalModerationLabel({ ...post, aiStatus: { label: effectiveAiLabel } }) && (
+          <button type="button" onClick={() => setAppealModalOpen(true)} className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+            <Scale className="h-3.5 w-3.5" /> Gửi khiếu nại
+          </button>
+        )}
         {(() => {
           if (isHardHiddenPost) {
             return (
@@ -798,7 +813,7 @@ export default function GroupPostCard({
                 <p className="mt-1 text-xs text-rose-700/85 dark:text-rose-300/85">
                   Nội dung này không được hiển thị công khai để đảm bảo an toàn cho thành viên trong nhóm.
                 </p>
-                {isAuthor && (
+                {isAuthor && hasNonNormalModerationLabel({ ...post, aiStatus: { label: effectiveAiLabel } }) && (
                   appealStatus === 'pending' ? (
                     <div className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-800 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
                       <Scale className="h-3.5 w-3.5" />
@@ -826,15 +841,15 @@ export default function GroupPostCard({
 
           if (isSensitivePost && !revealedSensitivePost) {
             return (
-              <div className="mt-3 flex flex-col items-center justify-center gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/70 p-6 text-center dark:border-amber-800/40 dark:bg-amber-950/25">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-900/50 dark:text-amber-400">
+                <div className="mt-3 flex min-h-44 flex-col items-center justify-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-5 text-center dark:border-amber-800 dark:bg-amber-950/40">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
                   <ShieldAlert className="h-5 w-5" />
                 </div>
                 <div className="max-w-md">
-                  <h4 className="text-sm font-bold text-amber-950 dark:text-amber-100">
+                  <h4 className="text-sm font-semibold text-amber-950 dark:text-amber-100">
                     Cảnh báo: Nội dung nhạy cảm
                   </h4>
-                  <p className="mt-1 text-xs leading-relaxed text-amber-800/85 dark:text-amber-300/85">
+                  <p className="mt-1 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
                     {isToxicText && isNsfwImage
                       ? 'Bài viết này chứa ngôn từ công kích/độc hại (Toxic) và hình ảnh nhạy cảm (NSFW).'
                       : isNsfwImage
@@ -845,7 +860,7 @@ export default function GroupPostCard({
                 <button
                   type="button"
                   onClick={() => setRevealedSensitivePost(true)}
-                  className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-white transition hover:bg-amber-600 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 px-3.5 py-2 text-xs font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-200 dark:hover:bg-amber-900/50 cursor-pointer"
                 >
                   <Eye className="h-4 w-4" />
                   <span>Xem toàn bộ bài viết</span>
@@ -857,15 +872,15 @@ export default function GroupPostCard({
           return (
             <>
               {isSensitivePost && revealedSensitivePost && (
-                <div className="mt-3 flex items-center justify-between rounded-xl border border-amber-200/70 bg-amber-50/90 px-3.5 py-1.5 text-[11px] text-amber-800 dark:border-amber-800/40 dark:bg-amber-950/40 dark:text-amber-200">
+                <div className="mt-3 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-[11px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
                   <span className="flex items-center gap-1.5 font-semibold">
-                    <ShieldAlert className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                    <ShieldAlert className="h-3.5 w-3.5 text-amber-600 dark:text-amber-300" />
                     Đang hiển thị nội dung nhạy cảm ({isToxicText && isNsfwImage ? 'Toxic & NSFW' : isNsfwImage ? 'NSFW' : 'Toxic'})
                   </span>
                   <button
                     type="button"
                     onClick={() => setRevealedSensitivePost(false)}
-                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-900 hover:underline dark:text-amber-100 cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-800 hover:underline dark:text-amber-200 cursor-pointer"
                   >
                     <EyeOff className="h-3 w-3" />
                     <span>Ẩn lại</span>
@@ -878,11 +893,11 @@ export default function GroupPostCard({
                 </p>
               )}
               {(post.imageUrl || post.image) && (
-                <img
+                <ZoomableImage
                   src={post.imageUrl || post.image}
-                  alt={`Ảnh bài viết${post.groupName ? ` trong nhóm ${post.groupName}` : ''}`}
-                  loading="lazy"
-                  className="mt-3 max-h-[32rem] w-full rounded-xl object-contain"
+                  alt="Ảnh bài viết nhóm"
+                  wrapperClassName="mt-3 w-full"
+                  className="block h-auto max-h-[min(68vh,640px)] w-full rounded-xl object-contain"
                 />
               )}
               <ModerationBadge post={post} />
@@ -1018,7 +1033,11 @@ export default function GroupPostCard({
                           </div>
                           {comment.content && <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700 dark:text-slate-200"><HashtagText text={comment.content} /></p>}
                           {comment.imageUrl && (
-                            <img src={comment.imageUrl} alt="Ảnh bình luận" loading="lazy" className={`mt-2 max-h-56 rounded-xl object-contain ${blurCommentImg ? 'blur-md' : ''}`} />
+                            blurCommentImg ? (
+                              <img src={comment.imageUrl} alt="Ảnh bình luận" loading="lazy" className="mt-2 max-h-56 rounded-xl object-contain blur-md" />
+                            ) : (
+                              <ZoomableImage src={comment.imageUrl} alt="Ảnh bình luận" wrapperClassName="mt-2" className="max-h-56 rounded-xl object-contain" />
+                            )
                           )}
                         </div>
                         <div className="mt-1 flex items-center gap-3 px-2 text-[11px] font-semibold text-slate-500">
@@ -1064,6 +1083,8 @@ export default function GroupPostCard({
                             <button
                               type="button"
                               onClick={() => setReportTarget({
+                                isGroupContent: true,
+                                groupId,
                                 targetType: 'comment',
                                 targetId: comment.id,
                                 parentPostId: post.id,
@@ -1105,7 +1126,7 @@ export default function GroupPostCard({
             )}
             {commentImagePreview && (
               <div className="relative inline-block">
-                <img src={commentImagePreview} alt="Xem trước ảnh bình luận" className="max-h-24 rounded-xl border border-slate-200 object-cover" />
+                <img src={commentImagePreview} alt="Xem trước ảnh bình luận" className="max-h-24 max-w-full rounded-xl border border-slate-200 object-contain" />
                 <button type="button" onClick={() => setCommentImageFile(null)} aria-label="Bỏ ảnh bình luận" className="absolute -right-2 -top-2 rounded-full bg-slate-900 p-1 text-white cursor-pointer"><X size={12} /></button>
               </div>
             )}

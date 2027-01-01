@@ -241,7 +241,9 @@ describe('CommunityGroupsService unit tests', () => {
       repoOverrides: { findPostById: async () => ({ id: 100, authorId: U2, status: 'approved' }) },
     });
     assert.equal((await postRep.createReport({ groupId: 10, user: activeUser, targetType: 'post', targetId: 100, reason: 'spam' })).id, 70);
+    assert.equal((await postRep.createReport({ groupId: 10, user: activeUser, targetType: 'post', targetId: 100, reason: 'spam', reportTarget: 'system_admin', details: 'vi phạm nặng' })).id, 70);
     assert.equal((await postRep.createReport({ groupId: 10, user: activeUser, targetType: 'comment', targetId: 50, parentPostId: 100, reason: 'toxic' })).id, 70);
+    await assert.rejects(() => svc.createReport({ groupId: 10, user: activeUser, targetType: 'post', targetId: 100, reason: 'spam', reportTarget: 'invalid_target' }), { statusCode: 400 });
     await assert.rejects(() => svc.createReport({ groupId: 10, user: activeUser, targetType: 'post', targetId: 100, reason: 'spam' }), { statusCode: 400 });
     await assert.rejects(() => svc.createReport({ groupId: 10, user: activeUser, targetType: 'bad', targetId: 100, reason: 'spam' }), { statusCode: 400 });
     await assert.rejects(() => svc.createReport({ groupId: 10, user: activeUser, targetType: 'post', targetId: 100, reason: '' }), { statusCode: 400 });

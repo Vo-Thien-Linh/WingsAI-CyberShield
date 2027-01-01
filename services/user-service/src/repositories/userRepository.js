@@ -174,6 +174,16 @@ export function createUserRepository({ pool }) {
            p.created_at, p.original_post_id,
            COALESCE(p.is_pinned, FALSE) AS is_pinned,
            p.pinned_at,
+           to_jsonb(p)->>'feeling' AS feeling,
+           to_jsonb(p)->>'location' AS location,
+           to_jsonb(p)->'mentions' AS mentions,
+           to_jsonb(p)->'poll' AS poll,
+           to_jsonb(p)->'link_preview' AS link_preview,
+           NULLIF(to_jsonb(p)->>'scheduled_at', '')::timestamptz AS scheduled_at,
+           COALESCE(NULLIF(to_jsonb(p)->>'publish_status', ''), 'published') AS publish_status,
+           COALESCE(NULLIF(to_jsonb(p)->>'comment_permission', ''), 'everyone') AS comment_permission,
+           to_jsonb(p)->'image_alt_texts' AS image_alt_texts,
+           to_jsonb(p)->'edited_at' AS edited_at,
            u.username, u.full_name, u.avatar_url, u.is_verified,
            orig_p.id AS orig_id,
            orig_p.content AS orig_content,
@@ -249,6 +259,9 @@ export function createUserRepository({ pool }) {
                 c.image_moderation_safe, c.image_moderation_nsfw, c.image_moderation_violence,
                 c.image_moderation_thresholds, c.image_moderation_appealed_at, c.created_at,
                 c.is_hidden, c.is_soft_hidden, c.ai_label, c.ai_status,
+                to_jsonb(c)->'mentions' AS mentions,
+                to_jsonb(c)->'link_preview' AS link_preview,
+                to_jsonb(c)->'edited_at' AS edited_at,
                 u.id AS author_id, u.full_name, u.username, u.avatar_url, u.is_verified
          FROM comments c
          JOIN users u ON u.id = c.author_id

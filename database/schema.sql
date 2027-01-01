@@ -105,11 +105,32 @@ CREATE TABLE IF NOT EXISTS posts (
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
     is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
-    pinned_at TIMESTAMPTZ DEFAULT NULL
+    pinned_at TIMESTAMPTZ DEFAULT NULL,
+    feeling VARCHAR(80) DEFAULT NULL,
+    location VARCHAR(120) DEFAULT NULL,
+    mentions JSONB DEFAULT NULL,
+    poll JSONB DEFAULT NULL,
+    link_preview JSONB DEFAULT NULL,
+    scheduled_at TIMESTAMPTZ DEFAULT NULL,
+    publish_status VARCHAR(20) NOT NULL DEFAULT 'published',
+    comment_permission VARCHAR(20) NOT NULL DEFAULT 'everyone',
+    image_alt_texts JSONB DEFAULT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_posts_author ON posts(author_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_posts_feed ON posts(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_feed_cursor ON posts(created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_posts_scheduled_publish ON posts(publish_status, scheduled_at) WHERE publish_status = 'scheduled';
+
+CREATE TABLE IF NOT EXISTS post_idempotency_keys (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    idempotency_key VARCHAR(128) NOT NULL,
+    post_id BIGINT REFERENCES posts(id) ON DELETE SET NULL,
+    response_payload JSONB NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (user_id, idempotency_key)
+);
+CREATE INDEX IF NOT EXISTS idx_post_idempotency_created ON post_idempotency_keys(created_at DESC);
 
 -- Hashtags are free-form tags extracted from post content.
 CREATE TABLE IF NOT EXISTS post_hashtags (
@@ -151,11 +172,38 @@ CREATE TABLE IF NOT EXISTS comments (
     is_hidden BOOLEAN DEFAULT FALSE,
     is_soft_hidden BOOLEAN DEFAULT FALSE,
     ai_status VARCHAR(20) DEFAULT 'approved',
+    mentions JSONB DEFAULT NULL,
+    link_preview JSONB DEFAULT NULL,
+    edited_at TIMESTAMPTZ DEFAULT NULL,
     
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, created_at ASC);
+
+CREATE TABLE IF NOT EXISTS post_edit_history (
+    id BIGSERIAL PRIMARY KEY,
+    post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    editor_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    previous_content TEXT NOT NULL,
+    previous_image_url TEXT DEFAULT NULL,
+    previous_image_attachments JSONB DEFAULT NULL,
+    previous_privacy VARCHAR(20) DEFAULT NULL,
+    version_number INT NOT NULL DEFAULT 1,
+    edited_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_post_edit_history_post ON post_edit_history(post_id, edited_at DESC);
+
+CREATE TABLE IF NOT EXISTS comment_edit_history (
+    id BIGSERIAL PRIMARY KEY,
+    comment_id BIGINT NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
+    post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+    editor_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    previous_content TEXT NOT NULL,
+    version_number INT NOT NULL DEFAULT 1,
+    edited_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_comment_edit_history_comment ON comment_edit_history(comment_id, edited_at DESC);
 
 
 -- ========================================================
@@ -815,3 +863,5 @@ CREATE INDEX IF NOT EXISTS idx_community_group_post_shares_post
     ON community_group_post_shares (post_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_community_group_moderation_logs_group
     ON community_group_moderation_logs (group_id, created_at DESC);
+
+ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_attachments JSONB DEFAULT NULL;

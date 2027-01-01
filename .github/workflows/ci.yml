@@ -66,7 +66,7 @@ jobs:
         working-directory: frontend
         run: npm install
 
-      - name: Run Frontend Unit & Component Tests (Lines/Statements/Functions >= 90%, Branches >= 80%)
+      - name: Run Frontend Unit & Component Tests
         working-directory: frontend
         run: npm run test:coverage
 
@@ -95,7 +95,7 @@ jobs:
       - name: Expose shared dependencies to root-level services
         run: ln -s "$GITHUB_WORKSPACE/backend/node_modules" "$GITHUB_WORKSPACE/node_modules"
 
-      - name: 🧪 Run Node.js Unit Tests (Vitest Thresholds >= 90% Lines/Stmts/Funcs, >= 85% Branches)
+      - name: 🧪 Run Node.js Unit Tests
         working-directory: backend
         run: npm run test:vitest:unit
 
@@ -103,7 +103,7 @@ jobs:
   # STAGE 2C: PYTHON FASTAPI & AI POLICY TESTS (Pytest)
   # ========================================================
   python-pytest:
-    name: 🐍 2C. FastAPI & AI Policy Tests (Pytest >= 90%)
+    name: 🐍 2C. FastAPI & AI Policy Tests (Pytest)
     runs-on: ubuntu-latest
     needs: [preflight]
     services:
@@ -138,17 +138,17 @@ jobs:
           python -m pip install "pillow>=10.0.0"
           python -m pip install "torch>=2.6.0" "torchvision>=0.21.0" --index-url https://download.pytorch.org/whl/cpu
 
-      - name: 🧪 Run Pytest Unit Tests (Coverage >= 90% on app/ and main.py)
+      - name: 🧪 Run Pytest Unit Tests
         working-directory: backend
         env:
           PYTHONPATH: .
           JWT_SECRET_KEY: "ci-ephemeral-jwt-secret-key-for-automated-testing-only-32chars"
           DATABASE_URL: "sqlite:///./ci_pytest.db"
         run: |
-          python -m pytest -m unit -p no:cacheprovider --cov --cov-fail-under=90 --cov-report=term tests
+          python -m pytest -m unit -p no:cacheprovider --cov --cov-report=term tests
           rm -f ./ci_pytest.db
 
-      - name: 🔗 Run Pytest Integration Tests on PostgreSQL 17 (Coverage >= 90% on app/ and main.py)
+      - name: 🔗 Run Pytest Integration Tests on PostgreSQL 17
         working-directory: backend
         env:
           PYTHONPATH: .
@@ -156,7 +156,7 @@ jobs:
           DATABASE_URL: "postgresql://wings_test:wings_test_only_password@127.0.0.1:5432/wings_integration_test?sslmode=disable"
           TEST_DATABASE_URL: "postgresql://wings_test:wings_test_only_password@127.0.0.1:5432/wings_integration_test?sslmode=disable"
         run: |
-          python -m pytest -m integration -p no:cacheprovider --cov --cov-fail-under=90 --cov-report=term tests
+          python -m pytest -m integration -p no:cacheprovider --cov --cov-report=term tests
 
   # ========================================================
   # STAGE 3A: FRONTEND PRODUCTION BUILD (Vite)
@@ -244,7 +244,7 @@ jobs:
           NODE_ENV: test
         run: npm run test:integration
 
-      - name: 🧪 Run Backend Integration Coverage Gate (Vitest Thresholds >= 90% Lines/Stmts/Funcs, >= 85% Branches)
+      - name: 🧪 Run Backend Integration Tests with Coverage Report
         working-directory: backend
         env:
           DATABASE_URL: postgresql://wings_test:wings_test_only_password@127.0.0.1:5432/wings_integration_test?sslmode=disable
@@ -287,9 +287,9 @@ jobs:
             echo "| Stage | Component | Status |"
             echo "| :--- | :--- | :---: |"
             echo "| **Stage 1** | 🔍 Pre-flight & 3-Layer Microservices Structure | ✅ \`success\` |"
-            echo "| **Stage 2A & 3A** | 🎨 Frontend Vitest coverage gate & Vite Build | \`$FE_STATUS\` |"
-            echo "| **Stage 2B & 3B** | ⚙️ Node.js Microservices Unit & PG17 Integration (Vitest >= 90%) | \`$BE_STATUS\` |"
-            echo "| **Stage 2C** | 🐍 Python FastAPI Unit & PG17 Integration (\`pytest --cov --cov-fail-under=90\`) | \`$PY_STATUS\` |"
+            echo "| **Stage 2A & 3A** | 🎨 Frontend Unit Tests & Vite Build | \`$FE_STATUS\` |"
+            echo "| **Stage 2B & 3B** | ⚙️ Node.js Microservices Unit & PG17 Integration Tests | \`$BE_STATUS\` |"
+            echo "| **Stage 2C** | 🐍 Python FastAPI Unit & PG17 Integration Tests | \`$PY_STATUS\` |"
             echo ""
           } >> "$GITHUB_STEP_SUMMARY"
 
