@@ -36,6 +36,8 @@ async function request(path, options = {}) {
     }
     const error = new Error(data.message || 'Yêu cầu thất bại');
     error.status = response.status;
+    if (data.retryAfterSeconds !== undefined) error.retryAfterSeconds = data.retryAfterSeconds;
+    if (data.reason !== undefined) error.reason = data.reason;
     if (import.meta.env.DEV) {
       console.error('API request failed', {
         path,
@@ -49,8 +51,13 @@ async function request(path, options = {}) {
   return data;
 }
 
-export async function fetchPosts({ userId } = {}) {
-  return request('/api/posts', {
+export async function fetchPosts({ userId, limit, cursor, sort } = {}) {
+  const params = new URLSearchParams();
+  if (limit != null) params.set('limit', String(limit));
+  if (cursor) params.set('cursor', String(cursor));
+  if (sort) params.set('sort', String(sort));
+  const query = params.toString();
+  return request(`/api/posts${query ? `?${query}` : ''}`, {
     headers: userId ? { 'x-user-id': userId } : {},
     signal: AbortSignal.timeout(10000),
   });
@@ -323,11 +330,90 @@ export async function fetchPostById({ postId, userId } = {}) {
   });
 }
 
-export async function createPost({ userId, content, imageUrl, imageUrls, videoUrl = null, videoThumbnailUrl = null, videoDurationSeconds = null, videoWidth = null, videoHeight = null, privacy = 'public', forcePost }) {
+export async function createPost({
+  userId,
+  content,
+  imageUrl,
+  imageUrls,
+  videoUrl = null,
+  videoThumbnailUrl = null,
+  videoDurationSeconds = null,
+  videoWidth = null,
+  videoHeight = null,
+  privacy = 'public',
+  forcePost,
+  feeling,
+  location,
+  mentions,
+  poll,
+  linkPreview,
+  scheduledAt,
+  commentPermission,
+  imageAltTexts,
+  idempotencyKey,
+}) {
   return request('/api/posts', {
     method: 'POST',
+    headers: {
+      ...(userId ? { 'x-user-id': userId } : {}),
+      ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
+    },
+    body: JSON.stringify({
+      content,
+      imageUrl,
+      ...(imageUrls ? { imageUrls } : {}),
+      videoUrl,
+      videoThumbnailUrl,
+      videoDurationSeconds,
+      videoWidth,
+      videoHeight,
+      privacy: privacy || 'public',
+      forcePost: Boolean(forcePost),
+      ...(feeling ? { feeling } : {}),
+      ...(location ? { location } : {}),
+      ...(Array.isArray(mentions) && mentions.length > 0 ? { mentions } : {}),
+      ...(poll ? { poll } : {}),
+      ...(linkPreview ? { linkPreview } : {}),
+      ...(scheduledAt ? { scheduledAt } : {}),
+      ...(commentPermission && commentPermission !== 'everyone' ? { commentPermission } : {}),
+      ...(Array.isArray(imageAltTexts) && imageAltTexts.length > 0 ? { imageAltTexts } : {}),
+    }),
+  });
+}
+
+export async function fetchPostEditHistory({ userId, postId }) {
+  return request(`/api/posts/${encodeURIComponent(postId)}/edit-history`, {
     headers: userId ? { 'x-user-id': userId } : {},
-    body: JSON.stringify({ content, imageUrl, ...(imageUrls ? { imageUrls } : {}), videoUrl, videoThumbnailUrl, videoDurationSeconds, videoWidth, videoHeight, privacy: privacy || 'public', forcePost: Boolean(forcePost) }),
+  });
+}
+
+export async function fetchCommentEditHistory({ userId, postId, commentId }) {
+  return request(`/api/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}/edit-history`, {
+    headers: userId ? { 'x-user-id': userId } : {},
+  });
+}
+
+export async function updatePostCommentPermission({ userId, postId, commentPermission }) {
+  return request(`/api/posts/${encodeURIComponent(postId)}/comment-permission`, {
+    method: 'PUT',
+    headers: userId ? { 'x-user-id': userId } : {},
+    body: JSON.stringify({ commentPermission }),
+  });
+}
+
+export async function votePostPoll({ userId, postId, optionId }) {
+  return request(`/api/posts/${encodeURIComponent(postId)}/poll/vote`, {
+    method: 'POST',
+    headers: userId ? { 'x-user-id': userId } : {},
+    body: JSON.stringify({ optionId }),
+  });
+}
+
+export async function fetchPostLinkPreview({ userId, url }) {
+  return request('/api/posts/link-preview', {
+    method: 'POST',
+    headers: userId ? { 'x-user-id': userId } : {},
+    body: JSON.stringify({ url }),
   });
 }
 
@@ -360,7 +446,7 @@ export async function deletePost({ userId, postId }) {
   });
 }
 
-export async function createComment({ userId, postId, parentId = null, content, imageUrl, forceComment, authorFilterKeywords }) {
+export async function createComment({ userId, postId, parentId = null, content, imageUrl, forceComment, authorFilterKeywords, mentions, linkPreview }) {
   return request(`/api/posts/${postId}/comments`, {
     method: 'POST',
     headers: userId ? { 'x-user-id': userId } : {},
@@ -370,6 +456,8 @@ export async function createComment({ userId, postId, parentId = null, content, 
       imageUrl: imageUrl || null,
       forceComment: Boolean(forceComment),
       authorFilterKeywords: authorFilterKeywords || undefined,
+      ...(Array.isArray(mentions) && mentions.length > 0 ? { mentions } : {}),
+      ...(linkPreview ? { linkPreview } : {}),
     }),
   });
 }
@@ -463,16 +551,47 @@ export async function uploadPostImage(file) {
   return (await uploadPostImageAsset(file)).url;
 }
 
-export async function uploadPostVideo(file, { durationSeconds, width, height } = {}) {
+export async function uploadPostVideo(file, { durationSeconds, width, height, onProgress } = {}) {
   const formData = new FormData();
   formData.append('video', file);
   if (durationSeconds != null) formData.append('durationSeconds', String(durationSeconds));
   if (width != null) formData.append('width', String(width));
   if (height != null) formData.append('height', String(height));
   const token = localStorage.getItem('nexussocial_token');
+  const headers = { ...getAutoUserHeader(), ...(token ? { Authorization: `Bearer ${token}` } : {}) };
+
+  if (typeof onProgress === 'function' && typeof XMLHttpRequest !== 'undefined') {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${API_URL}/api/upload/video`);
+      Object.entries(headers).forEach(([k, v]) => {
+        if (v != null) xhr.setRequestHeader(k, v);
+      });
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+        }
+      };
+      xhr.onload = () => {
+        onProgress(100);
+        let data = {};
+        try {
+          data = JSON.parse(xhr.responseText || '{}');
+        } catch { }
+        if (xhr.status >= 200 && xhr.status < 300 && data.success) {
+          resolve(data);
+        } else {
+          reject(new Error(data.error || data.message || 'Tải video thất bại'));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Tải video thất bại'));
+      xhr.send(formData);
+    });
+  }
+
   const response = await fetch(`${API_URL}/api/upload/video`, {
     method: 'POST',
-    headers: { ...getAutoUserHeader(), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers,
     body: formData,
   });
   const data = await response.json().catch(() => ({}));

@@ -6,6 +6,8 @@ echo ===================================================================
 
 :: Thiet lap duong dan node_modules dung chung cho tat ca services
 set "NODE_PATH=%~dp0backend\node_modules;%~dp0node_modules"
+set "NODE_RUN=node"
+if /i "%WINGS_WATCH%"=="1" set "NODE_RUN=node --watch"
 
 :: ---------------------------------------------------------------
 :: Buoc 0: Kiem tra cong truoc khi khoi dong
@@ -19,35 +21,35 @@ if errorlevel 1 (
 timeout /t 1 >nul
 
 echo [1/8] Khoi dong Platform API: Auth, Messages, Friends (Port 8000)...
-start "Platform API (Python :8000)" /D "%~dp0backend" "%ComSpec%" /k run_backend.bat
+start "Platform API (Python :8000)" /D "%~dp0backend" "%ComSpec%" /k "call ..\scripts\no-quickedit.bat && call run_backend.bat"
 call :WAIT_FOR_URL "Platform API" "http://127.0.0.1:8000/api/health" 90 || goto STARTUP_FAILED
 
 echo [2/8] Khoi dong AI Inference Service (Port 8001)...
-start "AI Inference Service (Python :8001)" /D "%~dp0" "%ComSpec%" /k call services\ai-service\run.bat
+start "AI Inference Service (Python :8001)" /D "%~dp0" "%ComSpec%" /k "call scripts\no-quickedit.bat && call services\ai-service\run.bat"
 call :WAIT_FOR_URL "AI Inference Service PhoBERT va EfficientNet" "http://127.0.0.1:8001/health" 180 || goto STARTUP_FAILED
 
 echo [3/8] Khoi dong User Service (Port 5001)...
-start "User Service (:5001)" /D "%~dp0" "%ComSpec%" /k node --watch services\user-service\server.js
+start "User Service (:5001)" /D "%~dp0" "%ComSpec%" /k "call scripts\no-quickedit.bat && %NODE_RUN% services\user-service\server.js"
 call :WAIT_FOR_URL "User Service" "http://127.0.0.1:5001/health" 60 || goto STARTUP_FAILED
 
 echo [4/8] Khoi dong Social Content Service (Port 5002)...
-start "Post Service (:5002)" /D "%~dp0" "%ComSpec%" /k "set AI_SERVICE_URL=http://127.0.0.1:8001&& set FASTAPI_URL=http://127.0.0.1:8000&& node --watch services\post-service\server.js"
+start "Post Service (:5002)" /D "%~dp0" "%ComSpec%" /k "call scripts\no-quickedit.bat && set AI_SERVICE_URL=http://127.0.0.1:8001&& set FASTAPI_URL=http://127.0.0.1:8000&& %NODE_RUN% services\post-service\server.js"
 call :WAIT_FOR_URL "Social Content Service" "http://127.0.0.1:5002/health" 60 || goto STARTUP_FAILED
 
 echo [5/8] Khoi dong Moderation Service (Port 5003)...
-start "Moderation Service (:5003)" /D "%~dp0" "%ComSpec%" /k node --watch services\moderation-service\server.js
+start "Moderation Service (:5003)" /D "%~dp0" "%ComSpec%" /k "call scripts\no-quickedit.bat && %NODE_RUN% services\moderation-service\server.js"
 call :WAIT_FOR_URL "Moderation Service" "http://127.0.0.1:5003/health" 60 || goto STARTUP_FAILED
 
 echo [6/8] Khoi dong Realtime ^& Notification Service (Port 5004)...
-start "Notification Service (:5004)" /D "%~dp0" "%ComSpec%" /k node --watch services\notification-service\server.js
+start "Notification Service (:5004)" /D "%~dp0" "%ComSpec%" /k "call scripts\no-quickedit.bat && %NODE_RUN% services\notification-service\server.js"
 call :WAIT_FOR_URL "Realtime / Notification Service" "http://127.0.0.1:5004/health" 60 || goto STARTUP_FAILED
 
 echo [7/8] Khoi dong API Gateway (Port 5000)...
-start "API Gateway (:5000)" /D "%~dp0" "%ComSpec%" /k node --watch gateway\server.js
+start "API Gateway (:5000)" /D "%~dp0" "%ComSpec%" /k "call scripts\no-quickedit.bat && %NODE_RUN% gateway\server.js"
 call :WAIT_FOR_URL "API Gateway" "http://127.0.0.1:5000/api/gateway/routes" 30 || goto STARTUP_FAILED
 
 echo [8/8] Khoi dong Frontend React Vite (Port 5173)...
-start "Frontend React (:5173)" /D "%~dp0frontend" "%ComSpec%" /k npm run dev
+start "Frontend React (:5173)" /D "%~dp0frontend" "%ComSpec%" /k "call ..\scripts\no-quickedit.bat && npm run dev"
 
 echo.
 echo ===================================================================

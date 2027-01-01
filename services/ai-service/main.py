@@ -29,6 +29,16 @@ def health_check():
 
 
 if __name__ == "__main__":
+    if os.name == "nt":
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.GetStdHandle(-10)
+            mode = ctypes.c_uint32()
+            if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+                kernel32.SetConsoleMode(handle, (mode.value & ~0x0040) | 0x0080)
+        except Exception:
+            pass
     port = int(os.getenv("AI_SERVICE_PORT", "8001"))
     print(f"[AI Inference Service] listening on 0.0.0.0:{port}")
     uvicorn.run(app, host="0.0.0.0", port=port)

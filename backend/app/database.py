@@ -41,6 +41,7 @@ try:
             DATABASE_URL,
             pool_size=10 if is_local_pg else 3,
             max_overflow=5 if is_local_pg else 2,
+            pool_timeout=10,
             pool_recycle=300,
             pool_pre_ping=True,
             connect_args={"sslmode": "require", "connect_timeout": 5} if "supabase" in DATABASE_URL else {"connect_timeout": 5}

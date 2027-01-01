@@ -52,7 +52,12 @@ export default function HomeView({
   onOpenLiveStream,
   onViewPost,
   onToggleSave,
-  onOpenGroup
+  onOpenGroup,
+  feedSort = 'latest',
+  onChangeFeedSort,
+  hasMorePosts = false,
+  isLoadingMorePosts = false,
+  onLoadMorePosts,
 }) {
   const { t, isEn } = useTranslation();
   const [feedFilter, setFeedFilter] = useState('forYou'); // 'forYou' | 'following'
@@ -140,9 +145,15 @@ export default function HomeView({
     return () => window.removeEventListener('nexussocial:group-realtime', handleGroupRealtime);
   }, []);
 
+  const postsTrendingSignature = (posts || [])
+    .slice(0, 30)
+    .map((p) => `${p?.id ?? ''}:${p?.editedAt ?? ''}:${p?.privacy ?? ''}`)
+    .join('|');
+
   useEffect(() => {
     let mounted = true;
-    setTrendingLoading(true);
+    const isInitialLoad = trendingTopics.length === 0;
+    if (isInitialLoad) setTrendingLoading(true);
     fetchTrendingHashtags({ userId: currentUser?.id, limit: 5 })
       .then((result) => {
         if (mounted) setTrendingTopics(Array.isArray(result?.data) ? result.data : []);
@@ -154,7 +165,7 @@ export default function HomeView({
         if (mounted) setTrendingLoading(false);
       });
     return () => { mounted = false; };
-  }, [currentUser?.id, refreshKey]);
+  }, [currentUser?.id, refreshKey, postsTrendingSignature]);
 
   const loadStories = async () => {
     try {
@@ -692,7 +703,29 @@ export default function HomeView({
                 {t('home.following')}
               </button>
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              {onChangeFeedSort && (
+                <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 text-[11px]" role="group" aria-label="Sắp xếp bảng tin">
+                  <button
+                    type="button"
+                    onClick={() => onChangeFeedSort('latest')}
+                    className={`px-2 py-1 rounded-md transition cursor-pointer ${
+                      feedSort === 'latest' ? 'bg-white text-blue-600 font-bold shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {isEn ? 'Latest' : 'Mới nhất'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeFeedSort('ranked')}
+                    className={`px-2 py-1 rounded-md transition cursor-pointer ${
+                      feedSort === 'ranked' ? 'bg-white text-blue-600 font-bold shadow-2xs' : 'text-slate-500 hover:text-slate-800'
+                    }`}
+                  >
+                    {isEn ? 'Ranked' : 'Đề xuất'}
+                  </button>
+                </div>
+              )}
               {onRefreshFeed && (
                 <button
                   onClick={onRefreshFeed}
@@ -837,6 +870,19 @@ export default function HomeView({
               ) : (
               <div className="bg-white dark:bg-slate-900 rounded-2xl p-8 text-center border border-slate-200 dark:border-slate-800 text-slate-400 text-sm">
                 {isEn ? 'No posts in this section yet.' : 'Chưa có bài viết nào trong mục này.'}
+              </div>
+            )}
+
+            {hasMorePosts && onLoadMorePosts && !trimmedSearch && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  disabled={isLoadingMorePosts}
+                  onClick={onLoadMorePosts}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 shadow-2xs transition cursor-pointer disabled:opacity-50"
+                >
+                  {isLoadingMorePosts ? (isEn ? 'Loading...' : 'Đang tải thêm...') : (isEn ? 'Load more posts' : 'Xem thêm bài viết')}
+                </button>
               </div>
             )}
           </div>

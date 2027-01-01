@@ -24,6 +24,114 @@ async function ensureSavedPostsTable(pool) {
 
 let postPinColumnsEnsured = false;
 const imageAttachmentColumns = new WeakMap();
+const postComposerColumns = new WeakMap();
+const commentComposerColumns = new WeakMap();
+const postGroup2Schema = new WeakMap();
+const postIdempotencySchema = new WeakMap();
+async function ensurePostIdempotencyTable(pool) {
+  if (!pool || typeof pool.query !== 'function') return;
+  if (!postIdempotencySchema.has(pool)) {
+    const pending = (async () => {
+      try {
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS post_idempotency_keys (
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            idempotency_key VARCHAR(128) NOT NULL,
+            post_id BIGINT REFERENCES posts(id) ON DELETE SET NULL,
+            response_payload JSONB NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (user_id, idempotency_key)
+          );
+        `);
+      } catch {
+        // Mocked pool or table already exists
+      }
+    })();
+    postIdempotencySchema.set(pool, pending);
+    pending.catch(() => postIdempotencySchema.delete(pool));
+  }
+  return postIdempotencySchema.get(pool);
+}
+async function ensurePostGroup2Schema(pool) {
+  if (!pool || typeof pool.query !== 'function') return;
+  if (!postGroup2Schema.has(pool)) {
+    const pending = (async () => {
+      try {
+        await pool.query(`
+          ALTER TABLE posts ADD COLUMN IF NOT EXISTS comment_permission VARCHAR(20) NOT NULL DEFAULT 'everyone';
+          ALTER TABLE posts ADD COLUMN IF NOT EXISTS image_alt_texts JSONB DEFAULT NULL;
+          ALTER TABLE comments ADD COLUMN IF NOT EXISTS edited_at TIMESTAMPTZ DEFAULT NULL;
+          CREATE TABLE IF NOT EXISTS post_edit_history (
+            id BIGSERIAL PRIMARY KEY,
+            post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+            editor_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            previous_content TEXT NOT NULL,
+            previous_image_url TEXT DEFAULT NULL,
+            previous_image_attachments JSONB DEFAULT NULL,
+            previous_privacy VARCHAR(20) DEFAULT NULL,
+            version_number INT NOT NULL DEFAULT 1,
+            edited_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+          CREATE TABLE IF NOT EXISTS comment_edit_history (
+            id BIGSERIAL PRIMARY KEY,
+            comment_id BIGINT NOT NULL REFERENCES comments(id) ON DELETE CASCADE,
+            post_id BIGINT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+            editor_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            previous_content TEXT NOT NULL,
+            version_number INT NOT NULL DEFAULT 1,
+            edited_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+          );
+        `);
+      } catch {
+        // Mocked pool or tables already exist
+      }
+    })();
+    postGroup2Schema.set(pool, pending);
+    pending.catch(() => postGroup2Schema.delete(pool));
+  }
+  return postGroup2Schema.get(pool);
+}
+async function ensureCommentComposerColumns(pool) {
+  if (!pool || typeof pool.query !== 'function') return;
+  if (!commentComposerColumns.has(pool)) {
+    const pending = (async () => {
+      try {
+        await pool.query(`
+          ALTER TABLE comments ADD COLUMN IF NOT EXISTS mentions JSONB DEFAULT NULL;
+          ALTER TABLE comments ADD COLUMN IF NOT EXISTS link_preview JSONB DEFAULT NULL;
+        `);
+      } catch {
+        // Mocked pool or columns already present
+      }
+    })();
+    commentComposerColumns.set(pool, pending);
+    pending.catch(() => commentComposerColumns.delete(pool));
+  }
+  return commentComposerColumns.get(pool);
+}
+async function ensurePostComposerColumns(pool) {
+  if (!pool || typeof pool.query !== 'function') return;
+  if (!postComposerColumns.has(pool)) {
+    const pending = (async () => {
+      try {
+        await pool.query(`
+          ALTER TABLE posts ADD COLUMN IF NOT EXISTS feeling VARCHAR(100) DEFAULT NULL;
+          ALTER TABLE posts ADD COLUMN IF NOT EXISTS location VARCHAR(150) DEFAULT NULL;
+          ALTER TABLE posts ADD COLUMN IF NOT EXISTS mentions JSONB DEFAULT NULL;
+          ALTER TABLE posts ADD COLUMN IF NOT EXISTS poll JSONB DEFAULT NULL;
+          ALTER TABLE posts ADD COLUMN IF NOT EXISTS link_preview JSONB DEFAULT NULL;
+          ALTER TABLE posts ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMPTZ DEFAULT NULL;
+          ALTER TABLE posts ADD COLUMN IF NOT EXISTS publish_status VARCHAR(20) NOT NULL DEFAULT 'published';
+        `);
+      } catch {
+        // Mocked pool or columns already present
+      }
+    })();
+    postComposerColumns.set(pool, pending);
+    pending.catch(() => postComposerColumns.delete(pool));
+  }
+  return postComposerColumns.get(pool);
+}
 async function ensureImageAttachmentColumn(pool) {
   if (!imageAttachmentColumns.has(pool)) {
     const pending = (async () => {
@@ -91,10 +199,20 @@ export const postSelect = `
     p.original_post_id,
     p.is_pinned,
     p.pinned_at,
+    to_jsonb(p)->'feeling' AS feeling,
+    to_jsonb(p)->'location' AS location,
+    to_jsonb(p)->'mentions' AS mentions,
+    to_jsonb(p)->'poll' AS poll,
+    to_jsonb(p)->'link_preview' AS link_preview,
+    to_jsonb(p)->'scheduled_at' AS scheduled_at,
+    to_jsonb(p)->'publish_status' AS publish_status,
+    to_jsonb(p)->'comment_permission' AS comment_permission,
+    to_jsonb(p)->'image_alt_texts' AS image_alt_texts,
     u.username,
     u.full_name,
     u.avatar_url,
-    u.is_verified
+    u.is_verified,
+    u.trust_score AS author_trust_score
   FROM posts p
   JOIN users u ON u.id = p.author_id
 `;
@@ -227,6 +345,9 @@ function attachReactionAndCommentsData(
         reactionCounts,
         totalReactions,
         myReaction,
+        ...(Array.isArray(c.mentions) && c.mentions.length > 0 ? { mentions: c.mentions } : {}),
+        ...(c.link_preview ? { linkPreview: c.link_preview } : {}),
+        ...(c.edited_at ? { isEdited: true, editedAt: c.edited_at } : {}),
         imageModeration: c.image_moderation_status ? {
           status: c.image_moderation_status,
           scores: { safe: c.image_moderation_safe, nsfw: c.image_moderation_nsfw, violence: c.image_moderation_violence },
@@ -324,8 +445,23 @@ export function createPostRepository({ pool }) {
       aiLabel = 'Normal',
       aiConfidence = 1.0,
       aiStatus = 'approved',
+      feeling = null,
+      location = null,
+      mentions = null,
+      poll = null,
+      linkPreview = null,
+      scheduledAt = null,
+      publishStatus = 'published',
+      commentPermission = 'everyone',
+      imageAltTexts = null,
     }) {
       const storedPrivacy = privacy ?? 'public';
+      const hasComposerExtras = Boolean(
+        feeling || location || (Array.isArray(mentions) && mentions.length > 0) || poll || linkPreview || scheduledAt || publishStatus === 'scheduled'
+      );
+      const hasGroup2Extras = Boolean(
+        (commentPermission && commentPermission !== 'everyone') || (Array.isArray(imageAltTexts) && imageAltTexts.length > 0)
+      );
       const imgScores = imageModeration?.scores || imageModeration?.images?.[0]?.scores || {};
       const safeScore = imgScores.safe ?? null;
       const nsfwScore = imgScores.nsfw ?? null;
@@ -337,6 +473,12 @@ export function createPostRepository({ pool }) {
 
       if (imageAttachments?.length > 1) {
         await ensureImageAttachmentColumn(pool);
+      }
+      if (hasComposerExtras) {
+        await ensurePostComposerColumns(pool);
+      }
+      if (hasGroup2Extras) {
+        await ensurePostGroup2Schema(pool);
       }
       const result = await runPostTransaction(pool, async (db) => {
         const insertResult = await db.query(
@@ -368,6 +510,42 @@ export function createPostRepository({ pool }) {
         );
         if (imageAttachments?.length > 1) {
           await db.query('UPDATE posts SET image_attachments = $2::jsonb WHERE id = $1', [insertResult.rows[0].id, JSON.stringify(imageAttachments)]);
+        }
+        if (hasComposerExtras) {
+          await db.query(
+            `UPDATE posts
+             SET feeling = $2,
+                 location = $3,
+                 mentions = $4::jsonb,
+                 poll = $5::jsonb,
+                 link_preview = $6::jsonb,
+                 scheduled_at = $7::timestamptz,
+                 publish_status = $8
+             WHERE id = $1`,
+            [
+              insertResult.rows[0].id,
+              feeling,
+              location,
+              Array.isArray(mentions) && mentions.length > 0 ? JSON.stringify(mentions) : null,
+              poll ? JSON.stringify(poll) : null,
+              linkPreview ? JSON.stringify(linkPreview) : null,
+              scheduledAt || null,
+              publishStatus || 'published',
+            ]
+          );
+        }
+        if (hasGroup2Extras) {
+          await db.query(
+            `UPDATE posts
+             SET comment_permission = $2,
+                 image_alt_texts = $3::jsonb
+             WHERE id = $1`,
+            [
+              insertResult.rows[0].id,
+              commentPermission || 'everyone',
+              Array.isArray(imageAltTexts) && imageAltTexts.length > 0 ? JSON.stringify(imageAltTexts) : null,
+            ]
+          );
         }
         await replacePostHashtags(db, insertResult.rows[0].id, content, { clearExisting: false });
         return insertResult;
@@ -410,6 +588,15 @@ export function createPostRepository({ pool }) {
         comments_count: 0,
         shares_count: 0,
         ai_status: aiStatus,
+        ...(feeling ? { feeling } : {}),
+        ...(location ? { location } : {}),
+        ...(Array.isArray(mentions) && mentions.length > 0 ? { mentions } : {}),
+        ...(poll ? { poll } : {}),
+        ...(linkPreview ? { link_preview: linkPreview } : {}),
+        ...(scheduledAt ? { scheduled_at: scheduledAt } : {}),
+        ...(publishStatus === 'scheduled' ? { publish_status: 'scheduled' } : {}),
+        ...(commentPermission && commentPermission !== 'everyone' ? { comment_permission: commentPermission } : {}),
+        ...(Array.isArray(imageAltTexts) && imageAltTexts.length > 0 ? { image_alt_texts: imageAltTexts } : {}),
       };
     },
 
@@ -448,6 +635,9 @@ export function createPostRepository({ pool }) {
                 c.image_moderation_status, c.image_moderation_safe, c.image_moderation_nsfw,
                 c.image_moderation_violence, c.image_moderation_thresholds, c.image_moderation_appealed_at, c.created_at,
                 c.is_hidden, c.is_soft_hidden, c.ai_label, c.ai_status,
+                to_jsonb(c)->'mentions' AS mentions,
+                to_jsonb(c)->'link_preview' AS link_preview,
+                to_jsonb(c)->'edited_at' AS edited_at,
                 u.id AS author_id, u.full_name, u.username, u.avatar_url, u.is_verified
          FROM comments c
          JOIN users u ON u.id = c.author_id
@@ -660,21 +850,31 @@ export function createPostRepository({ pool }) {
       );
       if (!updated.rows[0]) return null;
 
+      try {
+        await ensurePostGroup2Schema(pool);
+        await pool.query(`UPDATE comments SET edited_at = CURRENT_TIMESTAMP WHERE id = $1`, [cleanCommentId]);
+      } catch {
+        // Mocked pool fallback
+      }
+
       const detail = await pool.query(
         `SELECT c.id, c.post_id, c.parent_id, c.content, c.image_url, c.image_label,
                 c.image_moderation_status, c.image_moderation_safe, c.image_moderation_nsfw,
                 c.image_moderation_violence, c.image_moderation_thresholds, c.image_moderation_appealed_at,
                 c.created_at, c.is_hidden, c.is_soft_hidden, c.ai_label, c.ai_status,
+                to_jsonb(c)->'mentions' AS mentions,
+                to_jsonb(c)->'link_preview' AS link_preview,
+                to_jsonb(c)->'edited_at' AS edited_at,
                 u.id AS author_id, u.full_name, u.username, u.avatar_url, u.is_verified
          FROM comments c
          JOIN users u ON u.id = c.author_id
          WHERE c.id = $1`,
         [cleanCommentId]
       );
-      return detail.rows[0] || null;
+      return detail.rows[0] ? { ...detail.rows[0], edited_at: detail.rows[0].edited_at || new Date().toISOString() } : null;
     },
 
-    async createComment({ postId, authorId, parentId = null, content, imageUrl = null, imageModeration = null, aiLabel = 'Normal', aiConfidence = 1.0, isHidden = false, isSoftHidden = false, aiStatus = 'approved' }) {
+    async createComment({ postId, authorId, parentId = null, content, imageUrl = null, imageModeration = null, aiLabel = 'Normal', aiConfidence = 1.0, isHidden = false, isSoftHidden = false, aiStatus = 'approved', mentions = null, linkPreview = null }) {
       const imgScores = imageModeration?.scores || imageModeration?.images?.[0]?.scores || {};
       const safeScore = imgScores.safe ?? null;
       const nsfwScore = imgScores.nsfw ?? null;
@@ -711,6 +911,26 @@ export function createPostRepository({ pool }) {
           aiLabel, aiConfidence, Boolean(isHidden), Boolean(isSoftHidden), aiStatus]
       );
 
+      const hasCommentExtras = (Array.isArray(mentions) && mentions.length > 0) || Boolean(linkPreview);
+      if (hasCommentExtras && res.rows[0]?.id) {
+        await ensureCommentComposerColumns(pool);
+        try {
+          await pool.query(
+            `UPDATE comments
+             SET mentions = $2::jsonb,
+                 link_preview = $3::jsonb
+             WHERE id = $1`,
+            [
+              res.rows[0].id,
+              Array.isArray(mentions) && mentions.length > 0 ? JSON.stringify(mentions) : null,
+              linkPreview ? JSON.stringify(linkPreview) : null,
+            ]
+          );
+        } catch {
+          // Mocked pool or pre-migration fallback
+        }
+      }
+
       if (!['pending_review', 'rejected_hold'].includes(imageModeration?.decision) && !isHidden) {
         await pool.query(`UPDATE posts SET comments_count = comments_count + 1 WHERE id = $1`, [postId]);
       }
@@ -720,17 +940,27 @@ export function createPostRepository({ pool }) {
                 c.image_moderation_status, c.image_moderation_safe, c.image_moderation_nsfw,
                 c.image_moderation_violence, c.image_moderation_thresholds, c.created_at,
                 c.is_hidden, c.is_soft_hidden, c.ai_label, c.ai_status,
+                to_jsonb(c)->'mentions' AS mentions,
+                to_jsonb(c)->'link_preview' AS link_preview,
+                to_jsonb(c)->'edited_at' AS edited_at,
                 u.id AS author_id, u.full_name, u.username, u.avatar_url, u.is_verified
          FROM comments c
          JOIN users u ON u.id = c.author_id
          WHERE c.id = $1`,
         [res.rows[0].id]
       );
+      const commentRow = detail.rows[0]
+        ? {
+            ...detail.rows[0],
+            ...(Array.isArray(mentions) && mentions.length > 0 && !detail.rows[0].mentions ? { mentions } : {}),
+            ...(linkPreview && !detail.rows[0].link_preview ? { link_preview: linkPreview } : {}),
+          }
+        : null;
 
       // Gửi thông báo cho chủ bài viết (nếu người bình luận không phải chính tác giả và không bị ẩn cứng)
       try {
         if (['pending_review', 'rejected_hold'].includes(imageModeration?.decision) || isHidden) {
-          return detail.rows[0];
+          return commentRow;
         }
         const postRes = await pool.query(`SELECT author_id FROM posts WHERE id = $1`, [postId]);
         if (postRes.rows.length > 0) {
@@ -747,7 +977,7 @@ export function createPostRepository({ pool }) {
         console.error('Lỗi gửi thông báo bình luận:', notifErr.message);
       }
 
-      return detail.rows[0];
+      return commentRow;
     },
 
     async findVisiblePosts({ viewerId }) {
@@ -795,6 +1025,9 @@ export function createPostRepository({ pool }) {
                 c.image_moderation_violence, c.image_moderation_thresholds,
                 c.image_moderation_appealed_at,
                 c.is_hidden, c.is_soft_hidden, c.ai_label, c.ai_status,
+                to_jsonb(c)->'mentions' AS mentions,
+                to_jsonb(c)->'link_preview' AS link_preview,
+                to_jsonb(c)->'edited_at' AS edited_at,
                 u.id AS author_id, u.full_name, u.username, u.avatar_url, u.is_verified
          FROM comments c
          JOIN users u ON u.id = c.author_id
@@ -973,6 +1206,9 @@ export function createPostRepository({ pool }) {
                 c.image_moderation_violence, c.image_moderation_thresholds,
                 c.image_moderation_appealed_at,
                 c.is_hidden, c.is_soft_hidden, c.ai_label, c.ai_status,
+                to_jsonb(c)->'mentions' AS mentions,
+                to_jsonb(c)->'link_preview' AS link_preview,
+                to_jsonb(c)->'edited_at' AS edited_at,
                 u.id AS author_id, u.full_name, u.username, u.avatar_url, u.is_verified
          FROM comments c
          JOIN users u ON u.id = c.author_id
@@ -1072,6 +1308,221 @@ export function createPostRepository({ pool }) {
       }
 
       return this.findById(result.rows[0].id, authorId);
+    },
+
+    async resolveMentionedUsers(usernames = []) {
+      if (!pool || typeof pool.query !== 'function' || !Array.isArray(usernames) || usernames.length === 0) {
+        return [];
+      }
+      const lower = usernames.map((u) => String(u).toLowerCase()).filter(Boolean);
+      if (lower.length === 0) return [];
+      try {
+        const res = await pool.query(
+          `SELECT id, username, full_name
+           FROM users
+           WHERE LOWER(username) = ANY($1::text[])
+             AND COALESCE(status, 'active') != 'banned'`,
+          [lower]
+        );
+        return (res.rows || []).map((row) => ({
+          userId: String(row.id),
+          username: row.username,
+          fullName: row.full_name || row.username,
+        }));
+      } catch {
+        return [];
+      }
+    },
+
+    async updatePostPoll({ postId, poll }) {
+      const cleanId = Number(String(postId).replace(/^post-/, ''));
+      if (Number.isNaN(cleanId)) return null;
+      await ensurePostComposerColumns(pool);
+      const res = await pool.query(
+        `UPDATE posts
+         SET poll = $2::jsonb, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1
+         RETURNING id, to_jsonb(posts)->'poll' AS poll`,
+        [cleanId, JSON.stringify(poll)]
+      );
+      return res.rows[0] || null;
+    },
+
+    async publishDueScheduledPosts() {
+      if (!pool || typeof pool.query !== 'function') return 0;
+      try {
+        const res = await pool.query(
+          `UPDATE posts
+           SET publish_status = 'published',
+               created_at = COALESCE(scheduled_at, created_at),
+               updated_at = CURRENT_TIMESTAMP
+           WHERE publish_status = 'scheduled'
+             AND scheduled_at IS NOT NULL
+             AND scheduled_at <= CURRENT_TIMESTAMP`
+        );
+        return res?.rowCount || 0;
+      } catch {
+        return 0;
+      }
+    },
+
+    async updatePostCommentPermission({ postId, authorId, commentPermission }) {
+      const cleanId = Number(String(postId).replace(/^post-/, ''));
+      if (Number.isNaN(cleanId)) return null;
+      await ensurePostGroup2Schema(pool);
+      const res = await pool.query(
+        `UPDATE posts
+         SET comment_permission = $3, updated_at = CURRENT_TIMESTAMP
+         WHERE id = $1 AND author_id = $2
+         RETURNING id`,
+        [cleanId, authorId, commentPermission]
+      );
+      if (!res.rows[0]) return null;
+      return this.findById(res.rows[0].id, authorId);
+    },
+
+    async recordPostEditHistory({ postId, editorId, previousContent, previousImageUrl = null, previousImageAttachments = null, previousPrivacy = null }) {
+      const cleanId = Number(String(postId).replace(/^post-/, ''));
+      if (!pool || typeof pool.query !== 'function' || Number.isNaN(cleanId)) return null;
+      await ensurePostGroup2Schema(pool);
+      try {
+        const countRes = await pool.query(
+          `SELECT COALESCE(MAX(version_number), 0)::int AS max_ver FROM post_edit_history WHERE post_id = $1`,
+          [cleanId]
+        );
+        const nextVersion = Number(countRes.rows?.[0]?.max_ver || 0) + 1;
+        const res = await pool.query(
+          `INSERT INTO post_edit_history (post_id, editor_id, previous_content, previous_image_url, previous_image_attachments, previous_privacy, version_number)
+           VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
+           RETURNING id, post_id, editor_id, previous_content, previous_image_url, previous_image_attachments, previous_privacy, version_number, edited_at`,
+          [
+            cleanId,
+            editorId,
+            String(previousContent ?? ''),
+            previousImageUrl || null,
+            Array.isArray(previousImageAttachments) && previousImageAttachments.length > 0 ? JSON.stringify(previousImageAttachments) : null,
+            previousPrivacy || null,
+            nextVersion,
+          ]
+        );
+        return res.rows?.[0] || null;
+      } catch {
+        return null;
+      }
+    },
+
+    async findPostEditHistory(postId) {
+      const cleanId = Number(String(postId).replace(/^post-/, ''));
+      if (!pool || typeof pool.query !== 'function' || Number.isNaN(cleanId)) return [];
+      await ensurePostGroup2Schema(pool);
+      try {
+        const res = await pool.query(
+          `SELECT h.id, h.post_id, h.editor_id, h.previous_content, h.previous_image_url,
+                  h.previous_image_attachments, h.previous_privacy, h.version_number, h.edited_at,
+                  u.full_name AS editor_name, u.username AS editor_username
+           FROM post_edit_history h
+           LEFT JOIN users u ON u.id = h.editor_id
+           WHERE h.post_id = $1
+           ORDER BY h.version_number DESC, h.edited_at DESC`,
+          [cleanId]
+        );
+        return res.rows || [];
+      } catch {
+        return [];
+      }
+    },
+
+    async recordCommentEditHistory({ commentId, postId, editorId, previousContent }) {
+      const cleanCommentId = Number(String(commentId).replace(/^cmt-/, ''));
+      const cleanPostId = Number(String(postId).replace(/^post-/, ''));
+      if (!pool || typeof pool.query !== 'function' || Number.isNaN(cleanCommentId) || Number.isNaN(cleanPostId)) return null;
+      await ensurePostGroup2Schema(pool);
+      try {
+        const countRes = await pool.query(
+          `SELECT COALESCE(MAX(version_number), 0)::int AS max_ver FROM comment_edit_history WHERE comment_id = $1`,
+          [cleanCommentId]
+        );
+        const nextVersion = Number(countRes.rows?.[0]?.max_ver || 0) + 1;
+        const res = await pool.query(
+          `INSERT INTO comment_edit_history (comment_id, post_id, editor_id, previous_content, version_number)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id, comment_id, post_id, editor_id, previous_content, version_number, edited_at`,
+          [cleanCommentId, cleanPostId, editorId, String(previousContent ?? ''), nextVersion]
+        );
+        return res.rows?.[0] || null;
+      } catch {
+        return null;
+      }
+    },
+
+    async findCommentEditHistory(commentId) {
+      const cleanCommentId = Number(String(commentId).replace(/^cmt-/, ''));
+      if (!pool || typeof pool.query !== 'function' || Number.isNaN(cleanCommentId)) return [];
+      await ensurePostGroup2Schema(pool);
+      try {
+        const res = await pool.query(
+          `SELECT h.id, h.comment_id, h.post_id, h.editor_id, h.previous_content, h.version_number, h.edited_at,
+                  u.full_name AS editor_name, u.username AS editor_username
+           FROM comment_edit_history h
+           LEFT JOIN users u ON u.id = h.editor_id
+           WHERE h.comment_id = $1
+           ORDER BY h.version_number DESC, h.edited_at DESC`,
+          [cleanCommentId]
+        );
+        return res.rows || [];
+      } catch {
+        return [];
+      }
+    },
+
+    async countRelatedReports({ targetType, targetId }) {
+      const cleanId = Number(String(targetId).replace(/\D/g, ''));
+      if (!pool || typeof pool.query !== 'function' || !cleanId) return 0;
+      try {
+        const res = await pool.query(
+          `SELECT COUNT(*)::int AS total
+           FROM reports
+           WHERE target_type = $1 AND target_id = $2`,
+          [String(targetType), cleanId]
+        );
+        return Number(res.rows?.[0]?.total || 0);
+      } catch {
+        return 0;
+      }
+    },
+
+    async findIdempotencyRecord({ userId, key }) {
+      if (!pool || typeof pool.query !== 'function' || !userId || !key) return null;
+      await ensurePostIdempotencyTable(pool);
+      try {
+        const res = await pool.query(
+          `SELECT response_payload, created_at
+           FROM post_idempotency_keys
+           WHERE user_id = $1 AND idempotency_key = $2
+             AND created_at >= CURRENT_TIMESTAMP - INTERVAL '10 minutes'`,
+          [userId, key]
+        );
+        return res.rows?.[0]?.response_payload || null;
+      } catch {
+        return null;
+      }
+    },
+
+    async saveIdempotencyRecord({ userId, key, postId = null, responsePayload }) {
+      if (!pool || typeof pool.query !== 'function' || !userId || !key || !responsePayload) return false;
+      await ensurePostIdempotencyTable(pool);
+      try {
+        const cleanPostId = postId ? (Number(String(postId).replace(/\D/g, '')) || null) : null;
+        await pool.query(
+          `INSERT INTO post_idempotency_keys (user_id, idempotency_key, post_id, response_payload)
+           VALUES ($1, $2, $3, $4::jsonb)
+           ON CONFLICT (user_id, idempotency_key) DO NOTHING`,
+          [userId, key, cleanPostId, JSON.stringify(responsePayload)]
+        );
+        return true;
+      } catch {
+        return false;
+      }
     },
   };
 }

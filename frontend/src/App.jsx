@@ -231,6 +231,10 @@ export default function App() {
   };
 
   const [liveStreamMedia, setLiveStreamMedia] = useState(null);
+  const [feedSort, setFeedSort] = useState('latest');
+  const [feedNextCursor, setFeedNextCursor] = useState(null);
+  const [feedHasMore, setFeedHasMore] = useState(false);
+  const [isLoadingMorePosts, setIsLoadingMorePosts] = useState(false);
 
   const handleCreateLiveStream = async (streamData, existingMediaStream = null) => {
     const session = await livestreamService.createLiveStream(streamData);
@@ -833,12 +837,64 @@ export default function App() {
 
       if (Array.isArray(result?.data)) {
         setPosts(result.data);
+        setFeedNextCursor(result?.pagination?.nextCursor || null);
+        setFeedHasMore(Boolean(result?.pagination?.hasMore));
         setFeedWarning('');
       }
     } catch (err) {
       console.warn('Lỗi khi làm mới bảng tin:', err);
     } finally {
       setIsLoadingPosts(false);
+    }
+  };
+
+  const handleChangeFeedSort = async (nextSort) => {
+    const normalized = nextSort === 'ranked' ? 'ranked' : 'latest';
+    setFeedSort(normalized);
+    setIsLoadingPosts(true);
+    const effectiveUserId = currentUser?.id || configuredUserId;
+    try {
+      const result = await fetchPosts({
+        userId: effectiveUserId || undefined,
+        sort: normalized,
+        limit: 20,
+      });
+      if (Array.isArray(result?.data)) {
+        setPosts(result.data);
+        setFeedNextCursor(result?.pagination?.nextCursor || null);
+        setFeedHasMore(Boolean(result?.pagination?.hasMore));
+      }
+    } catch (err) {
+      console.warn('Lỗi khi đổi chế độ sắp xếp bảng tin:', err);
+    } finally {
+      setIsLoadingPosts(false);
+    }
+  };
+
+  const handleLoadMorePosts = async () => {
+    if (!feedNextCursor || isLoadingMorePosts) return;
+    setIsLoadingMorePosts(true);
+    const effectiveUserId = currentUser?.id || configuredUserId;
+    try {
+      const result = await fetchPosts({
+        userId: effectiveUserId || undefined,
+        sort: feedSort,
+        limit: 20,
+        cursor: feedNextCursor,
+      });
+      if (Array.isArray(result?.data) && result.data.length > 0) {
+        setPosts((prev) => {
+          const seen = new Set(prev.map((p) => String(p.id)));
+          const appended = result.data.filter((p) => !seen.has(String(p.id)));
+          return [...prev, ...appended];
+        });
+      }
+      setFeedNextCursor(result?.pagination?.nextCursor || null);
+      setFeedHasMore(Boolean(result?.pagination?.hasMore));
+    } catch (err) {
+      console.warn('Lỗi khi tải thêm bài viết:', err);
+    } finally {
+      setIsLoadingMorePosts(false);
     }
   };
 
@@ -1352,6 +1408,8 @@ export default function App() {
         imageUrl: newComment.image || null,
         forceComment: Boolean(options?.forceComment),
         authorFilterKeywords,
+        ...(Array.isArray(newComment.mentions) && newComment.mentions.length > 0 ? { mentions: newComment.mentions } : {}),
+        ...(newComment.linkPreview ? { linkPreview: newComment.linkPreview } : {}),
       });
 
       // Nhận Friendly Nudge từ server cho bình luận
@@ -2264,6 +2322,11 @@ export default function App() {
             onToggleSave={handleToggleSavePost}
             onViewPost={handleViewPost}
             onOpenGroup={handleOpenGroupFromFeed}
+            feedSort={feedSort}
+            onChangeFeedSort={handleChangeFeedSort}
+            hasMorePosts={feedHasMore}
+            isLoadingMorePosts={isLoadingMorePosts}
+            onLoadMorePosts={handleLoadMorePosts}
           />
         )}
 

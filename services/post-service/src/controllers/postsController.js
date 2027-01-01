@@ -5,6 +5,14 @@ import { harmonizeModeration } from '../../../../backend/src/utils/moderationHar
 import { formatImageModerationForViewer } from '../../../../backend/src/services/imageModerationResponse.js';
 import { getModerationNoticeText } from '../../../../backend/src/services/moderationNotificationText.js';
 import { normalizePostPrivacy } from '../../../../backend/src/repositories/postVisibility.js';
+import { extractMentionUsernames, fetchLinkPreview, formatPollForViewer, normalizeLinkPreview, normalizeMentions } from '../../../../backend/src/utils/postComposerExtras.js';
+import { canCommentOnPost, canViewEditHistory } from '../../../../backend/src/utils/postGroup2Policy.js';
+import {
+  buildPostContentFingerprint,
+  createPostGuardStore,
+  normalizeIdempotencyKey,
+  paginateAndRankPosts,
+} from '../../../../backend/src/utils/postGroup3Guards.js';
 
 async function getPostAudienceUserIds(postRepository, post) {
   const privacy = normalizePostPrivacy(post?.privacy);
@@ -77,6 +85,15 @@ export function mapPostToResponse(post, viewerId = null) {
       }
     } : {}),
     ...(Object.prototype.hasOwnProperty.call(post, 'privacy') ? { privacy: post.privacy || 'public' } : {}),
+    ...(post.feeling ? { feeling: post.feeling } : {}),
+    ...(post.location ? { location: post.location } : {}),
+    ...(Array.isArray(post.mentions) && post.mentions.length > 0 ? { mentions: post.mentions } : {}),
+    ...(post.poll ? { poll: formatPollForViewer(post.poll, viewerId) } : {}),
+    ...(post.link_preview ? { linkPreview: post.link_preview } : {}),
+    ...(post.scheduled_at ? { scheduledAt: post.scheduled_at } : {}),
+    ...(post.publish_status === 'scheduled' ? { publishStatus: 'scheduled' } : {}),
+    ...(post.comment_permission && post.comment_permission !== 'everyone' ? { commentPermission: post.comment_permission } : {}),
+    ...(Array.isArray(post.image_alt_texts) && post.image_alt_texts.length > 0 ? { imageAltTexts: post.image_alt_texts } : {}),
     imageModeration,
     createdAt: formatRelativeTime(post.created_at),
     createdAtIso: post.created_at,
@@ -149,6 +166,9 @@ export function mapPostToResponse(post, viewerId = null) {
       reactionCounts: c.reactionCounts || { like: 0, love: 0, haha: 0, wow: 0, sad: 0, angry: 0 },
       totalReactions: Number(c.totalReactions || 0),
       myReaction: c.myReaction || null,
+      ...(Array.isArray(c.mentions) && c.mentions.length > 0 ? { mentions: c.mentions } : {}),
+      ...((c.linkPreview || c.link_preview) ? { linkPreview: c.linkPreview || c.link_preview } : {}),
+      ...((c.isEdited || c.editedAt || c.edited_at) ? { isEdited: true, editedAt: c.editedAt || c.edited_at || null } : {}),
       time: formatRelativeTime(c.created_at),
       createdAt: c.created_at,
     })),
@@ -186,10 +206,69 @@ export function mapPostToResponse(post, viewerId = null) {
   };
 }
 
-export function createPostsController({ postService, postRepository, imageModerationClient }) {
+export function createPostsController({ postService, postRepository, imageModerationClient, guardStore = null, guardOptions = null }) {
+  const postGuards = guardStore || createPostGuardStore(guardOptions || undefined);
   return {
     async createPost(req, res, next) {
+      let idempotencyKey = null;
+      let acquiredIdempotency = false;
       try {
+        const rawKey = req.headers?.['idempotency-key'] ?? req.headers?.['Idempotency-Key'] ?? req.body?.idempotencyKey ?? null;
+        idempotencyKey = normalizeIdempotencyKey(rawKey);
+        const userId = req.user?.id ? String(req.user.id) : null;
+
+        if (userId && idempotencyKey) {
+          const idemState = postGuards.beginIdempotentRequest(userId, idempotencyKey);
+          if (idemState.state === 'in_flight') {
+            return res.status(409).json({
+              success: false,
+              message: 'Yêu cầu đăng bài này đang được xử lý, vui lòng chờ giây lát.',
+            });
+          }
+          if (idemState.state === 'replay' && idemState.response) {
+            res.setHeader?.('X-Idempotent-Replay', 'true');
+            return res.status(200).json({ ...idemState.response, idempotentReplay: true });
+          }
+          acquiredIdempotency = idemState.state === 'acquired';
+
+          if (typeof postRepository?.findIdempotencyRecord === 'function') {
+            const persisted = await postRepository.findIdempotencyRecord({ userId, key: idempotencyKey });
+            if (persisted) {
+              postGuards.completeIdempotentRequest(userId, idempotencyKey, persisted);
+              acquiredIdempotency = false;
+              res.setHeader?.('X-Idempotent-Replay', 'true');
+              return res.status(200).json({ ...persisted, idempotentReplay: true });
+            }
+          }
+        }
+
+        const fingerprint = buildPostContentFingerprint({
+          content: req.body?.content,
+          imageUrl: req.body?.imageUrl,
+          imageUrls: req.body?.imageUrls,
+          videoUrl: req.body?.videoUrl,
+          poll: req.body?.poll,
+        });
+
+        if (userId && !req.body?.forcePost) {
+          const guardCheck = postGuards.checkRateLimitAndDuplicate(userId, fingerprint);
+          if (!guardCheck.allowed) {
+            if (acquiredIdempotency) {
+              postGuards.releaseIdempotentRequest(userId, idempotencyKey);
+              acquiredIdempotency = false;
+            }
+            if (guardCheck.retryAfterSeconds) {
+              res.setHeader?.('Retry-After', String(guardCheck.retryAfterSeconds));
+            }
+            return res.status(guardCheck.statusCode || 429).json({
+              success: false,
+              reason: guardCheck.reason,
+              retryAfterSeconds: guardCheck.retryAfterSeconds,
+              message: guardCheck.message,
+            });
+          }
+        }
+
         const post = await postService.createPost({
           user: req.user,
           content: req.body?.content,
@@ -202,10 +281,22 @@ export function createPostsController({ postService, postRepository, imageModera
           videoHeight: req.body?.videoHeight,
           privacy: req.body?.privacy,
           forcePost: Boolean(req.body?.forcePost),
+          feeling: req.body?.feeling,
+          location: req.body?.location,
+          mentions: req.body?.mentions,
+          poll: req.body?.poll,
+          linkPreview: req.body?.linkPreview,
+          scheduledAt: req.body?.scheduledAt,
+          commentPermission: req.body?.commentPermission,
+          imageAltTexts: req.body?.imageAltTexts,
         });
 
         // Nhắc nhở nhẹ nhàng (Friendly Nudge) nếu người dùng gõ từ ngữ quá khích
         if (post?.nudge) {
+          if (acquiredIdempotency && userId) {
+            postGuards.releaseIdempotentRequest(userId, idempotencyKey);
+            acquiredIdempotency = false;
+          }
           return res.status(200).json({
             success: true,
             nudge: true,
@@ -217,7 +308,9 @@ export function createPostsController({ postService, postRepository, imageModera
 
         const mappedPost = mapPostToResponse(post, req.user?.id);
         const isHiddenPost = post.ai_status === 'hidden' || mappedPost.moderationStatus === 'hidden';
+        const isScheduledPost = post.publish_status === 'scheduled' || mappedPost.publishStatus === 'scheduled';
         if (!isHiddenPost
+          && !isScheduledPost
           && !['pending_review', 'rejected_hold'].includes(mappedPost.imageModeration?.status)
           && !['pending_review', 'rejected_hold'].includes(post.video_moderation_status)) {
           realtimeService.broadcast({
@@ -227,15 +320,38 @@ export function createPostsController({ postService, postRepository, imageModera
           });
         }
 
-        res.status(201).json({
+        const responsePayload = {
           success: true,
           message: isHiddenPost
             ? 'Bài viết đã được tạo nhưng bị ẩn do vi phạm tiêu chuẩn cộng đồng.'
-            : 'Đăng bài thành công',
+            : isScheduledPost
+              ? 'Đã hẹn giờ đăng bài thành công.'
+              : 'Đăng bài thành công',
           data: mappedPost,
           cooldown: post.cooldown || null,
-        });
+        };
+
+        if (userId) {
+          postGuards.recordSuccessfulPost(userId, fingerprint);
+          if (idempotencyKey) {
+            postGuards.completeIdempotentRequest(userId, idempotencyKey, responsePayload);
+            acquiredIdempotency = false;
+            if (typeof postRepository?.saveIdempotencyRecord === 'function') {
+              await postRepository.saveIdempotencyRecord({
+                userId,
+                key: idempotencyKey,
+                postId: post.id,
+                responsePayload,
+              });
+            }
+          }
+        }
+
+        res.status(201).json(responsePayload);
       } catch (error) {
+        if (acquiredIdempotency && req.user?.id && idempotencyKey) {
+          postGuards.releaseIdempotentRequest(String(req.user.id), idempotencyKey);
+        }
         if (error.cooldown) {
           return res.status(403).json({
             success: false,
@@ -276,6 +392,14 @@ export function createPostsController({ postService, postRepository, imageModera
           imageUrls: req.body?.imageUrls,
           privacy: req.body?.privacy,
           forcePost: Boolean(req.body?.forcePost),
+          feeling: req.body?.feeling,
+          location: req.body?.location,
+          mentions: req.body?.mentions,
+          poll: req.body?.poll,
+          linkPreview: req.body?.linkPreview,
+          scheduledAt: req.body?.scheduledAt,
+          commentPermission: req.body?.commentPermission,
+          imageAltTexts: req.body?.imageAltTexts,
         });
 
         if (post?.nudge) {
@@ -340,9 +464,22 @@ export function createPostsController({ postService, postRepository, imageModera
     async listPosts(req, res, next) {
       try {
         const posts = await postService.listVisiblePosts({ user: req.user });
-        res.json({
+        const hasPaginationOrSort = Boolean(req.query?.limit || req.query?.cursor || req.query?.sort);
+        if (!hasPaginationOrSort) {
+          return res.json({
+            success: true,
+            data: posts.map((post) => mapPostToResponse(post, req.user?.id)),
+          });
+        }
+        const { items, pagination } = paginateAndRankPosts(posts, {
+          sort: req.query?.sort || 'latest',
+          cursor: req.query?.cursor || null,
+          limit: req.query?.limit ? Number(req.query.limit) : null,
+        });
+        return res.json({
           success: true,
-          data: posts.map((post) => mapPostToResponse(post, req.user?.id)),
+          data: items.map((post) => mapPostToResponse(post, req.user?.id)),
+          pagination,
         });
       } catch (error) {
         next(error);
@@ -364,6 +501,36 @@ export function createPostsController({ postService, postRepository, imageModera
           } catch (e) {
             if (e.statusCode === 409) return res.status(409).json({ success: false, message: e.message });
             if (e.statusCode === 404) return res.status(404).json({ success: false, message: e.message });
+          }
+        }
+
+        // Kiểm soát ai được bình luận (comment_permission: everyone | friends | off)
+        if (targetPost && targetPost.comment_permission && targetPost.comment_permission !== 'everyone') {
+          let isFriendWithAuthor = false;
+          if (
+            targetPost.comment_permission === 'friends'
+            && req.user?.id
+            && String(req.user.id) !== String(targetPost.author_id)
+            && typeof postRepository?.findAcceptedFriendIds === 'function'
+          ) {
+            try {
+              const friendIds = await postRepository.findAcceptedFriendIds(targetPost.author_id);
+              isFriendWithAuthor = Array.isArray(friendIds) && friendIds.some((id) => String(id) === String(req.user.id));
+            } catch {
+              isFriendWithAuthor = false;
+            }
+          }
+          const commentGate = canCommentOnPost({
+            commentPermission: targetPost.comment_permission,
+            viewerId: req.user?.id,
+            authorId: targetPost.author_id,
+            isFriend: isFriendWithAuthor,
+          });
+          if (!commentGate.allowed) {
+            return res.status(commentGate.statusCode || 403).json({
+              success: false,
+              message: commentGate.message,
+            });
           }
         }
 
@@ -632,6 +799,21 @@ export function createPostsController({ postService, postRepository, imageModera
           }
         }
 
+        const normalizedCommentLinkPreview = normalizeLinkPreview(req.body?.linkPreview);
+        const extractedCommentMentionNames = extractMentionUsernames(normalizedContent);
+        const clientCommentMentions = normalizeMentions(req.body?.mentions);
+        const mentionUsernamesToResolve = Array.from(new Set([
+          ...extractedCommentMentionNames,
+          ...clientCommentMentions.map((m) => m.username.toLowerCase()).filter(Boolean),
+        ]));
+        let resolvedCommentMentions = clientCommentMentions;
+        if (mentionUsernamesToResolve.length > 0 && typeof postRepository?.resolveMentionedUsers === 'function') {
+          const fromDb = await postRepository.resolveMentionedUsers(mentionUsernamesToResolve);
+          if (fromDb.length > 0) {
+            resolvedCommentMentions = fromDb;
+          }
+        }
+
         const comment = await postRepository.createComment({
           postId,
           authorId: req.user.id,
@@ -644,6 +826,8 @@ export function createPostsController({ postService, postRepository, imageModera
           isHidden: harmonized.isHidden,
           isSoftHidden: harmonized.isSoftHidden,
           aiStatus: harmonized.aiStatus,
+          ...(resolvedCommentMentions.length > 0 ? { mentions: resolvedCommentMentions } : {}),
+          ...(normalizedCommentLinkPreview ? { linkPreview: normalizedCommentLinkPreview } : {}),
         });
 
         // Trừ điểm uy tín nếu bình luận vi phạm (Toxic, Hate Speech, NSFW...)
@@ -693,6 +877,8 @@ export function createPostsController({ postService, postRepository, imageModera
           reactionCounts: { like: 0, love: 0, haha: 0, wow: 0, sad: 0, angry: 0 },
           totalReactions: 0,
           myReaction: null,
+          ...(Array.isArray(comment.mentions) && comment.mentions.length > 0 ? { mentions: comment.mentions } : (resolvedCommentMentions.length > 0 ? { mentions: resolvedCommentMentions } : {})),
+          ...((comment.link_preview || normalizedCommentLinkPreview) ? { linkPreview: comment.link_preview || normalizedCommentLinkPreview } : {}),
           imageModeration: comment.image_moderation_status ? {
             status: comment.image_moderation_status,
             noticeText: getModerationNoticeText('comment', comment.image_moderation_status),
@@ -706,6 +892,23 @@ export function createPostsController({ postService, postRepository, imageModera
         };
 
         if (!harmonized.isHidden && !['pending_review', 'rejected_hold'].includes(commentData.imageModeration?.status)) {
+          if (postRepository.pool && resolvedCommentMentions.length > 0) {
+            const cleanPostId = Number(String(postId).replace(/\D/g, '')) || null;
+            const actorName = req.user.full_name || req.user.name || req.user.username || 'Một người bạn';
+            for (const m of resolvedCommentMentions) {
+              if (!m.userId || String(m.userId) === String(req.user.id)) continue;
+              try {
+                await postRepository.pool.query(
+                  `INSERT INTO notifications (recipient_id, actor_id, type, content, target_post_id)
+                   VALUES ($1, $2, 'mention', $3, $4)`,
+                  [m.userId, req.user.id, `${actorName} đã nhắc đến bạn trong một bình luận.`, cleanPostId]
+                );
+              } catch (mentionNotifErr) {
+                console.error('Lỗi gửi thông báo mention bình luận:', mentionNotifErr.message);
+              }
+            }
+          }
+
           realtimeService.broadcast({
             type: 'COMMENT_CREATED',
             postId: String(postId),
@@ -785,6 +988,18 @@ export function createPostsController({ postService, postRepository, imageModera
           });
         }
 
+        if (
+          normalizedContent !== String(existing.content || '').trim()
+          && typeof postRepository.recordCommentEditHistory === 'function'
+        ) {
+          await postRepository.recordCommentEditHistory({
+            commentId: existing.id,
+            postId: existing.post_id || postId,
+            editorId: req.user.id,
+            previousContent: existing.content || '',
+          });
+        }
+
         const updated = await postRepository.updateComment({
           postId,
           commentId,
@@ -842,6 +1057,8 @@ export function createPostsController({ postService, postRepository, imageModera
           aiLabel: updated.ai_label,
           ai_status: updated.ai_status,
           aiStatus: updated.ai_status,
+          isEdited: true,
+          editedAt: updated.edited_at || new Date().toISOString(),
           time: formatRelativeTime(updated.created_at),
           createdAt: updated.created_at,
         };
@@ -939,6 +1156,131 @@ export function createPostsController({ postService, postRepository, imageModera
           isPinned: Boolean(mapped.isPinned),
           pinnedAt: mapped.pinnedAt || null,
           message: mapped.isPinned ? 'Đã ghim bài viết lên đầu trang cá nhân' : 'Đã bỏ ghim bài viết khỏi trang cá nhân',
+          data: mapped,
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    async votePostPoll(req, res, next) {
+      try {
+        const { postId } = req.params;
+        const { optionId } = req.body || {};
+        const result = await postService.votePostPoll({
+          user: req.user,
+          postId,
+          optionId,
+        });
+        realtimeService.broadcast({
+          type: 'POST_POLL_UPDATED',
+          postId: result.postId,
+          poll: formatPollForViewer(result.rawPoll, null),
+        });
+        return res.status(200).json({
+          success: true,
+          data: {
+            postId: result.postId,
+            poll: result.poll,
+          },
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    async getLinkPreview(req, res, next) {
+      try {
+        const preview = await fetchLinkPreview(req.body?.url);
+        return res.status(200).json({
+          success: true,
+          data: preview,
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    async getPostEditHistory(req, res, next) {
+      try {
+        const data = await postService.getPostEditHistory({
+          user: req.user,
+          postId: req.params.postId,
+        });
+        return res.status(200).json({
+          success: true,
+          data,
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    async getCommentEditHistory(req, res, next) {
+      try {
+        const { postId, commentId } = req.params;
+        const comment = typeof postRepository?.findCommentById === 'function'
+          ? await postRepository.findCommentById(commentId)
+          : null;
+        const normalizedPostId = Number(String(postId).replace(/^post-/, ''));
+        if (!comment || (Number.isInteger(normalizedPostId) && Number(comment.post_id) !== normalizedPostId)) {
+          return res.status(404).json({ success: false, message: 'Không tìm thấy bình luận.' });
+        }
+        const access = canViewEditHistory({ viewer: req.user, authorId: comment.author_id });
+        if (!access.allowed) {
+          return res.status(access.statusCode || 403).json({
+            success: false,
+            message: access.message,
+          });
+        }
+        const rows = typeof postRepository.findCommentEditHistory === 'function'
+          ? await postRepository.findCommentEditHistory(comment.id)
+          : [];
+        const relatedReportCount = typeof postRepository.countRelatedReports === 'function'
+          ? await postRepository.countRelatedReports({ targetType: 'comment', targetId: comment.id })
+          : 0;
+        return res.status(200).json({
+          success: true,
+          data: {
+            commentId: String(comment.id),
+            postId: String(comment.post_id),
+            accessReason: access.reason,
+            hasRelatedReport: relatedReportCount > 0,
+            relatedReportCount,
+            current: {
+              content: comment.content,
+            },
+            history: rows.map((row) => ({
+              id: String(row.id),
+              versionNumber: Number(row.version_number || 1),
+              previousContent: row.previous_content,
+              editedAt: row.edited_at,
+              editorName: row.editor_name || null,
+              editorUsername: row.editor_username || null,
+            })),
+          },
+        });
+      } catch (error) {
+        next(error);
+      }
+    },
+
+    async updateCommentPermission(req, res, next) {
+      try {
+        const updated = await postService.updateCommentPermission({
+          user: req.user,
+          postId: req.params.postId,
+          commentPermission: req.body?.commentPermission,
+        });
+        const mapped = mapPostToResponse(updated, req.user?.id);
+        realtimeService.broadcast({
+          type: 'POST_COMMENT_PERMISSION_UPDATED',
+          postId: String(updated.id),
+          commentPermission: mapped.commentPermission || 'everyone',
+        });
+        return res.status(200).json({
+          success: true,
+          message: 'Đã cập nhật quyền bình luận bài viết',
           data: mapped,
         });
       } catch (error) {
