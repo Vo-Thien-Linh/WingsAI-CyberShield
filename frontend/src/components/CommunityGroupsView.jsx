@@ -60,6 +60,13 @@ function imageLabel(label) {
   return ({ SAFE: 'Ảnh có vẻ an toàn', SENSITIVE: 'Ảnh nhạy cảm', PENDING_REVIEW: 'Ảnh cần xem xét', VIOLATION: 'Ảnh vi phạm', safe: 'Ảnh có vẻ an toàn', sensitive: 'Ảnh nhạy cảm', pending_review: 'Ảnh cần xem xét', rejected: 'Ảnh vi phạm' })[label] || 'Ảnh chưa xác định';
 }
 
+function requiresPrivateGroupPostReview(post) {
+  return post.status === 'rejected'
+    || ['Violence', 'Hate Speech'].includes(post.aiLabel)
+    || post.imageModeration?.decision === 'rejected'
+    || (post.imageModeration?.decision === 'pending_review' && post.imageModeration?.confidenceLabel === 'Bạo lực');
+}
+
 function ModerationBadges({ post, className = 'mt-3' }) {
   const moderation = selectGroupModerationPreview(
     { label: post.aiLabel, confidence: post.aiConfidence, source: post.aiSource },
@@ -91,7 +98,7 @@ function GroupCard({ group, onOpen, onJoin, isJoining }) {
   const isMember = group.membershipStatus === 'active';
   const isPending = group.membershipStatus === 'pending';
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
+    <article className="wings-card-frame rounded-2xl border border-slate-200 bg-white p-5 transition hover:-translate-y-0.5 dark:border-slate-800 dark:bg-slate-900">
       <button onClick={() => onOpen(group.id)} className="w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
@@ -216,7 +223,7 @@ function GroupPost({ post, ownPost, onAppeal }) {
   const rejected = post.status === 'rejected';
   const blurImage = ['sensitive', 'rejected'].includes(post.imageModeration?.decision);
   return (
-    <article className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <article className="wings-card-frame rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-slate-100 text-sm font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-200">{(post.authorName || 'U').slice(0, 1).toUpperCase()}</div>
@@ -667,17 +674,19 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
     }
   };
 
-  const handleReviewGroupReport = async (reportId, decision) => {
+  const handleReviewGroupReport = async (reportId, decision, adminNotes = '') => {
     if (!selectedGroup) return;
     setBusy(true);
     setError('');
     try {
-      const response = await reviewCommunityGroupReport({ groupId: selectedGroup.id, reportId, decision });
+      const response = await reviewCommunityGroupReport({ groupId: selectedGroup.id, reportId, decision, adminNotes });
       const penalty = Number(response?.data?.authorTrustPenalty || 0);
       await loadGroup(selectedGroup.id);
-      setNotice(decision === 'resolved_violation'
-        ? `Đã xác nhận vi phạm và gỡ nội dung${penalty ? ` (trừ ${penalty} điểm uy tín tác giả)` : ''}.`
-        : 'Đã bỏ qua báo cáo.');
+      setNotice(decision === 'escalated'
+        ? 'Đã chuyển báo cáo lên Admin tổng. Yêu cầu và lý do đã được ghi nhận.'
+        : decision === 'resolved_violation'
+          ? `Đã xác nhận vi phạm và gỡ nội dung${penalty ? ` (trừ ${penalty} điểm uy tín tác giả)` : ''}.`
+          : 'Đã bỏ qua báo cáo.');
     } catch (requestError) {
       setError(requestError.message || 'Không thể xử lý báo cáo.');
     } finally {
@@ -708,6 +717,7 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
         postId: appealTargetPost.id,
         appealReason: appealData.appealReason,
       });
+      await loadGroup(selectedGroup.id);
       setNotice('Đã gửi đơn khiếu nại tới Quản trị viên hệ thống (Admin tổng) xem xét.');
     } catch (requestError) {
       setError(requestError.message || 'Không thể gửi kháng cáo.');
@@ -894,11 +904,15 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
     return groups;
   }, [groups, groupFilterTab, isOwnedGroup, isManagedGroup, isMemberOnlyGroup]);
   const approvedPosts = useMemo(() => posts.filter((p) => p.status === 'approved'), [posts]);
-  const visibleFeedPosts = useMemo(
-    () => posts.filter((p) => p.status === 'approved' || (p.status === 'rejected' && currentUser?.id && String(p.authorId) === String(currentUser.id))),
+  const rejectedOwnPosts = useMemo(
+    () => posts.filter((p) => currentUser?.id && String(p.authorId) === String(currentUser.id) && requiresPrivateGroupPostReview(p)),
     [posts, currentUser?.id]
   );
-  const pinnedPosts = useMemo(() => approvedPosts.filter((p) => Boolean(p.isPinned)), [approvedPosts]);
+  const visibleFeedPosts = useMemo(
+    () => posts.filter((p) => p.status === 'approved' && !(currentUser?.id && String(p.authorId) === String(currentUser.id) && requiresPrivateGroupPostReview(p))),
+    [posts, currentUser?.id]
+  );
+  const pinnedPosts = useMemo(() => visibleFeedPosts.filter((p) => Boolean(p.isPinned)), [visibleFeedPosts]);
   const filteredApprovedPosts = useMemo(() => {
     const q = inGroupPostSearch.trim().toLocaleLowerCase();
     if (!q) return visibleFeedPosts;
@@ -1101,6 +1115,11 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
                   <button onClick={() => setActivePanel('pinned')} className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold ${activePanel === 'pinned' ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
                     <Pin size={14} />Đáng chú ý <span className="ml-0.5 rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">{pinnedPosts.length}</span>
                   </button>
+                  {rejectedOwnPosts.length > 0 && (
+                    <button onClick={() => setActivePanel('my-rejected')} className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold ${activePanel === 'my-rejected' ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
+                      <AlertTriangle size={14} />Bài cần xem lại <span className="ml-0.5 rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">{rejectedOwnPosts.length}</span>
+                    </button>
+                  )}
                   {(selectedGroup.privacy !== 'private' || isMember || isReviewer) && (
                     <button onClick={() => setActivePanel('members')} className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold ${activePanel === 'members' ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
                       <UsersRound size={15} />Thành viên <span className="ml-0.5 rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">{members.length || selectedGroup.memberCount || 0}</span>
@@ -1110,9 +1129,14 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
                     <Info size={15} />Giới thiệu
                   </button>
                   {isReviewer && (
-                    <button onClick={() => setActivePanel('review')} className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold ${activePanel === 'review' ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
-                      <ShieldCheck size={15} />Chờ duyệt <span className="ml-1 rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">{reviewQueue.length + groupReports.filter((r) => r.status === 'pending').length}</span>
-                    </button>
+                    <>
+                      <button onClick={() => setActivePanel('review')} className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold ${activePanel === 'review' ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
+                        <ShieldCheck size={15} />Chờ duyệt bài <span className="ml-1 rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">{reviewQueue.length}</span>
+                      </button>
+                      <button onClick={() => setActivePanel('reports')} className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-sm font-semibold ${activePanel === 'reports' ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
+                        <AlertTriangle size={15} />Báo cáo nhóm <span className="ml-1 rounded-full bg-white/70 px-1.5 py-0.5 text-[10px] dark:bg-slate-800">{groupReports.filter((r) => r.status === 'pending').length}</span>
+                      </button>
+                    </>
                   )}
                   {isAdmin && (
                     <>
@@ -1138,11 +1162,12 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
                 )}
               </div>
 
-              {activePanel === 'review' && isReviewer ? (
+              {(activePanel === 'review' || activePanel === 'reports') && isReviewer ? (
                 <div className="space-y-4">
-                  <div className="rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm leading-6 text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100"><ShieldCheck className="mr-2 inline" size={16} />Khi xử lý bài có nhãn vi phạm: người đăng bị trừ điểm theo nhãn; nếu bạn duyệt bài của thành viên, điểm kiểm duyệt riêng của bạn cũng giảm tương ứng. Từ chối bài không trừ điểm kiểm duyệt; bài do chính bạn đăng chỉ ảnh hưởng điểm người đăng.</div>
-                  {reviewQueue.length === 0 ? <p className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700">Không có bài viết đang chờ duyệt.</p> : reviewQueue.map((post) => (
-                    <article key={post.id} className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                  {activePanel === 'review' && <>
+                    <div className="rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm leading-6 text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100"><ShieldCheck className="mr-2 inline" size={16} />Khi xử lý bài có nhãn vi phạm: người đăng bị trừ điểm theo nhãn; nếu bạn duyệt bài của thành viên, điểm kiểm duyệt riêng của bạn cũng giảm tương ứng. Từ chối bài không trừ điểm kiểm duyệt; bài do chính bạn đăng chỉ ảnh hưởng điểm người đăng.</div>
+                    {reviewQueue.length === 0 ? <p className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700">Không có bài viết đang chờ duyệt.</p> : reviewQueue.map((post) => (
+                    <article key={post.id} className="wings-card-frame rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div><p className="text-sm font-bold text-slate-900 dark:text-white">{post.authorName || 'Thành viên'}</p><p className="mt-1 text-xs text-slate-500">{displayDate(post.createdAt)}</p></div>
                         <ModerationBadges post={post} className="mt-0" />
@@ -1154,26 +1179,45 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
                         <button disabled={busy} onClick={() => handleReviewPost(post.id, 'approved')} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"><Check size={14} />Duyệt bài</button>
                       </div>
                     </article>
-                  ))}
+                    ))}
+                  </>}
 
-                  <div className="pt-4 border-t border-slate-200 dark:border-slate-800">
-                    <h3 className="mb-3 text-sm font-bold text-slate-900 dark:text-white">Báo cáo vi phạm trong nhóm ({groupReports.filter((r) => r.status === 'pending').length})</h3>
-                    {groupReports.filter((r) => r.status === 'pending').length === 0 ? (
-                      <p className="rounded-2xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500 dark:border-slate-800">Không có báo cáo đang chờ xử lý.</p>
-                    ) : groupReports.filter((r) => r.status === 'pending').map((report) => (
+                  {activePanel === 'reports' && <>
+                  <div className="rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-sm leading-6 text-blue-900 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100">
+                    Báo cáo thành viên gửi về nội dung trong nhóm được quản trị viên nhóm xem xét trước. Nếu vụ việc cần cấp hệ thống quyết định, chọn <strong>Chuyển Admin tổng</strong> và ghi lý do.
+                  </div>
+                  <div className="pt-1">
+                    <h3 className="mb-3 text-sm font-bold text-slate-900 dark:text-white">Báo cáo vi phạm trong nhóm ({groupReports.filter((r) => r.status === 'pending').length} chờ xử lý · {groupReports.filter((r) => r.status === 'escalated').length} đã chuyển Admin tổng)</h3>
+                    {groupReports.length === 0 ? (
+                      <p className="rounded-2xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500 dark:border-slate-800">Chưa có báo cáo vi phạm trong nhóm.</p>
+                    ) : groupReports.map((report) => (
                       <article key={report.id} className="mb-3 rounded-2xl border border-rose-200 bg-white p-4 dark:border-rose-900/50 dark:bg-slate-900">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-xs font-bold text-rose-700 dark:text-rose-300">
                             {report.targetType === 'comment' ? 'Báo cáo bình luận' : 'Báo cáo bài viết'} · Lý do: {report.reason}
                           </span>
-                          <span className="text-[11px] text-slate-500">Người báo cáo: {report.reporterName}</span>
+                          <span className="text-[11px] text-slate-500">Người báo cáo: {report.reporterName} · {report.status === 'escalated' ? 'Đã chuyển Admin tổng' : report.status === 'pending' ? 'Đang chờ xử lý' : report.status === 'resolved_violation' ? 'Admin tổng xác nhận vi phạm' : 'Đã bác bỏ báo cáo'}</span>
                         </div>
                         <p className="mt-2 rounded-xl bg-slate-50 p-3 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200">{report.targetContent || '[Hình ảnh]'}</p>
                         {report.details && <p className="mt-2 text-xs text-slate-500">Chi tiết: {report.details}</p>}
-                        <div className="mt-3 flex justify-end gap-2">
-                          <button disabled={busy} onClick={() => handleReviewGroupReport(report.id, 'dismissed')} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Bỏ qua</button>
-                          <button disabled={busy} onClick={() => handleReviewGroupReport(report.id, 'resolved_violation')} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700">Xác nhận vi phạm</button>
-                        </div>
+                        {report.status === 'escalated' ? (
+                          <p className="mt-3 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800 dark:bg-blue-950/40 dark:text-blue-200">
+                            Đã chuyển bởi {report.escalatedByName || 'quản trị viên nhóm'}{report.escalatedAt ? ` · ${displayDate(report.escalatedAt)}` : ''}. Lý do: {report.escalationNote || report.adminNotes || 'Không có ghi chú'}{report.systemAdminNotes ? ` · Kết luận Admin tổng: ${report.systemAdminNotes}` : ' · Đang chờ Admin tổng xem xét'}
+                          </p>
+                        ) : report.status === 'pending' ? (
+                          <div className="mt-3 flex flex-wrap justify-end gap-2">
+                            <button disabled={busy} onClick={() => handleReviewGroupReport(report.id, 'dismissed')} className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50">Bỏ qua</button>
+                            <button disabled={busy} onClick={() => handleReviewGroupReport(report.id, 'resolved_violation')} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700">Xác nhận vi phạm</button>
+                            <button disabled={busy} onClick={() => {
+                              const note = window.prompt('Ghi lý do cần Admin tổng xử lý báo cáo này:');
+                              if (note?.trim()) handleReviewGroupReport(report.id, 'escalated', note.trim());
+                            }} className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-200">Chuyển Admin tổng</button>
+                          </div>
+                        ) : (
+                          <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                            Đã chuyển bởi {report.escalatedByName || 'quản trị viên nhóm'}{report.escalatedAt ? ` · ${displayDate(report.escalatedAt)}` : ''}. Lý do: {report.escalationNote || '—'} · Kết luận Admin tổng: {report.systemAdminNotes || 'Đã xử lý'}
+                          </p>
+                        )}
                       </article>
                     ))}
                   </div>
@@ -1183,11 +1227,12 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
                       Các đơn khiếu nại bài viết vi phạm được chuyển trực tiếp lên <strong>Quản trị viên hệ thống (Admin tổng)</strong> tại Khu vực kiểm duyệt để đảm bảo tính khách quan.
                     </p>
                   </div>
+                  </>}
                 </div>
               ) : activePanel === 'requests' && isAdmin ? (
                 <div className="space-y-3">
                   {memberRequests.length === 0 ? <p className="rounded-2xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700">Không có yêu cầu tham gia.</p> : memberRequests.map((member) => (
-                    <article key={member.id} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                    <article key={member.id} className="wings-card-frame flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
                       <button
                         type="button"
                         onClick={() => onOpenProfile?.({ id: member.id, name: member.name, username: member.username, avatar: member.avatar })}
@@ -1323,7 +1368,7 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
                   </div>
                 </div>
               ) : activePanel === 'settings' && isAdmin ? (
-                <form onSubmit={handleSaveGroupSettings} className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                  <form onSubmit={handleSaveGroupSettings} className="wings-card-frame space-y-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
                   <div>
                     <h3 className="text-base font-bold text-slate-900 dark:text-white">Cài đặt & Chỉnh sửa thông tin nhóm</h3>
                     <p className="mt-1 text-xs text-slate-500">Cập nhật tên nhóm, mô tả, nội quy, quyền riêng tư và chế độ kiểm duyệt AI.</p>
@@ -1403,6 +1448,27 @@ export default function CommunityGroupsView({ currentUser, onRequireAuth, onOpen
                     </button>
                   </div>
                 </form>
+              ) : activePanel === 'my-rejected' ? (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                    Các mục này chỉ hiển thị riêng với bạn, không nằm trong dòng thời gian của nhóm. Nếu hệ thống hoặc quản trị viên đánh giá nhầm, bạn có thể gửi khiếu nại để Admin tổng xem xét.
+                  </div>
+                  {rejectedOwnPosts.map((post) => (
+                    <article key={post.id} className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100"><AlertTriangle size={16} className="text-rose-600" />{post.status === 'rejected' ? 'Bài viết chưa được đăng trong nhóm' : 'Bài viết đang bị ẩn để xem xét'}</div>
+                        <span className="text-[11px] text-slate-500">{displayDate(post.createdAt)}</span>
+                      </div>
+                      <p className="mt-3 line-clamp-3 whitespace-pre-wrap break-words text-sm text-slate-700 dark:text-slate-300">{post.content || '[Bài viết có hình ảnh]'}</p>
+                      {post.imageUrl && <img src={post.imageUrl} alt="Ảnh trong bài viết đang chờ xem xét" loading="lazy" className="mt-3 max-h-40 rounded-lg object-contain" />}
+                      {(post.reviewNote || post.aiLabel) && <p className="mt-3 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">Lý do: {post.reviewNote || `Nội dung được gắn nhãn ${aiLabel(post.aiLabel)}.`}</p>}
+                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                        {post.appealStatus === 'pending' ? <span className="text-xs font-semibold text-amber-700 dark:text-amber-300">Đã gửi khiếu nại · Đang chờ Admin tổng xử lý</span> : post.appealStatus === 'rejected' ? <span className="text-xs text-slate-500">Khiếu nại trước đó đã bị từ chối</span> : <span className="text-xs text-slate-500">Chỉ bạn nhìn thấy mục này</span>}
+                        {post.appealStatus !== 'pending' && <button type="button" onClick={() => setAppealTargetPost(post)} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">Khiếu nại quyết định</button>}
+                      </div>
+                    </article>
+                  ))}
+                </div>
               ) : activePanel === 'pinned' ? (
                 <div className="space-y-4">
                   {pinnedPosts.length === 0 ? (

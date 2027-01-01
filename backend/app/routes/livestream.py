@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session
 from typing import Optional, List, Dict, Set
 from datetime import datetime
 import json
+import asyncio
 
 from ..database import get_db, SessionLocal
 from ..models.user import User
@@ -242,6 +243,7 @@ def post_live_comment(
         is_blocked=comment.is_blocked,
         toxic_score=comment.toxic_score,
         violation_reason=comment.violation_reason,
+        moderation_label=getattr(comment, 'moderation_label', None),
         created_at=comment.created_at
     )
 
@@ -348,7 +350,7 @@ async def livestream_websocket(websocket: WebSocket, session_id: int, user_id: s
             # 2. Luồng bình luận Realtime có phân tích độc hại
             elif event_type == "LIVE_CHAT":
                 content = data.get("content", "")
-                is_blocked, score, reason = LiveStreamService.analyze_content(content)
+                is_blocked, score, reason, label = await asyncio.to_thread(LiveStreamService.analyze_content_with_label, content)
                 if is_blocked:
                     # Gửi cảnh báo riêng cho người gửi (Friendly Nudge)
                     await websocket.send_json({
@@ -356,8 +358,9 @@ async def livestream_websocket(websocket: WebSocket, session_id: int, user_id: s
                         "status": "BLOCKED",
                         "content": content,
                         "toxic_score": score,
+                        "label": label,
                         "reason": reason,
-                        "message": f"Bình luận bị chặn vì: {reason}. Hãy giữ gìn văn hóa ứng xử trực tuyến!"
+                        "message": "Bình luận của bạn đã bị chặn do vi phạm tiêu chuẩn cộng đồng."
                     })
                 else:
                     # Phát tán bình luận an toàn tới toàn bộ khán giả

@@ -1,5 +1,14 @@
 import { getModerationNoticeText } from './moderationNoticeLogic.js';
 
+export function hasNonNormalModerationLabel(post) {
+  const labels = [
+    post?.aiStatus?.label ?? post?.ai_label ?? post?.aiLabel,
+    post?.image_label ?? post?.imageLabel,
+  ];
+  const neutralLabels = new Set(['normal', 'no text', 'clean', 'safe']);
+  return labels.some((label) => typeof label === 'string' && label.trim() !== '' && !neutralLabels.has(label.trim().toLowerCase()));
+}
+
 export function getImageReviewNotice(status, contentType = 'post', canAppeal = false) {
   return {
     visible: ['rejected_admin', 'appeal_pending', 'pending_review', 'rejected_hold'].includes(status),

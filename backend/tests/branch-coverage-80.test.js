@@ -145,14 +145,16 @@ describe('Branch Coverage 80% Boost — Moderation & User Repositories (Unit)', 
       },
     ];
 
-    const pool = makeMockPool(async () => ({ rows }));
+    const pool = makeMockPool(async (sql) => (
+      String(sql || '').includes('community_group_reports') ? { rows: [] } : { rows }
+    ));
     const repo = createReportRepository({ pool });
     const list = await repo.findAllReports();
     expect(list).toHaveLength(6);
-    expect(list[0].imageLabel).toBe('Violence');
-    expect(list[1].targetAuthor.name).toBe('Người gửi tin nhắn');
-    expect(list[4].imageLabel).toBe('NSFW');
-    expect(list[5].imageLabel).toBe('Clean');
+    expect(list.find((r) => r.id === '1')?.imageLabel).toBe('Violence');
+    expect(list.find((r) => r.id === '2')?.targetAuthor?.name).toBe('Người gửi tin nhắn');
+    expect(list.find((r) => r.id === '5')?.imageLabel).toBe('NSFW');
+    expect(list.find((r) => r.id === '6')?.imageLabel).toBe('Clean');
 
     // DB error fallback + no-pool fallback
     const errRepo = createReportRepository({ pool: makeMockPool(async () => { throw new Error('db fail'); }) });

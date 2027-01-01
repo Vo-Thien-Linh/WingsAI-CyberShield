@@ -5,7 +5,7 @@ import { authService as auth } from '../../src/services/authService';
 const token = (exp) => `header.${btoa(JSON.stringify({ exp }))}.signature`;
 const validToken = () => token(Math.floor(Date.now() / 1000) + 3600);
 const account = { id: 'u1', full_name: 'Nguyễn An', email: 'an@example.com', role: 'ADMIN', avatar_url: '/avatar.png' };
-const registration = { fullName: 'Nguyễn An', email: 'an@example.com', phone: '0912345678', password: 'Password123', confirmPassword: 'Password123' };
+const registration = { termsAccepted: true, fullName: 'Nguyễn An', email: 'an@example.com', phone: '0912345678', password: 'Password123', confirmPassword: 'Password123' };
 const response = (body, ok = true, status = 200) => ({ ok, status, text: async () => typeof body === 'string' ? body : JSON.stringify(body), json: async () => body });
 
 beforeEach(() => {

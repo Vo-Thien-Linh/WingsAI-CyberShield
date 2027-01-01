@@ -1,10 +1,58 @@
 import { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   X, Mail, Lock, Phone, User, Eye, EyeOff, ShieldAlert, 
   CheckCircle2, Sparkles, ArrowRight, ArrowLeft, Clock, Trash2,
   KeyRound, MailCheck, RefreshCw, ShieldCheck
 } from 'lucide-react';
 import { authService } from '../services/authService';
+
+function TermsDialog({ onClose }) {
+  const closeRef = useRef(null);
+  const contentRef = useRef(null);
+
+  useEffect(() => {
+    const previousFocus = document.activeElement;
+    closeRef.current?.focus();
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') onClose();
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        if (document.activeElement === closeRef.current) contentRef.current?.focus();
+        else closeRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('keydown', onKeyDown);
+      previousFocus?.focus();
+    };
+  }, [onClose]);
+
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+      <section role="dialog" aria-modal="true" aria-labelledby="wings-terms-title"
+        className="flex max-h-[85dvh] w-full max-w-lg flex-col rounded-2xl bg-white shadow-xl"
+        onClick={(event) => event.stopPropagation()}>
+        <header className="flex items-center justify-between border-b border-slate-200 p-4">
+          <h2 id="wings-terms-title" className="text-lg font-bold text-slate-900">Điều khoản sử dụng WINGS</h2>
+          <button ref={closeRef} type="button" onClick={onClose} aria-label="Đóng điều khoản" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"><X className="h-5 w-5" /></button>
+        </header>
+        <div ref={contentRef} className="overflow-y-auto p-5 text-sm leading-relaxed text-slate-700" tabIndex={0}>
+          <p className="mb-4 text-xs text-slate-500">Phiên bản 1.0</p>
+          <ol className="list-decimal space-y-3 pl-5">
+            <li><strong>Tài khoản.</strong> Cung cấp thông tin đăng ký chính xác, bảo vệ mật khẩu và chịu trách nhiệm về hoạt động trên tài khoản của bạn.</li>
+            <li><strong>Ứng xử.</strong> Tôn trọng người khác. Không đăng nội dung xúc phạm, đe dọa, quấy rối, kích động bạo lực hoặc xâm phạm quyền riêng tư.</li>
+            <li><strong>Nội dung.</strong> Chỉ chia sẻ nội dung bạn có quyền sử dụng. Bạn giữ quyền đối với nội dung của mình và cho phép WINGS lưu trữ, hiển thị nội dung để cung cấp các tính năng bạn chọn.</li>
+            <li><strong>Quyền riêng tư.</strong> Cài đặt quyền riêng tư giúp bạn kiểm soát đối tượng xem nội dung. Hệ thống sử dụng thông tin tài khoản để vận hành, xác thực và bảo vệ dịch vụ.</li>
+            <li><strong>Kiểm duyệt.</strong> WINGS có thể kiểm tra, hạn chế hoặc gỡ nội dung vi phạm và hạn chế tài khoản. Bạn có thể gửi khiếu nại qua chức năng kháng cáo khi có sẵn.</li>
+            <li><strong>Sử dụng dịch vụ.</strong> Không gây gián đoạn hệ thống, truy cập trái phép hoặc lạm dụng tính năng. Bạn có thể ngừng sử dụng tài khoản bất cứ lúc nào.</li>
+          </ol>
+        </div>
+      </section>
+    </div>, document.body
+  );
+}
 
 export default function AuthModal({ 
   isOpen, 
@@ -30,6 +78,8 @@ export default function AuthModal({
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
   const [showRegConfirmPassword, setShowRegConfirmPassword] = useState(false);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [showTerms, setShowTerms] = useState(false);
 
   // Email Verification States
   const [verifyEmailAddress, setVerifyEmailAddress] = useState('');
@@ -96,6 +146,8 @@ export default function AuthModal({
       setErrorMessage('');
       setSuccessMessage('');
       setSavedAccounts(authService.getSavedAccounts());
+      setTermsAccepted(false);
+      setShowTerms(false);
     }
   }, [isOpen, initialTab]);
 
@@ -162,6 +214,10 @@ export default function AuthModal({
   // Xử lý ĐĂNG KÝ
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
+    if (!termsAccepted) {
+      setErrorMessage('Vui lòng đồng ý điều khoản sử dụng trước khi đăng ký.');
+      return;
+    }
     setErrorMessage('');
     setSuccessMessage('');
     setIsLoading(true);
@@ -172,7 +228,8 @@ export default function AuthModal({
         email: regEmail,
         phone: regPhone,
         password: regPassword,
-        confirmPassword: regConfirmPassword
+        confirmPassword: regConfirmPassword,
+        termsAccepted
       });
 
       const emailToVerify = regEmail.trim();
@@ -387,7 +444,7 @@ export default function AuthModal({
                     : 'bg-amber-500/20 text-amber-200 border-amber-400/30 animate-pulse'
                 }`}>
                   <span className={`w-1.5 h-1.5 rounded-full ${isBackendReady ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-                  {isBackendReady ? 'AI & CSDL Sẵn sàng' : 'AI: Đang nạp...'}
+                  {isBackendReady ? 'Máy chủ sẵn sàng' : 'Máy chủ chưa sẵn sàng'}
                 </span>
               </div>
               <p className="text-xs text-blue-100 font-medium">social network • Nền tảng kết nối văn minh</p>
@@ -803,10 +860,19 @@ export default function AuthModal({
                 </div>
               </div>
 
+              <div className="flex items-start gap-2 text-sm text-slate-700">
+                <input id="accept-wings-terms" type="checkbox" checked={termsAccepted}
+                  onChange={(event) => setTermsAccepted(event.target.checked)}
+                  className="mt-1 h-4 w-4 shrink-0 accent-blue-600" />
+                <label htmlFor="accept-wings-terms">Tôi đồng ý với </label>
+                <button type="button" onClick={() => setShowTerms(true)} className="-ml-1 text-left font-semibold text-blue-700 underline">điều khoản sử dụng WINGS</button>
+              </div>
+              {showTerms && <TermsDialog onClose={() => setShowTerms(false)} />}
+
               {/* Nút Đăng ký */}
               <button
                 type="submit"
-                disabled={isLoading}
+                disabled={isLoading || !termsAccepted}
                 className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-xl shadow-md shadow-blue-500/20 transition duration-200 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 mt-2"
               >
                 {isLoading ? (

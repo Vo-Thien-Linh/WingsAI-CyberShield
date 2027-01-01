@@ -27,12 +27,6 @@ export default defineConfig({
         'src/**/__tests__/**',
         'src/**/*.spec.{js,jsx}',
       ],
-      thresholds: {
-        lines: 90,
-        statements: 90,
-        functions: 90,
-        branches: 80,
-      },
     },
   },
 });

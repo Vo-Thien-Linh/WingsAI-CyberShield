@@ -116,6 +116,7 @@ class AuthPage(BasePage, AuthLocators):
         self.type_text(self.REG_PHONE_INPUT, phone)
         self.type_text(self.REG_PASSWORD_INPUT, password)
         self.type_text(self.REG_CONFIRM_PASSWORD_INPUT, password)
+        self.click((By.ID, "accept-wings-terms"))
         self.click(self.REG_SUBMIT_BTN)
 
         self.wait_visible(self.OTP_HEADING)

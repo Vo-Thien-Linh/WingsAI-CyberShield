@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Image as ImageIcon, Save, Globe, Users, Lock } from 'lucide-react';
 import { uploadPostImage } from '../api/client';
@@ -10,6 +10,7 @@ import { normalizePostPrivacy, POST_PRIVACY_OPTIONS } from '../utils/postPrivacy
 export default function EditPostModal({ post, isOpen, onClose, onSave, hidePrivacy = false, uploadImageFn = null }) {
   const [content, setContent] = useState(post?.content || '');
   const [imageUrl, setImageUrl] = useState(post?.image || post?.image_url || post?.imageUrl || '');
+  const [extraImageUrls, setExtraImageUrls] = useState(() => Array.isArray(post?.imageUrls) ? post.imageUrls.slice(1) : []);
   const [imageCleanupToken, setImageCleanupToken] = useState(null);
   const [privacy, setPrivacy] = useState(post?.privacy || 'public');
   const [imagePreview, setImagePreview] = useState('');
@@ -18,17 +19,29 @@ export default function EditPostModal({ post, isOpen, onClose, onSave, hidePriva
   const [isSaving, setIsSaving] = useState(false);
   const [nudgeData, setNudgeData] = useState(null);
   const imageUploadIdRef = useRef(0);
+  const contentInputRef = useRef(null);
+  const returnToContentRef = useRef(false);
+
+  useLayoutEffect(() => {
+    if (nudgeData || !returnToContentRef.current) return;
+    returnToContentRef.current = false;
+    const input = contentInputRef.current;
+    if (!input) return;
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, [nudgeData]);
 
   if (!isOpen || !post) return null;
 
   const handleImageChange = async (event) => {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files || []);
+    const file = files[0];
     if (!file) return;
     event.target.value = '';
 
-    const validation = validateImageFile(file);
-    if (!validation.valid) {
-      setErrorMessage(validation.message);
+    const invalid = files.map((item) => validateImageFile(item)).find((result) => !result.valid);
+    if (files.length > 5 || invalid) {
+      setErrorMessage(invalid?.message || 'Mỗi bài viết được đính kèm tối đa 5 ảnh.');
       event.target.value = '';
       return;
     }
@@ -49,7 +62,13 @@ export default function EditPostModal({ post, isOpen, onClose, onSave, hidePriva
         nextUrl = uploadedUrl;
       }
       if (uploadId === imageUploadIdRef.current) {
+        const extraUrls = [];
+        if (!uploadImageFn) {
+          for (const extra of files.slice(1)) extraUrls.push(await uploadPostImage(extra));
+        }
+        if (uploadId !== imageUploadIdRef.current) return;
         setImageUrl(nextUrl);
+        setExtraImageUrls(extraUrls);
         setImageCleanupToken(nextToken);
       }
     } catch (error) {
@@ -80,6 +99,8 @@ export default function EditPostModal({ post, isOpen, onClose, onSave, hidePriva
       const result = await onSave({
         content: content.trim(),
         imageUrl: imageUrl || null,
+        ...(!uploadImageFn && (Array.isArray(post.imageUrls) || extraImageUrls.length)
+          ? { imageUrls: [imageUrl, ...extraImageUrls].filter(Boolean) } : {}),
         imageCleanupToken,
         privacy: normalizePostPrivacy(privacy),
         forcePost,
@@ -102,7 +123,8 @@ export default function EditPostModal({ post, isOpen, onClose, onSave, hidePriva
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 px-3 py-6" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 px-3 py-6"
+      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <form
         onSubmit={handleSubmit}
         onMouseDown={(event) => event.stopPropagation()}
@@ -117,6 +139,7 @@ export default function EditPostModal({ post, isOpen, onClose, onSave, hidePriva
 
         <div className="space-y-3 p-4">
           <textarea
+            ref={contentInputRef}
             value={content}
             onChange={(event) => setContent(event.target.value)}
             rows={5}
@@ -141,6 +164,7 @@ export default function EditPostModal({ post, isOpen, onClose, onSave, hidePriva
             <span>Chọn ảnh khác</span>
             <input
               type="file"
+              multiple={!uploadImageFn}
               accept="image/jpeg,image/png,image/webp,image/gif"
               onChange={handleImageChange}
               className="sr-only"
@@ -153,11 +177,24 @@ export default function EditPostModal({ post, isOpen, onClose, onSave, hidePriva
             onRemove={() => {
               imageUploadIdRef.current += 1;
               setIsUploadingImage(false);
-              setImageUrl('');
+              setImageUrl(extraImageUrls[0] || '');
+              setExtraImageUrls((urls) => urls.slice(1));
               setImageCleanupToken(null);
               setImagePreview('');
             }}
           />
+          {extraImageUrls.length > 0 && (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {extraImageUrls.map((url, index) => (
+                <div key={url} className="relative overflow-hidden rounded-lg bg-slate-100">
+                  <img src={url} alt={'Ảnh đính kèm ' + (index + 2)} className="h-24 w-full object-contain" />
+                  <button type="button" aria-label={'Xóa ảnh ' + (index + 2)}
+                    onClick={() => setExtraImageUrls((urls) => urls.filter((_, i) => i !== index))}
+                    className="absolute right-1 top-1 rounded bg-slate-900/75 px-2 py-1 text-xs text-white">Xóa</button>
+                </div>
+              ))}
+            </div>
+          )}
 
           {errorMessage && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
@@ -189,6 +226,7 @@ export default function EditPostModal({ post, isOpen, onClose, onSave, hidePriva
         contentSnippet={nudgeData?.contentSnippet}
         isSubmitting={isSaving}
         onEdit={() => {
+          returnToContentRef.current = true;
           setNudgeData(null);
         }}
         onConfirmForce={async () => {

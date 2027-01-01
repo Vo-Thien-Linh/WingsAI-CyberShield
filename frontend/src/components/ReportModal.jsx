@@ -11,11 +11,13 @@ export default function ReportModal({ isOpen, onClose, target, currentUser, onSu
   const [selectedReason, setSelectedReason] = useState('toxic');
   const [details, setDetails] = useState('');
   const [targetModality, setTargetModality] = useState('both'); // 'both' | 'text' | 'image'
+  const [reportTarget, setReportTarget] = useState('group_admin'); // 'group_admin' | 'system_admin'
   const [isSubmitted, setIsSubmitted] = useState(false);
 
   if (!isOpen || !target) return null;
 
   const isMessage = target.targetType === 'message';
+  const isGroupContent = Boolean(target.isGroupContent || target.groupId);
   const hasImage = Boolean(target.imageUrl || target.image);
   const detectedPiiTypes = isMessage ? detectSensitiveDataTypes(target.contentExcerpt || '') : [];
   // Tin nhắn luôn luôn được tự động làm mờ thông tin cá nhân nhạy cảm
@@ -75,7 +77,8 @@ export default function ReportModal({ isOpen, onClose, target, currentUser, onSu
       createdAt: 'Vừa xong',
       aiStatus: target.aiStatus || { label: 'Pending Review', confidence: 0.90 },
       isPrivacyProtected: isMessage,
-      piiMasked: isMessage && hasSensitiveData(target.contentExcerpt || '')
+      piiMasked: isMessage && hasSensitiveData(target.contentExcerpt || ''),
+      ...(isGroupContent ? { reportTarget } : {}),
     };
 
     onSubmitReport(reportData);
@@ -85,6 +88,7 @@ export default function ReportModal({ isOpen, onClose, target, currentUser, onSu
       setDetails('');
       setSelectedReason('toxic');
       setTargetModality('both');
+      setReportTarget('group_admin');
       onClose();
     }, 1500);
   };
@@ -109,24 +113,24 @@ export default function ReportModal({ isOpen, onClose, target, currentUser, onSu
       <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
         
         {/* Header */}
-        <div className="p-5 bg-gradient-to-r from-rose-900 via-rose-950 to-slate-900 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-rose-500/20 flex items-center justify-center text-rose-300 border border-rose-500/30">
+        <div className="flex items-center justify-between border-b border-slate-200 bg-white p-5 text-slate-900">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600">
               <ShieldAlert className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold flex items-center gap-2">
+              <h2 className="flex flex-wrap items-center gap-2 text-base font-bold">
                 <span>Báo cáo vi phạm tiêu chuẩn</span>
-                <span className={`text-[10px] px-2 py-0.5 rounded-full border ${badge.color}`}>
+                <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium text-slate-600">
                   {badge.label}
                 </span>
               </h2>
-              <p className="text-xs text-rose-200/80">Hệ thống gửi trực tiếp tới Ban Quản Trị để xử lý</p>
+              <p className="text-xs text-slate-500">Hệ thống gửi trực tiếp tới Ban Quản Trị để xử lý</p>
             </div>
           </div>
           <button 
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-xl hover:bg-white/10 transition cursor-pointer"
+            className="cursor-pointer rounded-xl p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="w-5 h-5" />
           </button>
@@ -214,6 +218,41 @@ export default function ReportModal({ isOpen, onClose, target, currentUser, onSu
                   </div>
                 )}
               </div>
+
+              {/* Chọn nơi tiếp nhận báo cáo đối với nội dung trong Nhóm */}
+              {isGroupContent && (
+                <div>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Gửi báo cáo tới:
+                  </label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setReportTarget('group_admin')}
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                        reportTarget === 'group_admin'
+                          ? 'bg-blue-50 border-blue-500 text-blue-900 ring-2 ring-blue-200 shadow-xs'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="text-xs font-bold">Ban quản trị nhóm</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">Xử lý vi phạm nội quy trong nhóm</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setReportTarget('system_admin')}
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                        reportTarget === 'system_admin'
+                          ? 'bg-rose-50 border-rose-500 text-rose-900 ring-2 ring-rose-200 shadow-xs'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="text-xs font-bold">Ban quản trị nền tảng</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">Vi phạm tiêu chuẩn cộng đồng hoặc báo cáo Ban quản trị nhóm</div>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Lựa chọn phạm vi báo cáo (khi có ảnh) */}
               {hasImage && (

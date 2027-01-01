@@ -37,6 +37,7 @@ class LiveCommentResponse(BaseModel):
     is_blocked: bool
     toxic_score: float
     violation_reason: Optional[str] = None
+    moderation_label: Optional[str] = None
     created_at: datetime
 
     class Config:

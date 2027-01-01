@@ -190,7 +190,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"full_name\": \"{{tempUserName}}\",\n  \"email\": \"{{tempUserEmail}}\",\n  \"phone\": \"{{tempUserPhone}}\",\n  \"password\": \"Password123\",\n  \"confirm_password\": \"Password123\"\n}",
+              "raw": "{\n  \"full_name\": \"{{tempUserName}}\",\n  \"email\": \"{{tempUserEmail}}\",\n  \"phone\": \"{{tempUserPhone}}\",\n  \"password\": \"Password123\",\n  \"confirm_password\": \"Password123\",\n  \"terms_accepted\": true\n}",
               "options": {
                 "raw": {
                   "language": "json"

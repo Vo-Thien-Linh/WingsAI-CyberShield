@@ -1,11 +1,17 @@
+import ZoomableImage from './ZoomableImage';
+import PostImageGallery from './PostImageGallery';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { 
-  MessageCircle, Share2, Bookmark, MoreHorizontal, ShieldCheck, Reply, 
+import {
+  MessageCircle, Share2, Bookmark, MoreHorizontal, ShieldCheck, Reply,
   CheckCircle2, Send, ThumbsUp, Flag, Scale, ShieldAlert, AlertCircle, Pencil, Trash2, ExternalLink,
-  Image as ImageIcon, X, Eye, EyeOff, Loader2, Sparkles, Timer, Lock, Globe, Users, UserX, Pin
+  Image as ImageIcon, X, Eye, EyeOff, Loader2, Sparkles, Timer, Lock, Globe, Users, UserX, Pin,
+  MapPin, CalendarClock, BarChart3, Link2, History, MessageSquareOff
 } from 'lucide-react';
-import { appealCommentModeration, appealPostModeration, sharePost, updateComment, updateCommentReaction, updatePostReaction, uploadPostImage, toggleSavePostApi, togglePinPostApi } from '../api/client';
+import { appealCommentModeration, appealPostModeration, sharePost, updateComment, updateCommentReaction, updatePostReaction, uploadPostImage, toggleSavePostApi, togglePinPostApi, votePostPoll, updatePostCommentPermission } from '../api/client';
+import { formatScheduledDateTime } from '../utils/postComposerExtras';
+import { canViewerOpenEditHistory } from '../utils/postGroup2Helpers';
+import EditHistoryModal from './EditHistoryModal';
 import {
   applyReactionCounts,
   applyReactionState,
@@ -19,7 +25,7 @@ import { DEFAULT_AVATAR } from '../constants/defaults';
 import { computeMeasuredPopoverPlacement } from '../utils/popoverLogic';
 import { canDeletePost, canEditPost, canPinPost, canReportPost, isHardHiddenViolationPost } from '../utils/postActionLogic';
 import { getModerationNoticeText, moderationViolationNotice } from '../utils/moderationNoticeLogic';
-import { canSubmitImageAppeal, shouldHideContentForViewer, shouldShowPostAiLabel } from '../utils/imageModerationReviewLogic';
+import { canSubmitImageAppeal, hasNonNormalModerationLabel, shouldHideContentForViewer, shouldShowPostAiLabel } from '../utils/imageModerationReviewLogic';
 import { shouldClosePostMenuForPointer } from '../utils/menuLogic';
 import EditPostModal from './EditPostModal';
 import { getPostPrivacyLabel, normalizePostPrivacy } from '../utils/postPrivacy';
@@ -92,17 +98,17 @@ function PortalPopover({ anchorRef, open, children, className = '', gap = 8, onR
   if (!open) return null;
 
   return createPortal(
-    <div 
-      ref={popoverRef} 
-      style={style} 
+    <div
+      ref={popoverRef}
+      style={style}
       className={`z-50 ${className}`}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
       {/* Cầu nối vô hình giúp con trỏ chuột di chuyển qua khoảng cách gap giữa nút và thanh cảm xúc mà không bị mất hover */}
-      <div 
+      <div
         className={`absolute inset-x-0 pointer-events-auto ${placement === 'bottom' ? '-top-3.5 h-4' : '-bottom-3.5 h-4'}`}
-        aria-hidden="true" 
+        aria-hidden="true"
       />
       {children}
     </div>,
@@ -111,10 +117,10 @@ function PortalPopover({ anchorRef, open, children, className = '', gap = 8, onR
 }
 
 
-export default function PostCard({ 
-  post, 
-  currentUser, 
-  onToggleLike, 
+export default function PostCard({
+  post,
+  currentUser,
+  onToggleLike,
   onAddComment,
   onOpenReportModal,
   onOpenAppealModal,
@@ -155,6 +161,11 @@ export default function PostCard({
   const [isSavingCommentEdit, setIsSavingCommentEdit] = useState(false);
   const [commentEditError, setCommentEditError] = useState('');
   const commentInputRef = useRef(null);
+  const modalCommentInputRef = useRef(null);
+  const replyInputRef = useRef(null);
+  const editCommentInputRef = useRef(null);
+  const focusCommentAfterNudgeRef = useRef(null);
+
 
   const handleReplyToComment = (targetComment) => {
     if (['pending_review', 'rejected_hold', 'rejected_admin', 'appeal_pending', 'rejected_final'].includes(targetComment.imageModeration?.status || targetComment.image_moderation_status)) return;
@@ -210,6 +221,17 @@ export default function PostCard({
   const commentFileInputRef = useRef(null);
   const commentSubmitLockRef = useRef(false);
   const [commentNudgeData, setCommentNudgeData] = useState(null);
+  useLayoutEffect(() => {
+    if (commentNudgeData || !focusCommentAfterNudgeRef.current) return;
+    const mode = focusCommentAfterNudgeRef.current;
+    focusCommentAfterNudgeRef.current = null;
+    const input = mode === 'edit' ? editCommentInputRef.current
+      : mode === 'reply' ? replyInputRef.current
+        : showCommentModal ? modalCommentInputRef.current : commentInputRef.current;
+    if (!input || input.disabled) return;
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, [commentNudgeData, showCommentModal]);
   const handleModerationAppeal = async () => {
     if (appealLockRef.current || !canSubmitImageAppeal(post.imageModeration?.status, appealSubmitting)) return;
     appealLockRef.current = true;
@@ -233,16 +255,18 @@ export default function PostCard({
     setCommentAppealError('');
     try {
       const result = await appealCommentModeration({ userId: currentUser?.id, postId: post.id, commentId: comment.id });
-      onUpdatePost?.(post.id, { commentModeration: {
-        id,
-        imageModeration: {
-          ...comment.imageModeration,
-          status: 'appeal_pending',
-          noticeType: 'appeal_pending',
-          noticeText: getModerationNoticeText('comment', 'appeal_pending'),
-          appealedAt: result.data?.appealedAt || new Date().toISOString(),
-        },
-      } });
+      onUpdatePost?.(post.id, {
+        commentModeration: {
+          id,
+          imageModeration: {
+            ...comment.imageModeration,
+            status: 'appeal_pending',
+            noticeType: 'appeal_pending',
+            noticeText: getModerationNoticeText('comment', 'appeal_pending'),
+            appealedAt: result.data?.appealedAt || new Date().toISOString(),
+          },
+        }
+      });
     } catch (error) {
       setCommentAppealError(error.message || 'Không thể gửi khiếu nại.');
     } finally {
@@ -264,7 +288,7 @@ export default function PostCard({
         }
         // 2. Thử tìm theo người gửi bình luận (actor)
         if (!target && targetActor) {
-          target = [...(post.comments || [])].reverse().find(c => 
+          target = [...(post.comments || [])].reverse().find(c =>
             (c.author?.id && (String(c.author.id) === String(targetActor.id) || String(c.author.id) === String(targetActor.userId))) ||
             (c.author?.name && targetActor?.name && c.author.name.trim().toLowerCase() === targetActor.name.trim().toLowerCase())
           );
@@ -336,6 +360,70 @@ export default function PostCard({
   const [saveToast, setSaveToast] = useState(false);
   const [isPinned, setIsPinned] = useState(Boolean(post.isPinned || post.is_pinned) && !isHardHiddenViolationPost(post));
   const [isPinning, setIsPinning] = useState(false);
+  const [localPoll, setLocalPoll] = useState(post.poll || null);
+  const [isVotingPoll, setIsVotingPoll] = useState(false);
+  const [pollError, setPollError] = useState('');
+  const [commentMentions, setCommentMentions] = useState([]);
+  const [replyMentions, setReplyMentions] = useState([]);
+  const [commentLinkPreview, setCommentLinkPreview] = useState(null);
+  const [replyLinkPreview, setReplyLinkPreview] = useState(null);
+  const [localCommentPermission, setLocalCommentPermission] = useState(post.commentPermission || 'everyone');
+  const [isUpdatingCommentPerm, setIsUpdatingCommentPerm] = useState(false);
+  const [editHistoryModalState, setEditHistoryModalState] = useState(null);
+
+  useEffect(() => {
+    setLocalCommentPermission(post.commentPermission || 'everyone');
+  }, [post.commentPermission]);
+
+  const handleChangeCommentPermission = async (nextPermission) => {
+    closePostMenu();
+    if (!currentUser?.id || isUpdatingCommentPerm) return;
+    const prevPerm = localCommentPermission;
+    setLocalCommentPermission(nextPermission);
+    setIsUpdatingCommentPerm(true);
+    try {
+      const res = await updatePostCommentPermission({
+        userId: currentUser.id,
+        postId: post.id,
+        commentPermission: nextPermission,
+      });
+      const updatedPerm = res?.data?.commentPermission || nextPermission;
+      setLocalCommentPermission(updatedPerm);
+      onUpdatePost?.({ ...post, commentPermission: updatedPerm });
+    } catch (err) {
+      setLocalCommentPermission(prevPerm);
+      setPostError(err?.message || 'Không thể cập nhật quyền bình luận');
+    } finally {
+      setIsUpdatingCommentPerm(false);
+    }
+  };
+
+  useEffect(() => {
+    setLocalPoll(post.poll || null);
+  }, [post.poll]);
+
+  const handleVotePoll = async (optionId) => {
+    if (!currentUser?.id) {
+      if (onRequireLogin) onRequireLogin();
+      else if (onRequireAuth) onRequireAuth('Vui lòng đăng nhập để bình chọn khảo sát');
+      return;
+    }
+    if (isVotingPoll || !localPoll || localPoll.isExpired) return;
+    setPollError('');
+    setIsVotingPoll(true);
+    try {
+      const res = await votePostPoll({ userId: currentUser.id, postId: post.id, optionId });
+      const updatedPoll = res?.data?.poll || null;
+      if (updatedPoll) {
+        setLocalPoll(updatedPoll);
+        onUpdatePost?.({ ...post, poll: updatedPoll });
+      }
+    } catch (err) {
+      setPollError(err?.message || 'Không thể bình chọn khảo sát');
+    } finally {
+      setIsVotingPoll(false);
+    }
+  };
 
   useEffect(() => {
     setIsSaved(Boolean(post.isSaved));
@@ -431,6 +519,17 @@ export default function PostCard({
   const [isReactionsModalOpen, setIsReactionsModalOpen] = useState(false);
   const longPressTimerRef = useRef(null);
   const isLongPressingRef = useRef(false);
+  const suppressNextReactionClickRef = useRef(false);
+  const suppressClickTimerRef = useRef(null);
+
+  const markNextReactionClickSuppressed = () => {
+    suppressNextReactionClickRef.current = true;
+    if (suppressClickTimerRef.current) clearTimeout(suppressClickTimerRef.current);
+    suppressClickTimerRef.current = setTimeout(() => {
+      suppressNextReactionClickRef.current = false;
+      suppressClickTimerRef.current = null;
+    }, 400);
+  };
 
   const [localShowPostMenu, setLocalShowPostMenu] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -464,10 +563,11 @@ export default function PostCard({
     }, delay);
   }, []);
 
-  // Xử lý nhấn giữ (Long press) mở bảng chọn cảm xúc & kéo chọn
+  // Xử lý nhấn giữ (Long press) mở bảng chọn cảm xúc & kéo chọn; chống double-fire giữa mouseUp/touchEnd và onClick
   const handleReactionButtonMouseDown = (e) => {
     if (e.button !== 0) return;
     isLongPressingRef.current = false;
+    suppressNextReactionClickRef.current = false;
     longPressTimerRef.current = setTimeout(() => {
       isLongPressingRef.current = true;
       setShowReactionPicker(true);
@@ -477,7 +577,9 @@ export default function PostCard({
   const handleReactionButtonMouseUp = () => {
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
     }
+    markNextReactionClickSuppressed();
     if (!isLongPressingRef.current) {
       if (hoveredReactionId) {
         handleSelectReaction(hoveredReactionId);
@@ -485,18 +587,17 @@ export default function PostCard({
       } else {
         handleSelectReaction(currentReaction || 'like');
       }
-    } else {
-      if (hoveredReactionId) {
-        handleSelectReaction(hoveredReactionId);
-        setHoveredReactionId(null);
-        setShowReactionPicker(false);
-      }
+    } else if (hoveredReactionId) {
+      handleSelectReaction(hoveredReactionId);
+      setHoveredReactionId(null);
+      setShowReactionPicker(false);
     }
     isLongPressingRef.current = false;
   };
 
   const handleReactionTouchStart = () => {
     isLongPressingRef.current = false;
+    suppressNextReactionClickRef.current = false;
     longPressTimerRef.current = setTimeout(() => {
       isLongPressingRef.current = true;
       setShowReactionPicker(true);
@@ -506,7 +607,9 @@ export default function PostCard({
   const handleReactionTouchEnd = () => {
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
     }
+    markNextReactionClickSuppressed();
     if (isLongPressingRef.current && hoveredReactionId) {
       handleSelectReaction(hoveredReactionId);
       setHoveredReactionId(null);
@@ -524,6 +627,9 @@ export default function PostCard({
       }
       if (longPressTimerRef.current) {
         clearTimeout(longPressTimerRef.current);
+      }
+      if (suppressClickTimerRef.current) {
+        clearTimeout(suppressClickTimerRef.current);
       }
     };
   }, []);
@@ -703,6 +809,10 @@ export default function PostCard({
       }
     }
 
+    const activeMentions = (mode === 'reply' ? replyMentions : commentMentions)
+      .filter((m) => m?.username && trimmedText.toLowerCase().includes(`@${m.username.toLowerCase()}`));
+    const activeLinkPreview = mode === 'reply' ? replyLinkPreview : commentLinkPreview;
+
     const commentPayload = {
       id: `cmt-${Date.now()}`,
       parentId: parentId || null,
@@ -714,6 +824,8 @@ export default function PostCard({
       },
       content: trimmedText,
       image: uploadedUrl,
+      ...(activeMentions.length > 0 ? { mentions: activeMentions } : {}),
+      ...(activeLinkPreview ? { linkPreview: activeLinkPreview } : {}),
       time: "Vừa xong",
       createdAt: new Date().toISOString(),
       likes: 0
@@ -765,6 +877,8 @@ export default function PostCard({
       forceComment,
       onSuccess: () => {
         setCommentText('');
+        setCommentMentions([]);
+        setCommentLinkPreview(null);
         handleRemoveCommentImage();
       },
     });
@@ -782,6 +896,8 @@ export default function PostCard({
       forceComment,
       onSuccess: () => {
         setReplyText('');
+        setReplyMentions([]);
+        setReplyLinkPreview(null);
         setReplyingTo(null);
         handleRemoveReplyImage();
       },
@@ -867,9 +983,9 @@ export default function PostCard({
     onSharePost?.(result?.data);
   };
 
-  const handleSaveEdit = async ({ content, imageUrl, privacy, forcePost }) => {
+  const handleSaveEdit = async ({ content, imageUrl, imageUrls, privacy, forcePost }) => {
     setPostError('');
-    const updatedPost = await onEditPost(post.id, { content, imageUrl, privacy, forcePost });
+    const updatedPost = await onEditPost(post.id, { content, imageUrl, ...(imageUrls ? { imageUrls } : {}), privacy, forcePost });
     if (!updatedPost?.nudge) {
       setShowEditModal(false);
     }
@@ -892,14 +1008,14 @@ export default function PostCard({
   const getAiBadgeColor = (label) => {
     switch (label) {
       case 'Normal':
-        return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+        return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800';
       case 'Toxic':
-        return 'bg-amber-50 text-amber-700 border-amber-200';
+        return 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800';
       case 'Violence':
       case 'Hate Speech':
-        return 'bg-rose-50 text-rose-700 border-rose-200';
+        return 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800';
       default:
-        return 'bg-slate-50 text-slate-700 border-slate-200';
+        return 'bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
     }
   };
 
@@ -940,8 +1056,8 @@ export default function PostCard({
   const canViewHiddenPost = isAuthor || currentUser?.role === 'admin' || currentUser?.role === 'moderator';
   if (post.ai_status === 'hidden' && !canViewHiddenPost) {
     return (
-      <div 
-        id={`post-${post.id}`} 
+      <div
+        id={`post-${post.id}`}
         className="bg-white dark:bg-slate-900 rounded-2xl border border-rose-200 dark:border-rose-900/40 p-6 mb-5 text-center shadow-xs"
       >
         <div className="w-12 h-12 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-500 flex items-center justify-center mx-auto mb-3">
@@ -976,13 +1092,12 @@ export default function PostCard({
   };
 
   return (
-    <div 
+    <div
       id={inCommentModal ? undefined : `post-${post.id}`}
       className={inCommentModal
         ? 'bg-white dark:bg-slate-900 overflow-hidden'
-        : `bg-white dark:bg-slate-900 rounded-2xl border mb-5 overflow-hidden shadow-xs hover:border-slate-300/80 dark:hover:border-slate-700 transition-all duration-300 ${
-            post.ai_status === 'hidden' ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200/80 dark:border-slate-800'
-          }`}
+        : `wings-card-frame bg-white dark:bg-slate-900 rounded-2xl border mb-5 overflow-hidden shadow-xs hover:border-slate-300/80 dark:hover:border-slate-700 transition-all duration-300 ${post.ai_status === 'hidden' ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200/80 dark:border-slate-800'
+        }`}
     >
       {/* Banner cảnh báo bài viết bị ẩn cứng */}
       {showPinnedBadge && isPinned && !isHardHiddenViolationPost(post) && (
@@ -1012,7 +1127,7 @@ export default function PostCard({
               <div className="text-[11px] text-rose-700/80">Bài viết chỉ hiển thị với riêng bạn. {isAuthor ? 'Bạn có thể gửi kháng cáo để được xem xét lại.' : ''}</div>
             </div>
           </div>
-          {isAuthor && (
+          {isAuthor && hasNonNormalModerationLabel(post) && (
             <button
               type="button"
               onClick={() => onOpenAppealModal && onOpenAppealModal({
@@ -1031,7 +1146,7 @@ export default function PostCard({
           )}
         </div>
       )}
-      
+
       {/* Toast thông báo đã sao chép link */}
       {copiedToast && (
         <div className="bg-slate-900 text-white text-xs py-1.5 px-3 text-center transition-all animate-fade-in font-medium">
@@ -1050,16 +1165,16 @@ export default function PostCard({
 
       <div className="p-4 sm:p-5 flex items-center justify-between pb-3">
         <div className="flex items-center gap-3">
-          <img 
-            src={post.author?.avatar || DEFAULT_AVATAR} 
-            alt={post.author?.name || 'Tác giả'} 
+          <img
+            src={post.author?.avatar || DEFAULT_AVATAR}
+            alt={post.author?.name || 'Tác giả'}
             onError={(e) => { e.currentTarget.src = DEFAULT_AVATAR; }}
             onClick={() => onOpenProfile && onOpenProfile(post.author)}
             className="w-11 h-11 rounded-full object-cover ring-2 ring-slate-100 dark:ring-slate-750 cursor-pointer hover:ring-2 hover:ring-blue-400 dark:hover:ring-blue-500 transition shrink-0"
           />
           <div>
-            <div className="flex items-center gap-1.5">
-              <h3 
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <h3
                 onClick={() => onOpenProfile && onOpenProfile(post.author)}
                 className="text-sm font-bold text-slate-900 hover:text-blue-600 cursor-pointer transition"
               >
@@ -1068,21 +1183,54 @@ export default function PostCard({
               {(post.author?.isVerified || post.author?.is_verified) && (
                 <VerifiedBadge size="sm" />
               )}
+              {post.feeling && (
+                <span className="text-xs font-normal text-slate-600">
+                  — {post.feeling}
+                </span>
+              )}
+              {post.location && (
+                <span className="inline-flex items-center gap-0.5 text-xs font-medium text-emerald-700">
+                  <span>tại</span>
+                  <MapPin className="w-3 h-3 shrink-0" />
+                  <span>{post.location}</span>
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-1.5 sm:gap-2 text-xs text-slate-400 flex-wrap">
+              {post.publishStatus === 'scheduled' && post.scheduledAt && (
+                <>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 border border-violet-200 px-2 py-0.5 text-[11px] font-semibold text-violet-700">
+                    <CalendarClock className="w-3 h-3" />
+                    <span>Hẹn đăng: {formatScheduledDateTime(post.scheduledAt)}</span>
+                  </span>
+                  <span>•</span>
+                </>
+              )}
               {post.author?.username && <span>@{post.author.username}</span>}
               {post.author?.username && <span>•</span>}
               <span>{formatRelativeTime(post.createdAt || post.created_at)}</span>
               {post.isEdited && (
                 <>
                   <span>•</span>
-                  <span>Đã chỉnh sửa</span>
+                  {canViewerOpenEditHistory(currentUser, post.author?.id) ? (
+                    <button
+                      type="button"
+                      onClick={() => setEditHistoryModalState({ targetType: 'post', postId: post.id })}
+                      className="inline-flex items-center gap-1 text-blue-600 hover:underline font-medium cursor-pointer"
+                      title="Xem lịch sử chỉnh sửa (chỉ tác giả và người xử lý báo cáo)"
+                    >
+                      <History className="w-3 h-3" />
+                      <span>Đã chỉnh sửa</span>
+                    </button>
+                  ) : (
+                    <span>Đã chỉnh sửa</span>
+                  )}
                 </>
               )}
               <span>•</span>
               <span aria-label={getPostPrivacyLabel(post.privacy)} className="inline-flex items-center gap-1 text-[11px] text-slate-500 font-medium" title={
                 normalizePostPrivacy(post.privacy) === 'only_me' ? 'Chỉ mình tôi' :
-                post.privacy === 'friends' ? 'Bạn bè' : 'Công khai'
+                  post.privacy === 'friends' ? 'Bạn bè' : 'Công khai'
               }>
                 {normalizePostPrivacy(post.privacy) === 'only_me' ? (
                   <Lock className="w-3 h-3 text-rose-500" />
@@ -1093,7 +1241,7 @@ export default function PostCard({
                 )}
                 <span>
                   {normalizePostPrivacy(post.privacy) === 'only_me' ? 'Chỉ mình tôi' :
-                   post.privacy === 'friends' ? 'Bạn bè' : 'Công khai'}
+                    post.privacy === 'friends' ? 'Bạn bè' : 'Công khai'}
                 </span>
               </span>
             </div>
@@ -1103,7 +1251,7 @@ export default function PostCard({
         <div className="flex items-center gap-2">
           {/* Nhãn AI Moderation */}
           {shouldShowPostAiLabel(post) && (
-            <span 
+            <span
               title={`Hệ thống AI phân loại: ${post.aiStatus.label} (${(post.aiStatus.confidence * 100).toFixed(0)}%)`}
               className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border flex items-center gap-1 ${getAiBadgeColor(post.aiStatus.label)}`}
             >
@@ -1113,7 +1261,7 @@ export default function PostCard({
           )}
 
           <div className="relative">
-            <button 
+            <button
               ref={menuButtonRef}
               onClick={togglePostMenu}
               className="text-slate-400 hover:text-slate-600 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"
@@ -1154,6 +1302,28 @@ export default function PostCard({
                     <span>Chỉnh sửa bài viết</span>
                   </button>
                 )}
+                {allowEdit && (
+                  <button
+                    role="menuitem"
+                    disabled={isUpdatingCommentPerm}
+                    onClick={() => handleChangeCommentPermission(localCommentPermission === 'off' ? 'everyone' : 'off')}
+                    className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 font-semibold transition cursor-pointer disabled:opacity-50"
+                  >
+                    <MessageSquareOff className={`w-4 h-4 ${localCommentPermission === 'off' ? 'text-emerald-600' : 'text-amber-600'}`} />
+                    <span>{localCommentPermission === 'off' ? 'Mở lại bình luận' : 'Tắt bình luận'}</span>
+                  </button>
+                )}
+                {allowEdit && localCommentPermission !== 'friends' && (
+                  <button
+                    role="menuitem"
+                    disabled={isUpdatingCommentPerm}
+                    onClick={() => handleChangeCommentPermission('friends')}
+                    className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2 font-semibold transition cursor-pointer disabled:opacity-50"
+                  >
+                    <Users className="w-4 h-4 text-blue-600" />
+                    <span>Chỉ bạn bè bình luận</span>
+                  </button>
+                )}
                 {allowDelete && (
                   <button
                     role="menuitem"
@@ -1173,7 +1343,7 @@ export default function PostCard({
                 )}
 
                 {/* Khiếu nại kiểm duyệt AI - CHỈ DÀNH CHO CHÍNH CHỦ TÁC GIẢ KHI BÀI VIẾT BỊ GẮN NHÃN SAI */}
-                {isAuthor && (post.ai_label !== 'Normal' || post.aiStatus?.label !== 'Normal') && (
+                {isAuthor && hasNonNormalModerationLabel(post) && (
                   <button
                     role="menuitem"
                     onClick={() => {
@@ -1190,9 +1360,9 @@ export default function PostCard({
                         });
                       }
                     }}
-                    className="w-full px-3 py-2 text-left text-amber-700 hover:bg-amber-50 flex items-center gap-2 font-semibold transition cursor-pointer"
+                    className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-100 flex items-center gap-2 font-semibold transition cursor-pointer"
                   >
-                    <Scale className="w-4 h-4 text-amber-600" />
+                    <Scale className="w-4 h-4 text-slate-500" />
                     <span>Khiếu nại kiểm duyệt AI</span>
                   </button>
                 )}
@@ -1226,11 +1396,11 @@ export default function PostCard({
 
       {/* KHUNG CẢNH BÁO NỘI DUNG NHẠY CẢM HỢP NHẤT (Twitter / Reddit style) */}
       {isAuthor && ['rejected_admin', 'appeal_pending'].includes(post.imageModeration?.status) && (
-        <div className="mx-4 sm:mx-5 mt-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-900">
+        <div className="mx-4 sm:mx-5 mt-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{post.imageModeration.noticeText || getModerationNoticeText('post', post.imageModeration.status)}</span>
             {post.imageModeration.status === 'rejected_admin' && (
-              <button type="button" disabled={appealSubmitting} onClick={handleModerationAppeal} className="rounded-md bg-rose-600 px-3 py-1.5 font-semibold text-white disabled:cursor-wait disabled:opacity-50">
+              <button type="button" disabled={appealSubmitting} onClick={handleModerationAppeal} className="rounded-md border border-slate-300 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700 disabled:cursor-wait disabled:opacity-50">
                 {appealSubmitting ? 'Đang gửi...' : 'Khiếu nại'}
               </button>
             )}
@@ -1240,22 +1410,22 @@ export default function PostCard({
       )}
 
       {hidePostContent && !revealedSensitivePost ? (
-        <div className="mx-4 sm:mx-5 my-3.5 p-6 bg-amber-50/70 dark:bg-amber-950/25 border border-amber-200/80 dark:border-amber-800/40 rounded-2xl flex flex-col items-center justify-center text-center gap-3.5 shadow-2xs">
-          <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-900/50 flex items-center justify-center text-amber-600 dark:text-amber-400 shadow-xs">
-            <ShieldAlert className="w-6 h-6" />
+        <div className="mx-4 sm:mx-5 my-3.5 flex min-h-44 flex-col items-center justify-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-5 text-center dark:border-amber-800 dark:bg-amber-950/40">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
+            <ShieldAlert className="h-5 w-5" />
           </div>
           <div className="max-w-md">
-            <h4 className="text-sm sm:text-base font-bold text-amber-950 dark:text-amber-100">
+            <h4 className="text-sm sm:text-base font-semibold text-amber-950 dark:text-amber-100">
               {adminImageReviewStatus ? 'Hình ảnh đang được kiểm duyệt' : 'Cảnh báo: Nội dung nhạy cảm'}
             </h4>
-            <p className="text-xs text-amber-800/80 dark:text-amber-300/80 mt-1 leading-relaxed">
+            <p className="text-xs text-amber-800 dark:text-amber-200 mt-1 leading-relaxed">
               {adminImageReviewStatus
                 ? (isAuthor
-                    ? 'Hình ảnh của bài viết đang được kiểm duyệt AI hoặc Quản trị viên xét duyệt. Chỉ bạn có thể nhìn thấy.'
-                    : 'Hình ảnh bài viết này đang trong quá trình kiểm duyệt hoặc đã bị ẩn do vi phạm tiêu chuẩn cộng đồng.')
+                  ? 'Hình ảnh của bài viết đang được kiểm duyệt AI hoặc Quản trị viên xét duyệt. Chỉ bạn có thể nhìn thấy.'
+                  : 'Hình ảnh bài viết này đang trong quá trình kiểm duyệt hoặc đã bị ẩn do vi phạm tiêu chuẩn cộng đồng.')
                 : (isToxicText && isNsfwImage
-                    ? 'Bài viết này chứa ngôn từ công kích/độc hại (Toxic) và hình ảnh nhạy cảm (NSFW).'
-                    : isNsfwImage
+                  ? 'Bài viết này chứa ngôn từ công kích/độc hại (Toxic) và hình ảnh nhạy cảm (NSFW).'
+                  : isNsfwImage
                     ? 'Bài viết này có đính kèm hình ảnh nhạy cảm (18+ / NSFW).'
                     : 'Bài viết này có thể chứa ngôn từ độc hại hoặc thô tục (Toxic).')}
             </p>
@@ -1264,7 +1434,7 @@ export default function PostCard({
             <button
               type="button"
               onClick={() => setRevealedSensitivePost(true)}
-              className="mt-1 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-white font-semibold text-xs transition cursor-pointer flex items-center gap-2 shadow-xs"
+              className="rounded-lg border border-amber-300 px-3.5 py-2 text-xs font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-700 dark:text-amber-200 dark:hover:bg-amber-900/50 cursor-pointer flex items-center gap-1.5"
             >
               <Eye className="w-4 h-4" />
               <span>{adminImageReviewStatus ? 'Xem ảnh của tôi' : 'Xem toàn bộ bài viết'}</span>
@@ -1300,18 +1470,18 @@ export default function PostCard({
                 {getModerationNoticeText('post', 'sensitive')}
               </div>
             )}
-            
+
             {/* Thanh cảnh báo nhỏ khi đang xem bài viết nhạy cảm */}
             {isSensitivePost && revealedSensitivePost && (
-              <div className="flex items-center justify-between text-[11px] text-amber-800 dark:text-amber-200 bg-amber-50/90 dark:bg-amber-950/40 px-3.5 py-1.5 rounded-xl border border-amber-200/70 dark:border-amber-800/40 mb-3">
+              <div className="flex items-center justify-between text-[11px] text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/40 px-3 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 mb-3">
                 <span className="flex items-center gap-1.5 font-semibold">
-                  <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                  <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300" />
                   Đang hiển thị nội dung nhạy cảm ({isToxicText && isNsfwImage ? 'Toxic & NSFW' : isNsfwImage ? 'NSFW' : 'Toxic'})
                 </span>
                 <button
                   type="button"
                   onClick={() => setRevealedSensitivePost(false)}
-                  className="hover:underline flex items-center gap-1 font-semibold text-amber-900 dark:text-amber-100 cursor-pointer text-[10px]"
+                  className="hover:underline flex items-center gap-1 font-semibold text-amber-800 dark:text-amber-200 cursor-pointer text-[10px]"
                 >
                   <EyeOff className="w-3 h-3" />
                   <span>Ẩn lại</span>
@@ -1320,8 +1490,115 @@ export default function PostCard({
             )}
 
             <p className="text-slate-800 dark:text-slate-100 text-sm sm:text-base leading-relaxed whitespace-pre-line break-words">
-              <HashtagText text={post.content} />
+              <HashtagText text={post.content} mentions={post.mentions} onOpenProfile={onOpenProfile} />
             </p>
+
+            {/* Khảo sát tương tác (Poll) */}
+            {localPoll && Array.isArray(localPoll.options) && localPoll.options.length >= 2 && (() => {
+              const myVotes = Array.isArray(localPoll.myVotes) ? localPoll.myVotes : [];
+              const totalVotes = Number(localPoll.totalVotes) || 0;
+              const showResults = myVotes.length > 0 || Boolean(localPoll.isExpired) || isAuthor;
+              return (
+                <div className="mt-3 rounded-2xl border border-indigo-100 bg-slate-50/90 dark:bg-slate-800/60 dark:border-slate-700 p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100">
+                      <BarChart3 className="w-4 h-4 text-indigo-600 shrink-0" />
+                      <span>{localPoll.question || 'Khảo sát ý kiến'}</span>
+                    </div>
+                    {localPoll.allowMultiple && (
+                      <span className="text-[10px] font-semibold uppercase tracking-wide text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">
+                        Chọn nhiều
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {localPoll.options.map((opt) => {
+                      const voted = myVotes.includes(opt.id) || Boolean(opt.votedByMe);
+                      const optVotes = Number(opt.voteCount ?? opt.votesCount) || 0;
+                      const pct = typeof opt.percentage === 'number'
+                        ? opt.percentage
+                        : (totalVotes > 0 ? Math.round((optVotes / totalVotes) * 100) : 0);
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={isVotingPoll || Boolean(localPoll.isExpired)}
+                          onClick={() => handleVotePoll(opt.id)}
+                          className={`relative w-full overflow-hidden rounded-xl border px-3 py-2 text-left text-xs transition cursor-pointer disabled:cursor-default ${voted
+                            ? 'border-indigo-400 bg-white font-semibold text-indigo-900'
+                            : 'border-slate-200 bg-white hover:border-indigo-300 text-slate-700'
+                            }`}
+                        >
+                          {showResults && (
+                            <span
+                              aria-hidden="true"
+                              className={`absolute inset-y-0 left-0 transition-all duration-300 ${voted ? 'bg-indigo-100/90' : 'bg-slate-100/90'
+                                }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          )}
+                          <span className="relative flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-1.5">
+                              {voted && <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />}
+                              <span>{opt.text}</span>
+                            </span>
+                            {showResults && (
+                              <span className="text-[11px] font-semibold text-slate-600 shrink-0">
+                                {pct}% ({optVotes})
+                              </span>
+                            )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {pollError && <p className="text-[11px] font-medium text-rose-600">{pollError}</p>}
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
+                    <span>{totalVotes} lượt bình chọn</span>
+                    <span>
+                      {localPoll.isExpired
+                        ? 'Khảo sát đã kết thúc'
+                        : localPoll.expiresAt
+                          ? `Kết thúc: ${formatScheduledDateTime(localPoll.expiresAt)}`
+                          : ''}
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Xem trước liên kết (Link Preview) */}
+            {post.linkPreview?.url && (
+              <a
+                href={post.linkPreview.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-3 block rounded-2xl border border-slate-200 bg-slate-50/80 hover:border-blue-300 hover:bg-white overflow-hidden transition group/link"
+              >
+                {post.linkPreview.image && (
+                  <img
+                    src={post.linkPreview.image}
+                    alt={post.linkPreview.title || 'Xem trước liên kết'}
+                    className="w-full max-h-56 object-cover border-b border-slate-200/80 bg-slate-100"
+                  />
+                )}
+                <div className="p-3">
+                  <div className="flex items-center gap-1.5 text-[11px] text-slate-500 truncate">
+                    <Link2 className="w-3 h-3 shrink-0 text-blue-500" />
+                    <span className="uppercase tracking-wide font-semibold">
+                      {post.linkPreview.siteName || post.linkPreview.domain || post.linkPreview.url}
+                    </span>
+                    <ExternalLink className="w-3 h-3 ml-auto shrink-0 opacity-60 group-hover/link:opacity-100" />
+                  </div>
+                  <div className="mt-1 text-sm font-bold text-slate-900 group-hover/link:text-blue-600 line-clamp-2 transition">
+                    {post.linkPreview.title || post.linkPreview.url}
+                  </div>
+                  {post.linkPreview.description && (
+                    <p className="mt-1 text-xs text-slate-600 line-clamp-2">{post.linkPreview.description}</p>
+                  )}
+                </div>
+              </a>
+            )}
 
             {/* Tags */}
             {post.tags && post.tags.length > 0 && (
@@ -1336,17 +1613,7 @@ export default function PostCard({
           </div>
 
           {/* Ảnh bài viết (nếu có) */}
-          {(post.image || post.image_url) && (
-            <div className="min-w-0 w-full bg-slate-100 dark:bg-slate-800 border-y border-slate-100 dark:border-slate-800 flex items-center justify-center relative">
-              <img 
-                src={post.image || post.image_url} 
-                alt="Ảnh đính kèm bài viết" 
-                loading="lazy"
-                decoding="async"
-                className="block h-auto max-h-[75vh] w-full object-contain"
-              />
-            </div>
-          )}
+          <PostImageGallery imageUrls={post.imageUrls} fallback={post.image || post.image_url} altTexts={post.imageAltTexts} />
           {post.video?.url && (!adminVideoReviewStatus || (isAuthor && postVideoStatus === 'pending_review')) && (
             <div className="min-w-0 w-full bg-black border-y border-slate-100 dark:border-slate-800 flex items-center justify-center relative">
               <video
@@ -1371,7 +1638,7 @@ export default function PostCard({
       {Boolean(post.originalPost) && (
         <div className="mx-4 sm:mx-5 mb-3 mt-1">
           {(post.originalPost?.author || post.originalPost?.id || post.originalPost?.content) && !post.originalPost?.isDeleted ? (
-            <div 
+            <div
               onClick={() => setShowOriginalModal(true)}
               className="border border-slate-200/90 hover:border-blue-300 hover:shadow-xs rounded-2xl overflow-hidden bg-slate-50/80 text-xs transition-all duration-200 cursor-pointer group/orig"
               title="Nhấn để xem chi tiết bài viết gốc"
@@ -1421,13 +1688,15 @@ export default function PostCard({
                 </p>
               )}
               {/* Ảnh bài gốc */}
-              {(post.originalPost.image || post.originalPost.imageUrl || post.originalPost.image_url) && (
+              {post.originalPost.imageUrls?.length > 1 ? (
+                <PostImageGallery imageUrls={post.originalPost.imageUrls} />
+              ) : (post.originalPost.image || post.originalPost.imageUrl || post.originalPost.image_url) && (
                 <div className="border-t border-slate-200/80 bg-slate-100">
-                  <img
+                  <ZoomableImage
                     src={post.originalPost.image || post.originalPost.imageUrl || post.originalPost.image_url}
                     alt="Ảnh bài gốc"
-                    className="w-full max-h-52 object-cover"
-                    loading="lazy"
+                    wrapperClassName="w-full"
+                    className="block h-auto w-full max-h-[32rem] object-contain"
                   />
                 </div>
               )}
@@ -1506,9 +1775,9 @@ export default function PostCard({
 
       {/* Các nút hành động tương tác */}
       <div className="px-2 py-1 flex items-center justify-between text-slate-600 relative">
-        
+
         {/* Nút Cảm xúc với Popover 6 loại cảm xúc chuẩn Facebook */}
-        <div 
+        <div
           ref={reactionPickerRef}
           className="flex-1 relative"
           onMouseEnter={handleOpenReactionPicker}
@@ -1552,11 +1821,10 @@ export default function PostCard({
                       onMouseEnter={() => setHoveredReactionId(r.id)}
                       onMouseLeave={() => setHoveredReactionId(null)}
                       title={r.label}
-                      className={`text-2xl sm:text-3xl p-1 cursor-pointer transition-all duration-200 ease-out select-none ${
-                        isHovered 
-                          ? 'scale-150 -translate-y-2.5 z-10 drop-shadow-md' 
-                          : 'hover:scale-125 hover:-translate-y-1'
-                      }`}
+                      className={`text-2xl sm:text-3xl p-1 cursor-pointer transition-all duration-200 ease-out select-none ${isHovered
+                        ? 'scale-150 -translate-y-2.5 z-10 drop-shadow-md'
+                        : 'hover:scale-125 hover:-translate-y-1'
+                        }`}
                     >
                       <span className="inline-block transform active:scale-90 transition-transform">{r.emoji}</span>
                     </button>
@@ -1567,18 +1835,20 @@ export default function PostCard({
           </PortalPopover>
 
           <button
+            type="button"
             onClick={() => {
-              if (!isLongPressingRef.current) {
-                handleSelectReaction(currentReaction || 'like');
+              if (suppressNextReactionClickRef.current) {
+                suppressNextReactionClickRef.current = false;
+                return;
               }
+              handleSelectReaction(currentReaction || 'like');
             }}
             onMouseDown={handleReactionButtonMouseDown}
             onMouseUp={handleReactionButtonMouseUp}
             onTouchStart={handleReactionTouchStart}
             onTouchEnd={handleReactionTouchEnd}
-            className={`w-full py-2 flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl text-xs sm:text-sm font-semibold transition duration-150 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer select-none ${
-              activeReactionObj ? `${activeReactionObj.color} font-bold` : 'text-slate-600 dark:text-slate-300'
-            }`}
+            className={`w-full py-2 flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl text-xs sm:text-sm font-semibold transition duration-150 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer select-none ${activeReactionObj ? `${activeReactionObj.color} font-bold` : 'text-slate-600 dark:text-slate-300'
+              }`}
           >
             {activeReactionObj ? (
               <>
@@ -1596,11 +1866,10 @@ export default function PostCard({
 
         <button
           onClick={handleOpenCommentsView}
-          className={`flex-1 py-2 flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl text-xs sm:text-sm font-semibold transition duration-150 cursor-pointer ${
-            isCooldown
-              ? 'text-amber-700 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/30'
-              : 'hover:bg-slate-50'
-          }`}
+          className={`flex-1 py-2 flex items-center justify-center gap-1.5 sm:gap-2 rounded-xl text-xs sm:text-sm font-semibold transition duration-150 cursor-pointer ${isCooldown
+            ? 'text-amber-700 dark:text-amber-300 bg-amber-50/80 dark:bg-amber-950/30'
+            : 'hover:bg-slate-50'
+            }`}
           title={isCooldown ? `Đang bị khóa bình luận (${cooldownRemainingStr || 'Đang đếm...'})` : undefined}
         >
           <MessageCircle className={`w-4 h-4 shrink-0 ${isCooldown ? 'text-amber-600' : 'text-slate-500'}`} />
@@ -1621,9 +1890,8 @@ export default function PostCard({
           type="button"
           onClick={handleToggleSave}
           disabled={isSaving}
-          className={`relative px-3 py-2 rounded-xl hover:bg-slate-50 transition duration-150 cursor-pointer ${
-            isSaved ? 'text-amber-500' : 'text-slate-400 hover:text-slate-600'
-          }`}
+          className={`relative px-3 py-2 rounded-xl hover:bg-slate-50 transition duration-150 cursor-pointer ${isSaved ? 'text-amber-500' : 'text-slate-400 hover:text-slate-600'
+            }`}
           title={isSaved ? "Bỏ lưu bài viết" : "Lưu bài viết"}
         >
           <Bookmark className={`w-4 h-4 transition-all duration-200 ${isSaved ? 'fill-amber-500 text-amber-500 scale-110' : 'hover:scale-110'}`} />
@@ -1638,7 +1906,7 @@ export default function PostCard({
       {/* Khu vực bình luận (Hiển thị khi click nút Bình luận hoặc mặc định nếu có bình luận) */}
       {showComments && (
         <div className="px-4 sm:px-5 py-4 bg-slate-50/70 border-t border-slate-100 space-y-3">
-          
+
           {/* Banner hiển thị thời gian gỡ phạt còn lại khi đang bị cấm bình luận */}
           {isCooldown && (
             <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-950 dark:text-amber-100 text-xs flex items-center justify-between gap-2.5 animate-fade-in shadow-2xs">
@@ -1656,13 +1924,42 @@ export default function PostCard({
           )}
 
           {/* Form nhập bình luận mới (ẩn trong phần cuộn của modal vì đã ghim cố định ở đáy modal) */}
-          {!inCommentModal && (
+          {!inCommentModal && localCommentPermission === 'off' && (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white dark:bg-slate-900 dark:border-slate-700 px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+              <span className="flex items-center gap-2 font-medium">
+                <MessageSquareOff className="w-4 h-4 text-rose-500 shrink-0" />
+                <span>Tác giả đã tắt bình luận cho bài viết này.</span>
+              </span>
+              {isAuthor && (
+                <button
+                  type="button"
+                  disabled={isUpdatingCommentPerm}
+                  onClick={() => handleChangeCommentPermission('everyone')}
+                  className="text-blue-600 hover:underline font-semibold shrink-0 cursor-pointer"
+                >
+                  Bật lại bình luận
+                </button>
+              )}
+            </div>
+          )}
+          {!inCommentModal && localCommentPermission === 'friends' && (
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-[11px] font-medium text-amber-800">
+              <Users className="w-3 h-3" />
+              <span>Chỉ bạn bè của tác giả có thể bình luận</span>
+            </div>
+          )}
+          {!inCommentModal && localCommentPermission !== 'off' && (
             <CommentInputBar
               avatar={currentUser?.avatar}
               userName={currentUser?.name || 'Khách'}
+              userId={currentUser?.id || null}
               value={commentText}
               onChange={setCommentText}
               onSubmit={handleCommentSubmit}
+              onSelectMention={(friend) => setCommentMentions((prev) => (
+                prev.some((m) => m.username.toLowerCase() === friend.username.toLowerCase()) ? prev : [...prev, friend]
+              ))}
+              onLinkPreviewChange={setCommentLinkPreview}
               disabled={isBanned || isCooldown}
               isSubmitting={isUploadingCommentImage}
               hasContent={Boolean(commentImageFile)}
@@ -1686,10 +1983,10 @@ export default function PostCard({
                 isBanned
                   ? "Tài khoản của bạn đã bị khóa. Không thể bình luận..."
                   : isCooldown
-                  ? `🚫 Bạn đang bị cấm bình luận • Gỡ phạt sau: ${cooldownRemainingStr || 'Đang đếm...'}`
-                  : currentUser
-                  ? "Viết bình luận công khai..."
-                  : "Đăng nhập để viết bình luận..."
+                    ? `🚫 Bạn đang bị cấm bình luận • Gỡ phạt sau: ${cooldownRemainingStr || 'Đang đếm...'}`
+                    : currentUser
+                      ? "Viết bình luận công khai..."
+                      : "Đăng nhập để viết bình luận..."
               }
             />
           )}
@@ -1725,11 +2022,17 @@ export default function PostCard({
                         <CommentInputBar
                           compact
                           autoFocus
+                          inputRef={replyInputRef}
                           avatar={currentUser?.avatar}
                           userName={currentUser?.name || 'Bạn'}
+                          userId={currentUser?.id || null}
                           value={replyText}
                           onChange={setReplyText}
                           onSubmit={handleReplySubmit}
+                          onSelectMention={(friend) => setReplyMentions((prev) => (
+                            prev.some((m) => m.username.toLowerCase() === friend.username.toLowerCase()) ? prev : [...prev, friend]
+                          ))}
+                          onLinkPreviewChange={setReplyLinkPreview}
                           disabled={isBanned || isCooldown}
                           isSubmitting={isUploadingReplyImage}
                           hasContent={Boolean(replyImageFile)}
@@ -1861,21 +2164,19 @@ export default function PostCard({
                 return (
                   <div key={comment.id} id={`comment-${comment.id}`}>
                     <div
-                      className={`flex gap-2.5 items-start text-xs rounded-2xl p-1.5 transition-all duration-300 ${
-                        isThisCommentHighlighted
-                          ? 'bg-blue-50/90 dark:bg-blue-950/60 ring-2 ring-blue-500 dark:ring-blue-400 shadow-sm'
-                          : ''
-                      }`}
+                      className={`flex gap-2.5 items-start text-xs rounded-2xl p-1.5 transition-all duration-300 ${isThisCommentHighlighted
+                        ? 'bg-blue-50/90 dark:bg-blue-950/60 ring-2 ring-blue-500 dark:ring-blue-400 shadow-sm'
+                        : ''
+                        }`}
                     >
-                      <img 
-                        src={comment.author?.avatar || DEFAULT_AVATAR} 
-                        alt={comment.author?.name || 'Người dùng'} 
+                      <img
+                        src={comment.author?.avatar || DEFAULT_AVATAR}
+                        alt={comment.author?.name || 'Người dùng'}
                         onClick={() => onOpenProfile && onOpenProfile(comment.author)}
                         className={`${depth > 0 ? 'w-6 h-6' : 'w-7 h-7'} rounded-full object-cover shrink-0 mt-0.5 cursor-pointer hover:ring-2 hover:ring-blue-400 transition`}
                       />
-                      <div className={`flex-1 bg-white dark:bg-slate-800/90 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-2xs ${
-                        isSoftHidden ? 'border-amber-200 dark:border-amber-800/40 bg-amber-50/20 dark:bg-amber-950/10' : ''
-                      }`}>
+                      <div className={`flex-1 bg-white dark:bg-slate-800/90 p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-2xs ${isSoftHidden ? 'border-amber-200 dark:border-amber-800/40 bg-amber-50/20 dark:bg-amber-950/10' : ''
+                        }`}>
                         {isCommentAuthor && isAdminImageReview && (
                           <div className="mb-2 rounded-lg border border-rose-200 bg-rose-50 p-2 text-[11px] text-rose-900">
                             <div className="flex items-center justify-between gap-2">
@@ -1896,9 +2197,9 @@ export default function PostCard({
                               <ShieldAlert className="w-3 h-3 text-amber-600" />
                               Bình luận nhạy cảm ({revealedBadge} - đang hiển thị)
                             </span>
-                            <button 
+                            <button
                               type="button"
-                              onClick={() => setRevealedComments(prev => ({ ...prev, [comment.id]: false }))} 
+                              onClick={() => setRevealedComments(prev => ({ ...prev, [comment.id]: false }))}
                               className="text-amber-800 dark:text-amber-300 hover:underline flex items-center gap-0.5 cursor-pointer font-medium"
                             >
                               <EyeOff className="w-3 h-3" /> Ẩn lại
@@ -1908,7 +2209,7 @@ export default function PostCard({
 
                         <div className="flex items-center justify-between mb-1">
                           <div className="flex items-center gap-2">
-                            <span 
+                            <span
                               onClick={() => onOpenProfile && onOpenProfile(comment.author)}
                               className="font-bold text-slate-800 dark:text-slate-100 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer transition"
                             >
@@ -1933,6 +2234,7 @@ export default function PostCard({
                         {editingComment && String(editingComment.id) === String(comment.id) ? (
                           <div className="mt-1 space-y-1.5">
                             <textarea
+                              ref={editCommentInputRef}
                               rows={2}
                               autoFocus
                               value={editingComment.text}
@@ -1978,27 +2280,78 @@ export default function PostCard({
                             </div>
                           </div>
                         ) : (
-                          comment.content && <p className="text-slate-700 dark:text-slate-200 whitespace-pre-line leading-relaxed"><HashtagText text={comment.content} /></p>
+                          comment.content && (
+                            <p className="text-slate-700 dark:text-slate-200 whitespace-pre-line leading-relaxed">
+                              <HashtagText text={comment.content} mentions={comment.mentions} onOpenProfile={onOpenProfile} />
+                            </p>
+                          )
+                        )}
+
+                        {comment.linkPreview?.url && (
+                          <a
+                            href={comment.linkPreview.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-2 flex items-stretch rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/90 dark:bg-slate-900/60 hover:border-blue-300 overflow-hidden transition group/cmtlink max-w-sm"
+                          >
+                            {comment.linkPreview.image && (
+                              <img
+                                src={comment.linkPreview.image}
+                                alt={comment.linkPreview.title || 'Xem trước liên kết'}
+                                className="w-16 h-16 object-cover shrink-0 bg-slate-200"
+                              />
+                            )}
+                            <div className="p-2 min-w-0 flex-1">
+                              <div className="flex items-center gap-1 text-[10px] text-slate-500 truncate">
+                                <Link2 className="w-2.5 h-2.5 shrink-0 text-blue-500" />
+                                <span className="uppercase tracking-wide font-semibold">
+                                  {comment.linkPreview.siteName || comment.linkPreview.domain || comment.linkPreview.url}
+                                </span>
+                                <ExternalLink className="w-2.5 h-2.5 ml-auto shrink-0 opacity-60 group-hover/cmtlink:opacity-100" />
+                              </div>
+                              <div className="text-[11px] font-bold text-slate-800 dark:text-slate-100 group-hover/cmtlink:text-blue-600 line-clamp-1 mt-0.5">
+                                {comment.linkPreview.title || comment.linkPreview.url}
+                              </div>
+                              {comment.linkPreview.description && (
+                                <p className="text-[10px] text-slate-500 line-clamp-1 mt-0.5">{comment.linkPreview.description}</p>
+                              )}
+                            </div>
+                          </a>
                         )}
 
                         {comment.image && (
                           <div className="mt-2 relative rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 max-w-xs group">
                             {shouldHideContentForViewer({ isAuthor: Boolean(isCommentAuthor), status: commentImageStatus, isSensitive: ['sensitive', 'rejected_admin', 'appeal_pending', 'pending_review', 'rejected_hold'].includes(commentImageStatus) }) && !isRevealed ? (
                               <div className="relative">
-                                <img src={comment.image} alt="Bình luận có ảnh" className="w-full max-h-52 object-cover blur-xl select-none scale-105" />
+                                <img src={comment.image} alt="Bình luận có ảnh" className="block h-auto w-full max-h-52 object-contain blur-xl select-none" />
                                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-900/60 text-center text-white">
                                   <span className="text-[11px] font-semibold">Nội dung nhạy cảm</span>
                                   <button type="button" onClick={() => setRevealedComments((previous) => ({ ...previous, [comment.id]: true }))} className="rounded bg-white/20 px-3 py-1 text-[10px] font-semibold">Xem</button>
                                 </div>
                               </div>
                             ) : (
-                              <img src={comment.image} alt="Bình luận có ảnh" className="w-full max-h-52 object-cover rounded-lg cursor-pointer hover:opacity-95 transition" onClick={() => window.open(comment.image, '_blank')} />
+                              <ZoomableImage src={comment.image} alt="Bình luận có ảnh" wrapperClassName="w-full" className="block h-auto w-full max-h-52 rounded-lg object-contain" />
                             )}
                           </div>
                         )}
 
                         <div className="flex items-center gap-3 mt-2 pt-1 border-t border-slate-100 dark:border-slate-700/60 text-[11px] text-slate-400 font-medium">
                           <span>{formatRelativeTime(comment.createdAt || comment.time) || comment.time || 'Vừa xong'}</span>
+                          {(comment.isEdited || comment.editedAt) && (
+                            canViewerOpenEditHistory(currentUser, comment.author?.id) ? (
+                              <button
+                                type="button"
+                                onClick={() => setEditHistoryModalState({ targetType: 'comment', postId: post.id, commentId: comment.id })}
+                                className="inline-flex items-center gap-0.5 text-blue-600 hover:underline font-medium cursor-pointer"
+                                title="Xem lịch sử chỉnh sửa bình luận (chỉ tác giả và người xử lý báo cáo)"
+                              >
+                                <History className="w-3 h-3" />
+                                <span>Đã chỉnh sửa</span>
+                              </button>
+                            ) : (
+                              <span>Đã chỉnh sửa</span>
+                            )
+                          )}
                           <CommentReactionButton
                             initialCounts={comment.reactionCounts || {}}
                             initialMyReaction={comment.myReaction || null}
@@ -2021,13 +2374,12 @@ export default function PostCard({
                             type="button"
                             onClick={() => handleReplyToComment(comment)}
                             disabled={isBanned || isCooldown}
-                            className={`transition flex items-center gap-1 font-semibold ${
-                              (isBanned || isCooldown)
-                                ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-50'
-                                : isReplyingHere
+                            className={`transition flex items-center gap-1 font-semibold ${(isBanned || isCooldown)
+                              ? 'text-slate-300 dark:text-slate-600 cursor-not-allowed opacity-50'
+                              : isReplyingHere
                                 ? 'text-blue-600 dark:text-blue-400 cursor-pointer'
                                 : 'text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer'
-                            }`}
+                              }`}
                           >
                             <Reply className="w-3 h-3 text-blue-600" />
                             <span>{isReplyingHere ? 'Đang trả lời...' : 'Trả lời'}</span>
@@ -2134,12 +2486,12 @@ export default function PostCard({
       {commentNudgeData && (
         <FriendlyNudgeModal
           isOpen={Boolean(commentNudgeData)}
-          title={commentNudgeData.warningType === 'keyword_blacklist' ? "Từ khóa bị cấm bởi chủ bài viết" : "Nhắc nhở nhẹ nhàng từ AI"}
           message={commentNudgeData.message}
           targetType="bình luận"
           warningType={commentNudgeData.warningType}
           contentSnippet={commentNudgeData.contentSnippet}
           onEdit={() => {
+            focusCommentAfterNudgeRef.current = commentNudgeData.mode;
             setCommentNudgeData(null);
           }}
           onConfirmForce={async () => {
@@ -2218,47 +2570,79 @@ export default function PostCard({
                   </span>
                 </div>
               )}
-              <CommentInputBar
-                autoFocus
-                avatar={currentUser?.avatar}
-                userName={currentUser?.name || 'Khách'}
-                value={commentText}
-                onChange={setCommentText}
-                onSubmit={handleCommentSubmit}
-                disabled={isBanned || isCooldown}
-                isSubmitting={isUploadingCommentImage}
-                hasContent={Boolean(commentImageFile)}
-                imagePreview={commentImagePreview}
-                onSelectImageFile={handleCommentImageSelect}
-                onRemoveImage={handleRemoveCommentImage}
-                inputRef={commentInputRef}
-                onInputClick={() => {
-                  if (!currentUser && onRequireAuth) {
-                    onRequireAuth("Chỉ đăng nhập mới được bình luận, khi bấm vào nút bình luận mà chưa đăng nhập sẽ bị chuyển tới màn hình đăng nhập (User Story 5)");
+              {localCommentPermission === 'off' ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                  <span className="flex items-center gap-1.5 font-medium">
+                    <MessageSquareOff className="w-4 h-4 text-rose-500 shrink-0" />
+                    <span>Tác giả đã tắt bình luận cho bài viết này.</span>
+                  </span>
+                  {isAuthor && (
+                    <button
+                      type="button"
+                      disabled={isUpdatingCommentPerm}
+                      onClick={() => handleChangeCommentPermission('everyone')}
+                      className="text-blue-600 hover:underline font-semibold shrink-0 cursor-pointer"
+                    >
+                      Bật lại bình luận
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <CommentInputBar
+                  autoFocus
+                  avatar={currentUser?.avatar}
+                  userName={currentUser?.name || 'Khách'}
+                  userId={currentUser?.id || null}
+                  value={commentText}
+                  onChange={setCommentText}
+                  onSubmit={handleCommentSubmit}
+                  onSelectMention={(friend) => setCommentMentions((prev) => (
+                    prev.some((m) => m.username.toLowerCase() === friend.username.toLowerCase()) ? prev : [...prev, friend]
+                  ))}
+                  onLinkPreviewChange={setCommentLinkPreview}
+                  disabled={isBanned || isCooldown}
+                  isSubmitting={isUploadingCommentImage}
+                  hasContent={Boolean(commentImageFile)}
+                  imagePreview={commentImagePreview}
+                  onSelectImageFile={handleCommentImageSelect}
+                  onRemoveImage={handleRemoveCommentImage}
+                  inputRef={modalCommentInputRef}
+                  onInputClick={() => {
+                    if (!currentUser && onRequireAuth) {
+                      onRequireAuth("Chỉ đăng nhập mới được bình luận, khi bấm vào nút bình luận mà chưa đăng nhập sẽ bị chuyển tới màn hình đăng nhập (User Story 5)");
+                    }
+                  }}
+                  onImageButtonClick={() => {
+                    if (!currentUser && onRequireAuth) {
+                      onRequireAuth("Chỉ đăng nhập mới được bình luận, khi bấm vào nút bình luận mà chưa đăng nhập sẽ bị chuyển tới màn hình đăng nhập (User Story 5)");
+                      return false;
+                    }
+                    return true;
+                  }}
+                  placeholder={
+                    isBanned
+                      ? "Tài khoản của bạn đã bị khóa. Không thể bình luận..."
+                      : isCooldown
+                        ? `🚫 Bạn đang bị cấm bình luận • Gỡ phạt sau: ${cooldownRemainingStr || 'Đang đếm...'}`
+                        : currentUser
+                          ? `Bình luận dưới tên ${currentUser.name || 'bạn'}...`
+                          : "Đăng nhập để viết bình luận..."
                   }
-                }}
-                onImageButtonClick={() => {
-                  if (!currentUser && onRequireAuth) {
-                    onRequireAuth("Chỉ đăng nhập mới được bình luận, khi bấm vào nút bình luận mà chưa đăng nhập sẽ bị chuyển tới màn hình đăng nhập (User Story 5)");
-                    return false;
-                  }
-                  return true;
-                }}
-                placeholder={
-                  isBanned
-                    ? "Tài khoản của bạn đã bị khóa. Không thể bình luận..."
-                    : isCooldown
-                    ? `🚫 Bạn đang bị cấm bình luận • Gỡ phạt sau: ${cooldownRemainingStr || 'Đang đếm...'}`
-                    : currentUser
-                    ? `Bình luận dưới tên ${currentUser.name || 'bạn'}...`
-                    : "Đăng nhập để viết bình luận..."
-                }
-              />
+                />
+              )}
             </div>
           </div>
         </div>,
         document.body
       )}
+      <EditHistoryModal
+        isOpen={Boolean(editHistoryModalState)}
+        onClose={() => setEditHistoryModalState(null)}
+        targetType={editHistoryModalState?.targetType || 'post'}
+        postId={editHistoryModalState?.postId || post.id}
+        commentId={editHistoryModalState?.commentId || null}
+        currentUserId={currentUser?.id || null}
+      />
     </div>
   );
 }

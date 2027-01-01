@@ -33,10 +33,22 @@ test('backend health failures are retried and stop polling after recovery',async
   await act(async()=>vi.advanceTimersByTimeAsync(2500));expect(auth.checkHealth).toHaveBeenCalledTimes(2);unmount();expect(vi.getTimerCount()).toBe(0);
 });
 const fillRegistration=()=>{
-  change('Ví dụ: Nguyễn Văn An (từ 3 - 30 ký tự)','Nguyễn An');change('ten@gmail.com (sẽ nhận mã xác thực)','an@example.com');change('Ví dụ: 0912345678','0912345678');change('Tối thiểu 8 ký tự, có hoa, thường, số','Password123');change('Nhập lại mật khẩu','Password123');
+  change('Ví dụ: Nguyễn Văn An (từ 3 - 30 ký tự)','Nguyễn An');change('ten@gmail.com (sẽ nhận mã xác thực)','an@example.com');change('Ví dụ: 0912345678','0912345678');change('Tối thiểu 8 ký tự, có hoa, thường, số','Password123');change('Nhập lại mật khẩu','Password123');fireEvent.click(document.querySelector('#accept-wings-terms'));
 };
+test('registration requires consent and terms can be read before accepting',async()=>{
+  render(<AuthModal isOpen initialTab="register" onClose={vi.fn()}/>);await flush();
+  const consent=document.querySelector('#accept-wings-terms');
+  const submitButton=screen.getByRole('button',{name:/Đăng ký & Nhận mã/});
+  expect(consent.checked).toBe(false);expect(submitButton.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'điều khoản sử dụng WINGS'}));
+  expect(screen.getByRole('dialog',{name:'Điều khoản sử dụng WINGS'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Đóng điều khoản'}));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  fireEvent.click(consent);expect(submitButton.disabled).toBe(false);
+  fireEvent.click(consent);expect(submitButton.disabled).toBe(true);
+});
 test('registration proceeds to OTP verification, resend and successful login return',async()=>{
-  render(<AuthModal isOpen initialTab="register" onClose={vi.fn()}/>);await flush();fillRegistration();await submit();expect(auth.register).toHaveBeenCalledWith({fullName:'Nguyễn An',email:'an@example.com',phone:'0912345678',password:'Password123',confirmPassword:'Password123'});
+  render(<AuthModal isOpen initialTab="register" onClose={vi.fn()}/>);await flush();fillRegistration();await submit();expect(auth.register).toHaveBeenCalledWith({fullName:'Nguyễn An',email:'an@example.com',phone:'0912345678',password:'Password123',confirmPassword:'Password123',termsAccepted:true});
   const otp=screen.getByPlaceholderText('• • • • • •');fireEvent.change(otp,{target:{value:'123456'}});
   auth.verifyEmail.mockRejectedValueOnce(new Error('OTP hết hạn'));await submit();expect(screen.getByText('OTP hết hạn')).toBeTruthy();
   await act(async()=>vi.advanceTimersByTimeAsync(60000));const resend=screen.getAllByRole('button').find(b=>/Gửi lại/.test(b.textContent));expect(resend).toBeTruthy();await act(async()=>fireEvent.click(resend));expect(auth.resendVerificationOtp).toHaveBeenCalledWith('an@example.com');

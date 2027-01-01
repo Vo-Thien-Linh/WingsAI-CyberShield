@@ -1,3 +1,5 @@
+import ZoomableImage, { ImageLightbox } from './ZoomableImage';
+import PostImageGallery from './PostImageGallery';
 import { useEffect, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { 
@@ -36,6 +38,7 @@ export default function OriginalPostModal({
   allPosts = EMPTY_POSTS,
   onUpdatePost
 }) {
+  const [lightboxImage, setLightboxImage] = useState(null);
   const [commentText, setCommentText] = useState('');
   const [comments, setComments] = useState([]);
   const [postImageModeration, setPostImageModeration] = useState(post?.imageModeration || null);
@@ -407,6 +410,7 @@ export default function OriginalPostModal({
       className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm animate-fade-in"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
+      {lightboxImage && <ImageLightbox src={lightboxImage} alt="Ảnh bài viết gốc" onClose={() => setLightboxImage(null)} />}
       <div 
         className="w-full max-w-xl rounded-3xl bg-white shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92vh] relative"
         style={{ animation: 'fadeInScale 0.2s cubic-bezier(0.16, 1, 0.3, 1)' }}
@@ -533,11 +537,15 @@ export default function OriginalPostModal({
             )}
 
             {/* Ảnh đính kèm */}
-            {postImage && (
+            {!hideOriginalPostImage && post.imageUrls?.length > 1 ? (
+              <PostImageGallery imageUrls={post.imageUrls} />
+            ) : postImage && (
               <div 
                 onClick={() => {
                   if (onOpenLightbox) {
                     onOpenLightbox(postImage);
+                  } else if (!hideOriginalPostImage) {
+                    setLightboxImage(postImage);
                   }
                 }}
                 className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer group relative"
@@ -545,7 +553,7 @@ export default function OriginalPostModal({
                 <img
                   src={postImage}
                   alt="Ảnh bài viết gốc"
-                  className={`w-full max-h-[380px] object-cover group-hover:scale-[1.01] transition duration-200 ${hideOriginalPostImage ? 'blur-xl scale-105' : ''}`}
+                  className={`block h-auto w-full max-h-[380px] object-contain ${hideOriginalPostImage ? 'blur-xl' : ''}`}
                 />
                 {hideOriginalPostImage && (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-slate-900/60 text-center text-white">
@@ -763,7 +771,7 @@ export default function OriginalPostModal({
                                   <img
                                     src={cmt.image}
                                     alt="Bình luận có ảnh"
-                                    className="w-full max-h-52 object-cover filter blur-xl select-none scale-105 transition duration-300"
+                                    className="block h-auto w-full max-h-52 object-contain blur-xl select-none"
                                   />
                                   <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-xs flex flex-col items-center justify-center p-3 text-center text-white">
                                     <ShieldAlert className="w-5 h-5 text-amber-400 mb-1" />
@@ -781,12 +789,7 @@ export default function OriginalPostModal({
                                 </div>
                               ) : (
                                 <div className="relative">
-                                  <img
-                                    src={cmt.image}
-                                    alt="Bình luận có ảnh"
-                                    className="w-full max-h-52 object-cover rounded-lg cursor-pointer hover:opacity-95 transition"
-                                    onClick={() => window.open(cmt.image, '_blank')}
-                                  />
+                                  <ZoomableImage src={cmt.image} alt="Bình luận có ảnh" wrapperClassName="w-full" className="block h-auto w-full max-h-52 rounded-lg object-contain" />
                                   {cmt.imageModeration?.status === 'sensitive' && unblurredComments[cmt.id] && (
                                     <button
                                       type="button"

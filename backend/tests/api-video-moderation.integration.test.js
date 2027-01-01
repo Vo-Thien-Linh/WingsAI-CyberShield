@@ -92,7 +92,7 @@ describe('Video moderation integrates REST, sampled frame inference and PostgreS
   test('a post cannot attach both an image and a video', async () => {
     const res = await request(app).post('/api/posts').set('Authorization', authHeader('user')).send({ content: 'Ambiguous media', imageUrl: '/image.png', videoUrl: VIDEO_URL, videoDurationSeconds: 1 });
     assert.equal(res.status, 400);
-    assert.match(res.body.message, /một ảnh hoặc một video/);
+    assert.match(res.body.message, /tối đa 5 ảnh hoặc một video|một ảnh hoặc một video/);
   });
 
   test('story type, missing media and video duration boundaries fail before persistence', async () => {

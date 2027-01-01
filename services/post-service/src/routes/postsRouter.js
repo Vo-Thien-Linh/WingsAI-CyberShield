@@ -17,6 +17,7 @@ export function createPostsRouter({ pool }) {
 
   router.get('/', optionalAuth, postsController.listPosts);
   router.get('/saved', requireAuth, postsController.getSavedPosts);
+  router.post('/link-preview', requireAuth, postsController.getLinkPreview);
   router.get('/:postId', optionalAuth, postsController.getPost);
   router.post('/', requireAuth, postsController.createPost);
   router.put('/:postId', requireAuth, postsController.editPost);
@@ -26,6 +27,10 @@ export function createPostsRouter({ pool }) {
   router.post('/:postId/share', requireAuth, postsController.sharePost);
   router.post('/:postId/save', requireAuth, postsController.toggleSavePost);
   router.put('/:postId/pin', requireAuth, postsController.togglePinPost);
+  router.post('/:postId/poll/vote', requireAuth, postsController.votePostPoll);
+  router.get('/:postId/edit-history', requireAuth, postsController.getPostEditHistory);
+  router.get('/:postId/comments/:commentId/edit-history', requireAuth, postsController.getCommentEditHistory);
+  router.put('/:postId/comment-permission', requireAuth, postsController.updateCommentPermission);
 
   return router;
 }

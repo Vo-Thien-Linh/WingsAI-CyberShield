@@ -105,5 +105,22 @@ def health_check():
     return {"status": "OK", "message": "Backend FastAPI đang hoạt động tốt trên cổng 8000!"}
 
 if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True, reload_dirs=["app"])
+    import os
+    if os.name == "nt":
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.GetStdHandle(-10)
+            mode = ctypes.c_uint32()
+            if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+                # Disable QuickEdit (0x0040) so clicking the CMD window cannot freeze FastAPI
+                kernel32.SetConsoleMode(handle, (mode.value & ~0x0040) | 0x0080)
+        except Exception:
+            pass
+    port = int(os.getenv("PLATFORM_SERVICE_PORT", "8000"))
+    enable_reload = os.getenv("PLATFORM_API_RELOAD", "false").lower() in {"1", "true", "yes"}
+    if enable_reload:
+        uvicorn.run("main:app", host="0.0.0.0", port=port, reload=True, reload_dirs=["app"])
+    else:
+        uvicorn.run(app, host="0.0.0.0", port=port)
 

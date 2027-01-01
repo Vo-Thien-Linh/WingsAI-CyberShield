@@ -231,6 +231,10 @@ export default function App() {
   };
 
   const [liveStreamMedia, setLiveStreamMedia] = useState(null);
+  const [feedSort, setFeedSort] = useState('latest');
+  const [feedNextCursor, setFeedNextCursor] = useState(null);
+  const [feedHasMore, setFeedHasMore] = useState(false);
+  const [isLoadingMorePosts, setIsLoadingMorePosts] = useState(false);
 
   const handleCreateLiveStream = async (streamData, existingMediaStream = null) => {
     const session = await livestreamService.createLiveStream(streamData);
@@ -833,12 +837,64 @@ export default function App() {
 
       if (Array.isArray(result?.data)) {
         setPosts(result.data);
+        setFeedNextCursor(result?.pagination?.nextCursor || null);
+        setFeedHasMore(Boolean(result?.pagination?.hasMore));
         setFeedWarning('');
       }
     } catch (err) {
       console.warn('Lỗi khi làm mới bảng tin:', err);
     } finally {
       setIsLoadingPosts(false);
+    }
+  };
+
+  const handleChangeFeedSort = async (nextSort) => {
+    const normalized = nextSort === 'ranked' ? 'ranked' : 'latest';
+    setFeedSort(normalized);
+    setIsLoadingPosts(true);
+    const effectiveUserId = currentUser?.id || configuredUserId;
+    try {
+      const result = await fetchPosts({
+        userId: effectiveUserId || undefined,
+        sort: normalized,
+        limit: 20,
+      });
+      if (Array.isArray(result?.data)) {
+        setPosts(result.data);
+        setFeedNextCursor(result?.pagination?.nextCursor || null);
+        setFeedHasMore(Boolean(result?.pagination?.hasMore));
+      }
+    } catch (err) {
+      console.warn('Lỗi khi đổi chế độ sắp xếp bảng tin:', err);
+    } finally {
+      setIsLoadingPosts(false);
+    }
+  };
+
+  const handleLoadMorePosts = async () => {
+    if (!feedNextCursor || isLoadingMorePosts) return;
+    setIsLoadingMorePosts(true);
+    const effectiveUserId = currentUser?.id || configuredUserId;
+    try {
+      const result = await fetchPosts({
+        userId: effectiveUserId || undefined,
+        sort: feedSort,
+        limit: 20,
+        cursor: feedNextCursor,
+      });
+      if (Array.isArray(result?.data) && result.data.length > 0) {
+        setPosts((prev) => {
+          const seen = new Set(prev.map((p) => String(p.id)));
+          const appended = result.data.filter((p) => !seen.has(String(p.id)));
+          return [...prev, ...appended];
+        });
+      }
+      setFeedNextCursor(result?.pagination?.nextCursor || null);
+      setFeedHasMore(Boolean(result?.pagination?.hasMore));
+    } catch (err) {
+      console.warn('Lỗi khi tải thêm bài viết:', err);
+    } finally {
+      setIsLoadingMorePosts(false);
     }
   };
 
@@ -1225,6 +1281,7 @@ export default function App() {
         postId,
         content: changes.content,
         imageUrl: changes.imageUrl,
+        ...(changes.imageUrls ? { imageUrls: changes.imageUrls } : {}),
         privacy: changes.privacy,
         forcePost: changes.forcePost,
       });
@@ -1351,6 +1408,8 @@ export default function App() {
         imageUrl: newComment.image || null,
         forceComment: Boolean(options?.forceComment),
         authorFilterKeywords,
+        ...(Array.isArray(newComment.mentions) && newComment.mentions.length > 0 ? { mentions: newComment.mentions } : {}),
+        ...(newComment.linkPreview ? { linkPreview: newComment.linkPreview } : {}),
       });
 
       // Nhận Friendly Nudge từ server cho bình luận
@@ -1482,6 +1541,17 @@ export default function App() {
     const isObj = typeof resolution === 'object' && resolution !== null;
     const status = isObj ? resolution.status : resolution;
     const adminNotes = isObj ? resolution.adminNotes : legacyNotes;
+    const report = reports.find(r => r.id === reportId);
+    if (report?.isGroupEscalation) {
+      try {
+        await resolveReportApi({ reportId, status, adminNotes, userId: currentUser?.id });
+        await loadModerationData();
+      } catch (error) {
+        console.warn('Lỗi xử lý báo cáo nhóm được chuyển Admin tổng:', error.message);
+        throw error;
+      }
+      return;
+    }
     const newLabel = isObj ? (resolution.newLabel || resolution.textAction?.newLabel || 'Toxic') : 'Toxic';
     const oldLabel = isObj ? (resolution.oldLabel || resolution.textAction?.oldLabel || 'Normal') : 'Normal';
     const newImageLabel = isObj ? (resolution.newImageLabel || resolution.imageAction?.newLabel || null) : null;
@@ -1507,7 +1577,6 @@ export default function App() {
       return r;
     }));
 
-    const report = reports.find(r => r.id === reportId);
     const hasImage = Boolean(report?.imageUrl || report?.image || newImageLabel);
 
     // 2. PHÂN NHÁNH XỬ LÝ TRÊN FEED BÀI VIẾT:
@@ -2175,7 +2244,7 @@ export default function App() {
   }
 
   return (
-    <div className={`w-full max-w-full overflow-x-clip bg-slate-100/80 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-500 selection:text-white flex flex-col font-sans transition-colors duration-200 ${activeTab === 'messages' ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'}`}>
+    <div className={`wings-app-shell w-full max-w-full overflow-x-clip text-slate-900 dark:text-slate-100 selection:bg-blue-500 selection:text-white flex flex-col font-sans transition-colors duration-200 ${activeTab === 'messages' ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'}`}>
 
 
       {/* Thanh điều hướng chính */}
@@ -2253,6 +2322,11 @@ export default function App() {
             onToggleSave={handleToggleSavePost}
             onViewPost={handleViewPost}
             onOpenGroup={handleOpenGroupFromFeed}
+            feedSort={feedSort}
+            onChangeFeedSort={handleChangeFeedSort}
+            hasMorePosts={feedHasMore}
+            isLoadingMorePosts={isLoadingMorePosts}
+            onLoadMorePosts={handleLoadMorePosts}
           />
         )}
 

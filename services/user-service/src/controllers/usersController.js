@@ -1,6 +1,7 @@
 import { VALID_ROLES, normalizeRole } from '../../../../backend/src/utils/rbac.js';
 import { getTrustTier, getUserTrustHistory } from '../../../../backend/src/services/trustScoreService.js';
 import { formatImageModerationForViewer } from '../../../../backend/src/services/imageModerationResponse.js';
+import { formatPollForViewer } from '../../../../backend/src/utils/postComposerExtras.js';
 import { validateBackendProfileUpdate } from '../../../../backend/src/utils/profileValidation.js';
 
 /**
@@ -398,8 +399,14 @@ export function createUsersController({ userRepository, pool }) {
         const { userId } = req.params;
         const viewerId = req.user?.id || null;
         const posts = await userRepository.findUserPosts(userId, viewerId);
+        const now = new Date();
+        const visiblePosts = posts.filter((p) => {
+          if (p?.publish_status !== 'scheduled') return true;
+          if (p.scheduled_at && new Date(p.scheduled_at) <= now) return true;
+          return Boolean(viewerId && String(p.author_id) === String(viewerId));
+        });
 
-        const formatted = posts.map((p) => {
+        const formatted = visiblePosts.map((p) => {
           const rawImageModeration = p.imageModeration || (p.image_moderation_status ? {
             status: p.image_moderation_status,
             label: p.image_moderation_label || null,
@@ -441,6 +448,16 @@ export function createUsersController({ userRepository, pool }) {
               status: p.ai_status || 'approved',
             },
             aiStatusValue: p.ai_status || 'approved',
+            ...(p.feeling ? { feeling: p.feeling } : {}),
+            ...(p.location ? { location: p.location } : {}),
+            ...(Array.isArray(p.mentions) && p.mentions.length > 0 ? { mentions: p.mentions } : {}),
+            ...(p.poll ? { poll: formatPollForViewer(p.poll, viewerId) } : {}),
+            ...(p.link_preview ? { linkPreview: p.link_preview } : {}),
+            ...(p.scheduled_at ? { scheduledAt: p.scheduled_at } : {}),
+            ...(p.publish_status && p.publish_status !== 'published' ? { publishStatus: p.publish_status } : {}),
+            ...(p.comment_permission && p.comment_permission !== 'everyone' ? { commentPermission: p.comment_permission } : {}),
+            ...(Array.isArray(p.image_alt_texts) && p.image_alt_texts.length > 0 ? { imageAltTexts: p.image_alt_texts } : {}),
+            ...(p.edited_at ? { isEdited: true, editedAt: p.edited_at } : {}),
             comments: (p.comments || []).map((c) => ({
               id: String(c.id),
               parentId: c.parentId ? String(c.parentId) : (c.parent_id ? String(c.parent_id) : null),
@@ -474,6 +491,9 @@ export function createUsersController({ userRepository, pool }) {
               reactionCounts: c.reactionCounts || { like: 0, love: 0, haha: 0, wow: 0, sad: 0, angry: 0 },
               totalReactions: Number(c.totalReactions || 0),
               myReaction: c.myReaction || null,
+              ...(Array.isArray(c.mentions) && c.mentions.length > 0 ? { mentions: c.mentions } : {}),
+              ...((c.linkPreview || c.link_preview) ? { linkPreview: c.linkPreview || c.link_preview } : {}),
+              ...((c.editedAt || c.edited_at) ? { isEdited: true, editedAt: c.editedAt || c.edited_at } : {}),
               time: formatRelativeTime(c.created_at),
               createdAt: c.created_at,
             })),

@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -86,7 +86,11 @@ def test_auth_register_verify_login_me_and_logout_flow(client_and_db):
         "phone": "0912345670",
         "password": "Password123",
         "confirm_password": "Password123",
+        "terms_accepted": True,
     }
+    no_consent = {key: value for key, value in register_payload.items() if key != "terms_accepted"}
+    assert client.post("/api/auth/register", json=no_consent).status_code == 400
+    assert client.post("/api/auth/register", json={**no_consent, "terms_accepted": False}).status_code == 400
     reg_res = client.post("/api/auth/register", json=register_payload)
     assert reg_res.status_code == 200, reg_res.text
     assert reg_res.json()["success"] is True
@@ -166,6 +170,7 @@ def test_auth_password_reset_otp_and_validators(client_and_db):
             "phone": "0981112233",
             "password": "Password123",
             "confirm_password": "Password123",
+            "terms_accepted": True,
         },
     ).status_code == 200
 
@@ -252,12 +257,12 @@ def test_auth_sanction_auto_unlock_and_demo_seed(client_and_db):
         assert exc_info.value.status_code == 400
 
         # Permanent ban, active temp ban, expired temp ban, expired cooldown, and cooldown with None deadline
-        _create_user(db, "bbbbbbbb-0000-4000-8000-000000000001", "login_cd_exp", "cd.login@example.com", "0971111111", "CD Login", status="cooldown", cooldown_until=datetime.utcnow() - timedelta(minutes=2))
-        _create_user(db, "bbbbbbbb-0000-4000-8000-000000000002", "login_ban_act", "ban.act@example.com", "0972222222", "Ban Act", status="banned", banned_until=datetime.utcnow() + timedelta(hours=2), ban_reason="Spam")
-        _create_user(db, "bbbbbbbb-0000-4000-8000-000000000003", "login_ban_exp", "ban.exp@example.com", "0973333333", "Ban Exp", status="banned", banned_until=datetime.utcnow() - timedelta(minutes=2))
+        _create_user(db, "bbbbbbbb-0000-4000-8000-000000000001", "login_cd_exp", "cd.login@example.com", "0971111111", "CD Login", status="cooldown", cooldown_until=datetime.now(timezone.utc) - timedelta(minutes=2))
+        _create_user(db, "bbbbbbbb-0000-4000-8000-000000000002", "login_ban_act", "ban.act@example.com", "0972222222", "Ban Act", status="banned", banned_until=datetime.now(timezone.utc) + timedelta(hours=2), ban_reason="Spam")
+        _create_user(db, "bbbbbbbb-0000-4000-8000-000000000003", "login_ban_exp", "ban.exp@example.com", "0973333333", "Ban Exp", status="banned", banned_until=datetime.now(timezone.utc) - timedelta(minutes=2))
         _create_user(db, "bbbbbbbb-0000-4000-8000-000000000004", "login_ban_perm", "ban.perm@example.com", "0974444444", "Ban Perm", status="banned", banned_until=None, ban_reason="Permanent")
         _create_user(db, "bbbbbbbb-0000-4000-8000-000000000005", "login_cd_none", "cd.none@example.com", "0975555555", "CD None", status="cooldown", cooldown_until=None)
-        _create_user(db, "bbbbbbbb-0000-4000-8000-000000000006", "me_cd_exp", "me.cd@example.com", "0976666666", "ME CD", status="cooldown", cooldown_until=datetime.utcnow() - timedelta(minutes=5))
+        _create_user(db, "bbbbbbbb-0000-4000-8000-000000000006", "me_cd_exp", "me.cd@example.com", "0976666666", "ME CD", status="cooldown", cooldown_until=datetime.now(timezone.utc) - timedelta(minutes=5))
     finally:
         db.close()
 

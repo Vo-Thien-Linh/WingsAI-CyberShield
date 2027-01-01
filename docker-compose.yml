@@ -29,6 +29,7 @@ services:
       - ./backend/.env
     environment:
       - NODE_ENV=development
+      - AI_SERVICE_URL=http://ai-service:8001
     restart: always
 
   ai-service:

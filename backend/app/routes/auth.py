@@ -20,6 +20,8 @@ router = APIRouter(prefix="/auth", tags=["Xác thực người dùng (Auth)"])
     description="Tạo tài khoản với tên hiển thị, email, số điện thoại, mật khẩu (mã hóa Bcrypt)"
 )
 def register(request: RegisterRequest, db: Session = Depends(get_db)):
+    if not request.terms_accepted:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Vui lòng đồng ý điều khoản sử dụng trước khi đăng ký.")
     user = AuthService.register(request, db)
     return ApiResponse(
         success=True,

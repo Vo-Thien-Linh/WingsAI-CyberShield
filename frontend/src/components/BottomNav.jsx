@@ -75,7 +75,7 @@ export default function BottomNav({
   return (
     <nav
       aria-label="Thanh điều hướng dưới"
-      className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 transition-colors shadow-lg"
+      className="wings-navbar fixed bottom-0 inset-x-0 z-40 border-t transition-colors md:hidden"
       style={{ paddingBottom: 'max(env(safe-area-inset-bottom, 0px), 6px)' }}
     >
       <div className="flex items-center justify-around h-14 px-2 max-w-lg mx-auto">

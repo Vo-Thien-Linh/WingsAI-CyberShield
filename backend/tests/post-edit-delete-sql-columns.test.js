@@ -14,7 +14,7 @@ for (const [, table, body] of schema.matchAll(/CREATE TABLE IF NOT EXISTS\s+(\w+
   }
   tableColumns.set(table.toLowerCase(), columns);
 }
-for (const migration of ['002_posts_edited_at.sql', '003_add_share_post.sql', '004_add_image_moderation.sql', '005_add_moderation_expiry.sql', '006_image_appeal_review_columns.sql', '007_add_comment_moderation_state.sql', '008_image_review_notification_snapshot.sql']) {
+for (const migration of ['002_posts_edited_at.sql', '003_add_share_post.sql', '004_add_image_moderation.sql', '005_add_moderation_expiry.sql', '006_image_appeal_review_columns.sql', '007_add_comment_moderation_state.sql', '008_image_review_notification_snapshot.sql', '027_post_image_attachments.sql']) {
   const sql = readFileSync(fileURLToPath(new URL(`../../database/migrations/${migration}`, import.meta.url)), 'utf8');
   for (const [, table, additions] of sql.matchAll(/ALTER TABLE\s+(\w+)\s+([\s\S]*?);/gi)) {
     const known = tableColumns.get(table.toLowerCase());
@@ -31,7 +31,7 @@ function validateStatement(sql) {
   for (const [, joinedTable, alias] of sql.matchAll(new RegExp(`\\b(?:FROM|JOIN)\\s+${tables}\\s+(?:AS\\s+)?(\\w+)`, 'gi'))) aliases.set(alias.toLowerCase(), joinedTable.toLowerCase());
   const columns = [];
   const addColumn = (raw) => {
-    const name = raw.trim().split(/\s+AS\s+/i)[0];
+    const name = raw.trim().split(/\s+AS\s+/i)[0].replace(/^to_jsonb\((\w+)\)->'([a-z_]+)'$/i, '$1.$2');
     const parts = name.split('.');
     const owner = parts.length > 1 ? aliases.get(parts[0].toLowerCase()) || table : table;
     columns.push({ owner, name: parts.at(-1) });

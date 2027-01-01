@@ -25,7 +25,7 @@ export function createReportRepository({ pool }) {
             ORDER BY created_at DESC
           `;
           const result = await pool.query(q);
-          return result.rows.map(row => {
+          const reports = result.rows.map(row => {
             const textContent = row.target_type === 'post' 
               ? row.post_content 
               : (row.target_type === 'message' 
@@ -87,6 +87,60 @@ export function createReportRepository({ pool }) {
                 confidence: 0.95
               }
             };
+          });
+          const groupEscalations = await pool.query(`
+            SELECT r.id::text AS id, r.group_id::text AS group_id, g.name AS group_name,
+                   r.reporter_id, reporter.full_name AS reporter_name, reporter.avatar_url AS reporter_avatar,
+                   r.escalated_by, escalator.full_name AS escalated_by_name,
+                   r.target_type, r.target_id::text AS target_id, r.parent_post_id::text AS parent_post_id,
+                   r.reason, r.details, r.status, r.escalation_note, r.escalated_at, r.system_admin_notes, r.created_at,
+                   COALESCE(p.content, c.content, '') AS target_content,
+                   COALESCE(p.image_url, c.image_url) AS target_image,
+                   COALESCE(pu.full_name, cu.full_name, 'Thành viên') AS target_author_name
+            FROM community_group_reports r
+            JOIN community_groups g ON g.id = r.group_id
+            JOIN users reporter ON reporter.id = r.reporter_id
+            LEFT JOIN users escalator ON escalator.id = r.escalated_by
+            LEFT JOIN community_group_posts p ON r.target_type = 'post' AND p.id = r.target_id
+            LEFT JOIN community_group_post_comments c ON r.target_type = 'comment' AND c.id = r.target_id
+            LEFT JOIN users pu ON pu.id = p.author_id
+            LEFT JOIN users cu ON cu.id = c.author_id
+            WHERE r.escalated_at IS NOT NULL
+            ORDER BY r.escalated_at DESC NULLS LAST
+          `);
+          const escalatedReports = groupEscalations.rows.map(row => ({
+            id: `group-report:${row.id}`,
+            isGroupEscalation: true,
+            isDirectSystemReport: Boolean(row.escalated_by && String(row.escalated_by) === String(row.reporter_id)),
+            groupId: String(row.group_id),
+            groupName: row.group_name || 'Nhóm',
+            reporter: {
+              id: row.reporter_id,
+              name: row.reporter_name || 'Người dùng',
+              avatar: row.reporter_avatar || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200'
+            },
+            targetType: row.target_type === 'comment' ? 'group_comment' : 'group_post',
+            groupTargetType: row.target_type,
+            targetId: String(row.target_id),
+            parentPostId: row.parent_post_id ? String(row.parent_post_id) : null,
+            targetAuthor: { name: row.target_author_name },
+            contentExcerpt: row.target_content || '',
+            targetExcerpt: row.target_content || '',
+            imageUrl: row.target_image || null,
+            reason: row.reason,
+            reasonLabel: row.reason,
+            details: row.details || '',
+            escalationNote: row.escalation_note || '',
+            escalatedByName: row.escalated_by_name || '',
+            adminNotes: row.escalation_note || '',
+            status: row.status === 'escalated' ? 'pending' : row.status,
+            createdAt: new Date(row.escalated_at || row.created_at).toLocaleString('vi-VN'),
+            systemAdminNotes: row.system_admin_notes || '',
+          }));
+          return [...reports, ...escalatedReports].sort((a, b) => {
+            const aPending = a.status === 'pending' ? 0 : 1;
+            const bPending = b.status === 'pending' ? 0 : 1;
+            return aPending - bPending;
           });
         } catch (err) {
           console.warn('Lỗi lấy báo cáo từ DB PostgreSQL, chuyển sang dữ liệu bộ nhớ:', err.message);
@@ -220,6 +274,60 @@ export function createReportRepository({ pool }) {
         console.warn('Lỗi tìm authorId mục báo cáo:', err.message);
       }
       return null;
+    },
+
+    async resolveGroupEscalation({ id, status, adminNotes = '', reviewerId }) {
+      if (!pool) throw new Error('Không thể xử lý báo cáo nhóm khi cơ sở dữ liệu chưa sẵn sàng');
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const result = await client.query(
+          `UPDATE community_group_reports
+           SET status = $2, system_admin_notes = $3, system_reviewed_by = $4,
+               system_reviewed_at = CURRENT_TIMESTAMP
+           WHERE id = $1 AND status = 'escalated'
+           RETURNING id::text AS id, group_id, target_type, target_id, parent_post_id`,
+          [id, status, adminNotes || '', reviewerId || null]
+        );
+        const report = result.rows[0];
+        if (!report) {
+          const error = new Error('Báo cáo nhóm không còn chờ Admin tổng xử lý');
+          error.statusCode = 409;
+          throw error;
+        }
+        if (status === 'resolved_violation') {
+          if (report.target_type === 'post') {
+            await client.query(
+              `UPDATE community_group_posts
+               SET review_status = 'rejected', review_note = $3,
+                   reviewed_by = $4, reviewed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+               WHERE group_id = $1 AND id = $2`,
+              [report.group_id, report.target_id, adminNotes || 'Vi phạm quy định nhóm.', reviewerId || null]
+            );
+          } else {
+            await client.query(
+              `DELETE FROM community_group_post_comments c
+               USING community_group_posts p
+               WHERE c.id = $1 AND c.post_id = p.id AND p.group_id = $2`,
+              [report.target_id, report.group_id]
+            );
+          }
+        }
+        await client.query('COMMIT');
+        return {
+          id: `group-report:${report.id}`,
+          isGroupEscalation: true,
+          status,
+          adminNotes: adminNotes || '',
+          targetType: report.target_type === 'comment' ? 'group_comment' : 'group_post',
+          targetId: String(report.target_id),
+        };
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
     },
 
     /**
