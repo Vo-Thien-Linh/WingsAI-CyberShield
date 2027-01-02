@@ -83,6 +83,8 @@ class SettingsService:
             notify_comments=settings.notify_comments,
             notify_friend_requests=settings.notify_friend_requests,
             notify_ai_warnings=settings.notify_ai_warnings,
+            notify_messages=settings.notify_messages,
+            notify_calls=settings.notify_calls,
             sound_enabled=settings.sound_enabled,
 
             two_factor_enabled=settings.two_factor_enabled,
@@ -209,6 +211,10 @@ class SettingsService:
             settings.notify_friend_requests = req.notify_friend_requests
         if req.notify_ai_warnings is not None:
             settings.notify_ai_warnings = req.notify_ai_warnings
+        if req.notify_messages is not None:
+            settings.notify_messages = req.notify_messages
+        if req.notify_calls is not None:
+            settings.notify_calls = req.notify_calls
         if req.sound_enabled is not None:
             settings.sound_enabled = req.sound_enabled
 

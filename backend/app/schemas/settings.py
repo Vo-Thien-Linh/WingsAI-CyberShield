@@ -103,6 +103,8 @@ class NotificationSettingsRequest(BaseModel):
     notify_comments: Optional[bool] = None
     notify_friend_requests: Optional[bool] = None
     notify_ai_warnings: Optional[bool] = None
+    notify_messages: Optional[bool] = None
+    notify_calls: Optional[bool] = None
     sound_enabled: Optional[bool] = None
 
 
@@ -157,6 +159,8 @@ class UserSettingsResponse(BaseModel):
     notify_comments: bool = True
     notify_friend_requests: bool = True
     notify_ai_warnings: bool = True
+    notify_messages: bool = True
+    notify_calls: bool = True
     sound_enabled: bool = True
 
     # Security

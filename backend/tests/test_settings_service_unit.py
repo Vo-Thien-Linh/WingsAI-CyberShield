@@ -42,7 +42,7 @@ def test_settings_schemas_and_service_unit():
         take_a_break_mode=False, post_default_privacy="public", who_can_send_friend_requests="everyone",
         who_can_message="everyone", show_email=False, show_phone=False,
         notify_likes=True, notify_comments=True, notify_friend_requests=True, notify_ai_warnings=True,
-        sound_enabled=True, theme="light", language="vi", two_factor_enabled=False, updated_at=now,
+        notify_messages=True, notify_calls=True, sound_enabled=True, theme="light", language="vi", two_factor_enabled=False, updated_at=now,
     )
 
     # ChangePasswordRequest validators
@@ -153,7 +153,7 @@ def test_settings_routes_unit(monkeypatch):
             SettingsService.update_notifications,
             NotificationSettingsRequest,
             dict(notify_likes=True, notify_comments=True, notify_friend_requests=False,
-                 notify_ai_warnings=True, sound_enabled=True),
+                 notify_ai_warnings=True, notify_messages=False, notify_calls=False, sound_enabled=True),
             dict(sound_enabled=False),
         ),
         (

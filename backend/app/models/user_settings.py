@@ -29,6 +29,8 @@ class UserSettings(Base):
     notify_comments = Column(Boolean, default=True, nullable=False)
     notify_friend_requests = Column(Boolean, default=True, nullable=False)
     notify_ai_warnings = Column(Boolean, default=True, nullable=False)
+    notify_messages = Column(Boolean, default=True, nullable=False)
+    notify_calls = Column(Boolean, default=True, nullable=False)
     sound_enabled = Column(Boolean, default=True, nullable=False)
 
     # 4. Bảo mật nâng cao
