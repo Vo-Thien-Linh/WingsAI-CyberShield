@@ -358,13 +358,12 @@ export function registerBranchCoverage90Suite(describeFn, testFn) {
         const fallback2 = await repoErr.createAiOverride({ adminId: 'a1' });
         assert.ok(fallback2.id.startsWith('ovr-'));
 
-        // findAiOverridesForExport & getStats error fallbacks
+        // findAiOverridesForExport fallback & getStats error propagation
         const exported = await repoErr.findAiOverridesForExport();
         assert.ok(Array.isArray(exported));
         const allLogs = await repoErr.findAllAiOverrides();
         assert.ok(Array.isArray(allLogs));
-        const stats = await repoErr.getStats();
-        assert.ok(stats);
+        await assert.rejects(() => repoErr.getStats(), /db err/);
       } finally {
         aiOverrideLogsStore.length = origLen;
       }
