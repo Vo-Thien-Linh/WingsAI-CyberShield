@@ -70,7 +70,7 @@ class ConnectionManager:
                 continue
             await self.send_to_user(uid, message)
 
-    async def send_to_user(self, user_id: str, message: dict) -> bool:
+    async def send_to_user(self, user_id: str, message: dict, exclude: Optional[WebSocket] = None) -> bool:
         target_str = str(user_id).strip().lower()
         delivered = False
         matching_keys = [k for k in list(self.active_connections.keys()) if str(k).strip().lower() == target_str]
@@ -78,6 +78,8 @@ class ConnectionManager:
         for k in matching_keys:
             dead = set()
             for ws in list(self.active_connections.get(k, [])):
+                if ws is exclude:
+                    continue
                 try:
                     await ws.send_json(message)
                     delivered = True
@@ -274,6 +276,13 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
                             msg_payload["caller_id"] = user_id
                         await manager.send_to_user(str(target_user_id), msg_payload)
 
+                        # Đã trả lời ở một tab/thiết bị thì các tab/thiết bị còn lại ngừng đổ chuông
+                        if event_type == "CALL_RESPONSE":
+                            await manager.send_to_user(str(user_id), {
+                                "type": "CALL_HANDLED_ELSEWHERE",
+                                "caller_id": str(target_user_id)
+                            }, exclude=websocket)
+
             # Xử lý các sự kiện Báo hiệu Cuộc gọi nhóm WebRTC (Group Call Signaling)
             elif event_type == "GROUP_CALL_START":
                 conv_id = msg_payload.get("conversation_id")
@@ -417,6 +426,11 @@ async def websocket_endpoint(websocket: WebSocket, user_id: str):
                             "call_type": room["call_type"],
                             "participants": existing_participants
                         })
+
+                        await manager.send_to_user(str(user_id), {
+                            "type": "CALL_HANDLED_ELSEWHERE",
+                            "conversation_id": conv_id
+                        }, exclude=websocket)
 
                         for p in existing_participants:
                             await manager.send_to_user(str(p["user_id"]), {

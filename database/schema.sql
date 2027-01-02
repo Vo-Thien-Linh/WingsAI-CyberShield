@@ -503,6 +503,8 @@ CREATE TABLE IF NOT EXISTS user_settings (
     notify_comments BOOLEAN NOT NULL DEFAULT TRUE,
     notify_friend_requests BOOLEAN NOT NULL DEFAULT TRUE,
     notify_ai_warnings BOOLEAN NOT NULL DEFAULT TRUE,
+    notify_messages BOOLEAN NOT NULL DEFAULT TRUE,
+    notify_calls BOOLEAN NOT NULL DEFAULT TRUE,
     sound_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE,
     theme VARCHAR(20) NOT NULL DEFAULT 'light',

@@ -114,6 +114,13 @@ def ensure_schema_migrations(eng):
                     if "last_seen" not in existing_user_cols:
                         conn.execute(text("ALTER TABLE users ADD COLUMN last_seen TIMESTAMP"))
 
+                existing_settings_cols = [r[1] for r in conn.execute(text("PRAGMA table_info(user_settings)")).fetchall()]
+                if existing_settings_cols:
+                    if "notify_messages" not in existing_settings_cols:
+                        conn.execute(text("ALTER TABLE user_settings ADD COLUMN notify_messages BOOLEAN NOT NULL DEFAULT 1"))
+                    if "notify_calls" not in existing_settings_cols:
+                        conn.execute(text("ALTER TABLE user_settings ADD COLUMN notify_calls BOOLEAN NOT NULL DEFAULT 1"))
+
                 existing_conv_cols = [r[1] for r in conn.execute(text("PRAGMA table_info(conversations)")).fetchall()]
                 if existing_conv_cols:
                     if "blocked_by" not in existing_conv_cols:
@@ -177,6 +184,15 @@ def ensure_schema_migrations(eng):
                             conn.execute(text("ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_type VARCHAR(20) DEFAULT 'text'"))
                         if "reply_to_id" not in msg_cols:
                             conn.execute(text("ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id BIGINT REFERENCES messages(id) ON DELETE SET NULL"))
+
+                    settings_cols = [r[0] for r in conn.execute(text(
+                        "SELECT column_name FROM information_schema.columns WHERE table_name = 'user_settings'"
+                    )).fetchall()]
+                    if settings_cols:
+                        if "notify_messages" not in settings_cols:
+                            conn.execute(text("ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS notify_messages BOOLEAN NOT NULL DEFAULT TRUE"))
+                        if "notify_calls" not in settings_cols:
+                            conn.execute(text("ALTER TABLE user_settings ADD COLUMN IF NOT EXISTS notify_calls BOOLEAN NOT NULL DEFAULT TRUE"))
 
                     if conv_cols:
                         if "blocked_by" not in conv_cols:

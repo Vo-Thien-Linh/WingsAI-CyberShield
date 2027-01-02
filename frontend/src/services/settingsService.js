@@ -87,6 +87,8 @@ const DEFAULT_SETTINGS = {
   notify_comments: true,
   notify_friend_requests: true,
   notify_ai_warnings: true,
+  notify_messages: true,
+  notify_calls: true,
   sound_enabled: true,
 
   // Bảo mật

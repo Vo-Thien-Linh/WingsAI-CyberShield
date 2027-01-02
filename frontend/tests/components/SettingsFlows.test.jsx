@@ -102,9 +102,11 @@ test('notifications preview audio and save the selected preferences', async () =
   await tab('notifications');
 
   fireEvent.click(screen.getByTitle('Nghe thử âm thanh thông báo'));
-  const [aiWarnings, likes, , , sound] = screen.getAllByRole('checkbox');
+  const [aiWarnings, likes, , , messages, calls, sound] = screen.getAllByRole('checkbox');
   fireEvent.click(aiWarnings);
   fireEvent.click(likes);
+  expect(messages.checked).toBe(true);
+  fireEvent.click(calls);
   fireEvent.click(sound);
   expect(playNotificationSound).toHaveBeenCalledTimes(1);
   fireEvent.click(sound);
@@ -116,6 +118,8 @@ test('notifications preview audio and save the selected preferences', async () =
     notify_likes: false,
     notify_comments: true,
     notify_friend_requests: true,
+    notify_messages: true,
+    notify_calls: false,
     sound_enabled: true
   };
   expect(service.updateNotifications).toHaveBeenCalledWith(preferences);
