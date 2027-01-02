@@ -7,6 +7,7 @@ import {
   Volume2
 } from 'lucide-react';
 import { settingsService } from '../services/settingsService';
+import DesktopNotificationSetting from './DesktopNotificationSetting';
 import { playNotificationSound } from '../utils/soundUtil';
 import { profileService } from '../services/profileService';
 import { fetchUserTrustHistory } from '../api/client';
@@ -72,6 +73,8 @@ export default function SettingsView({
     notify_comments: true,
     notify_friend_requests: true,
     notify_ai_warnings: true,
+    notify_messages: true,
+    notify_calls: true,
     sound_enabled: true,
 
     // Security & 2FA
@@ -315,6 +318,8 @@ export default function SettingsView({
         notify_comments: settings.notify_comments,
         notify_friend_requests: settings.notify_friend_requests,
         notify_ai_warnings: settings.notify_ai_warnings,
+        notify_messages: settings.notify_messages,
+        notify_calls: settings.notify_calls,
         sound_enabled: settings.sound_enabled
       });
       if (onUpdateUser) {
@@ -325,6 +330,8 @@ export default function SettingsView({
             notify_comments: settings.notify_comments,
             notify_friend_requests: settings.notify_friend_requests,
             notify_ai_warnings: settings.notify_ai_warnings,
+            notify_messages: settings.notify_messages,
+            notify_calls: settings.notify_calls,
             sound_enabled: settings.sound_enabled
           }
         });
@@ -1120,6 +1127,8 @@ export default function SettingsView({
                   { key: 'notify_likes', label: t('notifications_settings.likes'), desc: isEn ? 'When someone likes, loves, or reacts to your posts.' : 'Khi ai đó Thích, Yêu thích hoặc Haha bài viết của bạn.' },
                   { key: 'notify_comments', label: t('notifications_settings.comments'), desc: isEn ? 'When someone comments on your posts.' : 'Khi có người để lại bình luận trên bài viết của bạn.' },
                   { key: 'notify_friend_requests', label: t('notifications_settings.requests'), desc: isEn ? 'When someone sends you a new friend request.' : 'Khi có người dùng gửi lời mời kết bạn mới.' },
+                  { key: 'notify_messages', label: t('notifications_settings.messages'), desc: isEn ? 'Show a pop-up with sound when someone messages you.' : 'Hiện thông báo nổi kèm âm thanh khi có người nhắn tin cho bạn.' },
+                  { key: 'notify_calls', label: t('notifications_settings.calls'), desc: isEn ? 'Ring when someone calls you. When off, the call screen still appears, without ringing.' : 'Đổ chuông khi có người gọi cho bạn. Nếu tắt, màn hình cuộc gọi vẫn hiện nhưng không đổ chuông.' },
                   { key: 'sound_enabled', label: t('notifications_settings.sound'), desc: t('notifications_settings.sound_desc') }
                 ].map((item) => (
                   <div 
@@ -1152,6 +1161,7 @@ export default function SettingsView({
                       )}
                       <input 
                         type="checkbox" 
+                        aria-label={item.label}
                         checked={settings[item.key]} 
                         onChange={(e) => {
                           const checked = e.target.checked;
@@ -1165,6 +1175,7 @@ export default function SettingsView({
                     </div>
                   </div>
                 ))}
+                <DesktopNotificationSetting />
               </div>
 
               <div className="pt-4 flex justify-end">
