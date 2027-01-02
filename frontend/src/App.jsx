@@ -50,6 +50,7 @@ import {
   createAppealApi,
   resolveAppealApi,
   fetchAiOverridesList,
+  deleteAiOverrideApi,
   createAiOverrideApi,
   fetchStories,
   fetchStoryByIdApi,
@@ -1763,6 +1764,7 @@ export default function App() {
           contentId: report?.targetId || reportId,
           rawText: report?.contentExcerpt || report?.targetExcerpt || 'Nội dung văn bản vi phạm',
           imageUrl: null,
+          source: 'report',
           originalAiLabel: oldLabel || 'Normal',
           correctedLabel: newLabel,
           overrideReason: adminNotes || `Xác nhận vi phạm văn bản: ${oldLabel} → ${newLabel}`,
@@ -1779,6 +1781,7 @@ export default function App() {
           contentId: report?.targetId || reportId,
           rawText: report?.imageUrl || report?.image || 'Hình ảnh vi phạm',
           imageUrl: report?.imageUrl || report?.image || null,
+          source: 'report',
           originalAiLabel: oldImageLabel || 'Clean',
           correctedLabel: newImageLabel,
           overrideReason: adminNotes || `Xác nhận vi phạm hình ảnh: ${oldImageLabel || 'Clean'} → ${newImageLabel}`,
@@ -1796,6 +1799,7 @@ export default function App() {
           contentId: report?.targetId || reportId,
           rawText: report?.contentExcerpt || report?.targetExcerpt || report?.imageUrl || 'Nội dung vi phạm',
           imageUrl: report?.imageUrl || null,
+          source: 'report',
           originalAiLabel: oldLabel || report?.aiStatus?.label || 'Normal',
           correctedLabel: newLabel,
           overrideReason: adminNotes || `Xác nhận vi phạm từ báo cáo: Gán lại nhãn ${newLabel}`,
@@ -2039,6 +2043,7 @@ export default function App() {
         contentType: appeal.contentType || 'post',
         contentId: appeal.contentId,
         rawText: appeal.originalText,
+        source: 'appeal',
         originalAiLabel: appeal.aiPredictedLabel || 'Toxic',
         originalConfidence: appeal.aiConfidence || 0.90,
         correctedLabel: newLabel,
@@ -2150,6 +2155,7 @@ export default function App() {
       contentType,
       contentId,
       rawText,
+      source: 'manual',
       originalAiLabel,
       originalConfidence: 0.95,
       correctedLabel,
@@ -2526,8 +2532,41 @@ export default function App() {
               reports={reports}
               onResolveReport={handleResolveReport}
               aiOverrides={aiOverrides}
+              onDeleteOverride={async id => {
+                const response = await deleteAiOverrideApi(id);
+                if (!response?.success) throw new Error('Không thể xóa bản ghi.');
+                setAiOverrides(prev => prev.filter(log => String(log.id) !== String(id)));
+              }}
               posts={posts}
-              onUnhidePost={(postId) => setPosts(prev => prev.map(p => p.id === postId ? { ...p, isHidden: false, isSoftHidden: false, ai_status: 'approved' } : p))}
+              onUnhidePost={async (postId) => {
+                setPosts(prev => prev.map(p => String(p.id) === String(postId) ? {
+                  ...p,
+                  isHidden: false,
+                  isSoftHidden: false,
+                  ai_status: 'approved',
+                  aiStatus: { ...(p.aiStatus || {}), label: 'Normal', status: 'approved' },
+                  moderationStatus: 'approved',
+                } : p));
+                if (currentUser?.id && typeof createAiOverrideApi === 'function') {
+                  try {
+                    const matched = posts.find(p => String(p.id) === String(postId));
+                    await createAiOverrideApi({
+                      userId: currentUser.id,
+                      data: {
+                        contentType: 'post',
+                        contentId: postId,
+                        rawText: matched?.content || '',
+                        originalAiLabel: matched?.ai_label || matched?.aiStatus?.label || 'Violence',
+                        correctedLabel: 'Normal',
+                        overrideReason: 'Khôi phục bài viết từ mục Nội dung bị ẩn',
+                      },
+                    });
+                    await loadModerationData();
+                  } catch (err) {
+                    console.warn('Lỗi khôi phục bài viết trong CSDL:', err?.message || err);
+                  }
+                }
+              }}
               currentUser={currentUser}
               onRefresh={loadModerationData}
             />

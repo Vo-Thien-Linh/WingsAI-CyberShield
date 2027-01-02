@@ -450,6 +450,7 @@ CREATE TABLE IF NOT EXISTS ai_override_logs (
     content_type VARCHAR(20) NOT NULL, -- 'post', 'comment', 'message'
     content_id BIGINT NOT NULL,
     raw_text TEXT NOT NULL,
+    override_source VARCHAR(16),
     original_ai_label VARCHAR(50) NOT NULL,  -- Nhãn AI dự đoán ban đầu (Ví dụ: Toxic)
     original_confidence NUMERIC(5, 4),
     corrected_label VARCHAR(50) NOT NULL,    -- Nhãn đúng do Admin chỉnh lại (Ví dụ: Normal)

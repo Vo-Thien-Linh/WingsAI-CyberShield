@@ -587,8 +587,8 @@ export function createReportRepository({ pool }) {
                 // Quy tắc 2: Chỉ ghi cho phần nào có nhãn thay đổi
                 if (isTextChanged) {
                   await pool.query(
-                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason, override_source)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'report')`,
                     [
                       reviewerId,
                       dbRep.target_type,
@@ -613,8 +613,8 @@ export function createReportRepository({ pool }) {
                   }
 
                   await pool.query(
-                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason, override_source)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'report')`,
                     [
                       reviewerId,
                       dbRep.target_type,
@@ -631,8 +631,8 @@ export function createReportRepository({ pool }) {
                 // Fallback nếu không có cờ changed cụ thể (legacy callers)
                 if (!isTextChanged && !isImageChanged && finalNewLabel) {
                   await pool.query(
-                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason, override_source)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'report')`,
                     [
                       reviewerId,
                       dbRep.target_type,
@@ -690,6 +690,7 @@ export function createReportRepository({ pool }) {
             contentId: storeReport?.targetId || report?.targetId || id,
             rawText: rawText || storeReport?.contentExcerpt || storeReport?.targetExcerpt || 'Nội dung văn bản vi phạm',
             imageUrl: null,
+            source: 'report',
             originalAiLabel: finalOldLabel,
             originalConfidence: 0.95,
             correctedLabel: finalNewLabel,
@@ -709,6 +710,7 @@ export function createReportRepository({ pool }) {
             contentId: storeReport?.targetId || report?.targetId || id,
             rawText: storeReport?.imageUrl || 'Hình ảnh vi phạm',
             imageUrl: storeReport?.imageUrl || null,
+            source: 'report',
             originalAiLabel: finalOldImageLabel || 'Clean',
             originalConfidence: 0.95,
             correctedLabel: finalNewImageLabel,
@@ -728,6 +730,7 @@ export function createReportRepository({ pool }) {
             contentId: storeReport?.targetId || report?.targetId || id,
             rawText: rawText || storeReport?.contentExcerpt || storeReport?.imageUrl || 'Nội dung vi phạm',
             imageUrl: storeReport?.imageUrl || null,
+            source: 'report',
             originalAiLabel: finalOldLabel,
             originalConfidence: 0.95,
             correctedLabel: finalNewLabel,

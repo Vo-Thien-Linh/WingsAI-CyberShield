@@ -119,7 +119,7 @@ describe('Wave 9: App full moderation handlers, MessagesView story refs/sidebar/
     const appealActionBtn = screen.queryAllByText('Xử lý khiếu nại')[0];
     if (appealActionBtn) {
       fireEvent.click(appealActionBtn);
-      const normalOpt = screen.queryAllByText('Bình thường (Normal)').pop();
+      const normalOpt = screen.queryAllByText('Normal').pop();
       if (normalOpt?.closest('button')) fireEvent.click(normalOpt.closest('button'));
       const approveAppealBtn = screen.queryAllByRole('button', { name: /Chấp nhận khiếu nại|Xác nhận quyết định|Chấp nhận & Khôi phục/i }).pop();
       if (approveAppealBtn) await act(async () => { fireEvent.click(approveAppealBtn); });

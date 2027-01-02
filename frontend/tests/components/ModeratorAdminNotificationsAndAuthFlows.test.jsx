@@ -146,6 +146,7 @@ describe('ModeratorView, AdminDashboardView, NotificationsView & AuthModal exten
 
     // Switch to Hidden Content tab
     fireEvent.click(screen.getByText('Nội dung bị ẩn'));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
     fireEvent.click(screen.getByText('Khôi phục bài viết'));
     expect(onUnhidePost).toHaveBeenCalledWith('hp-1');
     const cmtSubTab = screen.queryByText(/Bình luận bị ẩn/i);

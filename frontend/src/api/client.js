@@ -802,6 +802,24 @@ export async function resolveAppealApi({ appealId, status, newLabel, adminNotes,
   });
 }
 
+export async function fetchHiddenContentApi(userId) {
+  return request('/api/admin/hidden-content', {
+    headers: userId ? { 'x-user-id': userId } : {},
+  });
+}
+
+export function fetchAdminStats(userId, signal) {
+  return request('/api/admin/stats', {
+    headers: userId ? { 'x-user-id': userId } : {},
+    signal,
+    cache: 'no-store',
+  });
+}
+
+export function deleteAiOverrideApi(id) {
+  return request('/api/admin/ai-overrides/' + encodeURIComponent(id), { method: 'DELETE' });
+}
+
 export async function fetchAiOverridesList(userId) {
   return request('/api/admin/ai-overrides', {
     headers: userId ? { 'x-user-id': userId } : {},

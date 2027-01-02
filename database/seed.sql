@@ -238,27 +238,6 @@ ON CONFLICT (id) DO NOTHING;
 
 
 -- ========================================================
--- 8. TẠO DỮ LIỆU NHẬT KÝ HIỆU CHỈNH NHÃN AI (AI OVERRIDE LOGS)
--- ========================================================
-INSERT INTO ai_override_logs (id, admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason, is_exported_for_retraining, created_at)
-VALUES 
-    (
-        1,
-        'a0000000-0000-0000-0000-000000000099',
-        'comment',
-        2,
-        'Thằng bạn thân chí cốt của tôi điên thật rồi, dám bỏ việc lương cao để khởi nghiệp công nghệ!',
-        'Toxic',
-        0.8840,
-        'Normal',
-        'False Positive: Từ ngữ cảm thán thân mật giữa bạn thân, AI nhận diện nhầm từ "điên".',
-        FALSE,
-        NOW() - INTERVAL '2 hours'
-    )
-ON CONFLICT (id) DO NOTHING;
-
-
--- ========================================================
 -- 9. TẠO QUAN HỆ BẠN BÈ MẪU (FRIENDSHIPS)
 -- ========================================================
 INSERT INTO friendships (requester_id, addressee_id, status)

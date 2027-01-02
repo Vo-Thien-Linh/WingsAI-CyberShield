@@ -1,3 +1,5 @@
+import OverrideFilters from './OverrideFilters';
+import { filterOverrides, overrideSourceName, overrideTypeName } from '../utils/overrideFilters';
 import { useEffect, useState, useMemo } from 'react';
 import { 
   AlertTriangle, FileText, MessageSquare, 
@@ -13,7 +15,13 @@ import VerifiedBadge from './VerifiedBadge';
 import ReportResolutionModal from './ReportResolutionModal';
 import AppealResolutionModal from './AppealResolutionModal';
 import { exportOverrideLogsToExcel, exportOverrideLogsToCSV } from '../utils/exportUtils';
-import { fetchPendingImageModeration, fetchImageAppealQueue, reviewImageModeration } from '../api/client';
+import {
+  fetchPendingImageModeration,
+  fetchImageAppealQueue,
+  reviewImageModeration,
+  fetchHiddenContentApi,
+  createAiOverrideApi,
+} from '../api/client';
 import { applyImageReviewQueueResult, getImageReviewFailure, getImageReviewLoadFailure } from '../utils/imageModerationReviewLogic';
 import ImageModerationQueue from './ImageModerationQueue';
 
@@ -25,6 +33,11 @@ import ImageModerationQueue from './ImageModerationQueue';
  * 3. Nội dung bị ẩn (hidden content) - Giám sát và khôi phục bài viết / bình luận bị ẩn
  * 4. Nhật ký gán nhãn & Xuất file (overrides) - Xuất danh sách nhãn sai ra CSV / Excel
  */
+function confirmRestore(type, content) {
+  const preview = content?.trim().slice(0, 150) || '[Hình ảnh]';
+  return window.confirm(`Khôi phục ${type} này?\n\n${preview}\n\nNgười có quyền xem sẽ thấy lại nội dung sau khi bạn xác nhận.`);
+}
+
 export default function ModeratorView({
   onBackToAdmin,
   isAdmin = false,
@@ -33,6 +46,7 @@ export default function ModeratorView({
   reports = [],
   onResolveReport,
   aiOverrides = [],
+  onDeleteOverride,
   posts = [],
   onUnhidePost,
   currentUser,
@@ -53,40 +67,25 @@ export default function ModeratorView({
   const [toast, setToast] = useState(null); // { type: 'success' | 'error', message: '' }
   const [imageReviewItems, setImageReviewItems] = useState([]);
   const [imageAppealItems, setImageAppealItems] = useState([]);
+  const [hiddenApiPosts, setHiddenApiPosts] = useState([]);
+  const [hiddenApiComments, setHiddenApiComments] = useState([]);
   const [pendingImageDecision, setPendingImageDecision] = useState(null);
   const appealsPerPage = 10;
   const [isExportCustomizerOpen, setIsExportCustomizerOpen] = useState(false);
-  const [selectedOverrideIndices, setSelectedOverrideIndices] = useState(new Set());
-  const [overrideSearchText, setOverrideSearchText] = useState('');
-  const [overrideLabelFilter, setOverrideLabelFilter] = useState('all');
-
-  // Lọc danh sách nhật ký hiệu chỉnh theo nhãn và từ khóa
-  const filteredOverrides = useMemo(() => {
-    return aiOverrides.filter((log) => {
-      // 1. Lọc theo nhãn (so sánh không phân biệt hoa thường với cả nhãn mới và nhãn cũ)
-      if (overrideLabelFilter !== 'all') {
-        const target = overrideLabelFilter.trim().toLowerCase();
-        const curLabel = (log.correctedLabel || log.newLabel || '').trim().toLowerCase();
-        const oldLabel = (log.originalAiLabel || log.oldLabel || '').trim().toLowerCase();
-        if (curLabel !== target && oldLabel !== target) {
-          return false;
-        }
-      }
-
-      // 2. Lọc theo từ khóa tìm kiếm
-      if (overrideSearchText.trim()) {
-        const q = overrideSearchText.trim().toLowerCase();
-        const text = (log.rawText || log.content || log.contentExcerpt || '').toLowerCase();
-        const reason = (log.overrideReason || log.adminNotes || '').toLowerCase();
-        const admin = (log.adminName || '').toLowerCase();
-        if (!text.includes(q) && !reason.includes(q) && !admin.includes(q)) {
-          return false;
-        }
-      }
-
-      return true;
-    });
-  }, [aiOverrides, overrideLabelFilter, overrideSearchText]);
+  const [selectedOverrideKeys, setSelectedOverrideKeys] = useState(new Set());
+  const [filters, setFilters] = useState({});
+  const filteredOverrides = useMemo(() => filterOverrides(aiOverrides, filters), [aiOverrides, filters]);
+  const overrideKey = log => log.id ?? log;
+  const selectedRows = filteredOverrides.filter(log => selectedOverrideKeys.has(overrideKey(log)));
+  const allSelected = filteredOverrides.length > 0 && selectedRows.length === filteredOverrides.length;
+  const exportRows = selectedRows.length ? selectedRows : filteredOverrides;
+  const changeFilters = next => {
+    setFilters(next);
+    setSelectedOverrideKeys(new Set());
+  };
+  const toggleFiltered = () => setSelectedOverrideKeys(
+    new Set(allSelected ? [] : filteredOverrides.map(overrideKey))
+  );
 
   const loadImageQueues = async () => {
     if (!currentUser?.id) return;
@@ -98,9 +97,29 @@ export default function ModeratorView({
     setImageAppealItems(final.data || []);
   };
 
+  const loadHiddenContent = async () => {
+    if (!currentUser?.id || typeof fetchHiddenContentApi !== 'function') return;
+    try {
+      const res = await fetchHiddenContentApi(currentUser.id);
+      if (res?.data) {
+        if (Array.isArray(res.data.posts)) setHiddenApiPosts(res.data.posts);
+        if (Array.isArray(res.data.comments)) setHiddenApiComments(res.data.comments);
+      }
+    } catch {
+      // Fallback sang danh sách posts truyền qua props nếu endpoint chưa sẵn sàng
+    }
+  };
+
   useEffect(() => {
     loadImageQueues().catch(() => setToast(getImageReviewLoadFailure()));
+    loadHiddenContent();
   }, [currentUser?.id]);
+
+  useEffect(() => {
+    if (activeTab === 'hidden-content') {
+      loadHiddenContent();
+    }
+  }, [activeTab, currentUser?.id]);
 
   const handleImageDecision = async (item, stage, decision) => {
     const key = `${item.type}-${item.id}`;
@@ -129,7 +148,7 @@ export default function ModeratorView({
     setIsRefreshing(true);
     try {
       await onRefresh();
-      await loadImageQueues();
+      await Promise.allSettled([loadImageQueues(), loadHiddenContent()]);
     } finally {
       setTimeout(() => setIsRefreshing(false), 500);
     }
@@ -190,46 +209,78 @@ export default function ModeratorView({
     }
   };
 
-  // Lọc bài viết bị ẩn
-  const hiddenPosts = posts.filter(p => {
-    const isHidden = p.isHidden || p.ai_status === 'hidden' || p.ai_status === 'soft_hidden';
-    if (!isHidden) return false;
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const content = (p.content || '').toLowerCase();
-      const author = (p.author?.name || p.full_name || '').toLowerCase();
-      return content.includes(q) || author.includes(q);
+  // Lọc bài viết bị ẩn (kết hợp từ API DB trực tiếp + props posts để không bỏ sót bài bị ẩn của người dùng khác)
+  const hiddenPosts = useMemo(() => {
+    const isPostHidden = (p) => Boolean(
+      p.isHidden
+      || p.is_hidden
+      || p.ai_status === 'hidden'
+      || p.ai_status === 'soft_hidden'
+      || p.aiStatus?.status === 'hidden'
+      || p.aiStatus?.status === 'soft_hidden'
+      || p.moderationStatus === 'hidden'
+      || ['rejected_hold', 'rejected_admin', 'rejected_final', 'hidden'].includes(
+        p.imageModeration?.status || p.imageModerationStatus || p.video?.moderationStatus || p.videoModerationStatus
+      )
+    );
+    const byId = new Map();
+    for (const p of hiddenApiPosts) {
+      byId.set(String(p.id), p);
     }
-    return true;
-  });
+    for (const p of posts) {
+      if (isPostHidden(p)) {
+        const key = String(p.id);
+        if (!byId.has(key)) byId.set(key, p);
+      }
+    }
+    return Array.from(byId.values()).filter((p) => {
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const content = (p.content || '').toLowerCase();
+        const author = (p.author?.name || p.full_name || '').toLowerCase();
+        return content.includes(q) || author.includes(q);
+      }
+      return true;
+    });
+  }, [hiddenApiPosts, posts, searchQuery]);
 
-  // Trích xuất bình luận bị ẩn từ toàn bộ bài viết
-  const hiddenComments = posts.flatMap(p => {
-    const cmts = p.comments || [];
-    return cmts
-      .filter(c => c.isHidden || c.is_hidden || c.ai_status === 'hidden' || c.ai_status === 'soft_hidden' || c.isSoftHidden)
-      .map(c => ({ ...c, parentPost: p }));
-  }).filter(c => {
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const content = (c.content || '').toLowerCase();
-      const author = (c.author?.name || '').toLowerCase();
-      return content.includes(q) || author.includes(q);
+  // Trích xuất bình luận bị ẩn từ API DB trực tiếp + toàn bộ bài viết
+  const hiddenComments = useMemo(() => {
+    const byId = new Map();
+    for (const c of hiddenApiComments) {
+      byId.set(String(c.id), c);
     }
-    return true;
-  });
+    for (const p of posts) {
+      const cmts = p.comments || [];
+      for (const c of cmts) {
+        if (c.isHidden || c.is_hidden || c.ai_status === 'hidden' || c.ai_status === 'soft_hidden' || c.isSoftHidden) {
+          const key = String(c.id);
+          if (!byId.has(key)) byId.set(key, { ...c, parentPost: p });
+        }
+      }
+    }
+    return Array.from(byId.values()).filter((c) => {
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const content = (c.content || '').toLowerCase();
+        const author = (c.author?.name || '').toLowerCase();
+        return content.includes(q) || author.includes(q);
+      }
+      return true;
+    });
+  }, [hiddenApiComments, posts, searchQuery]);
 
   const getLabelBadge = (label) => {
     switch (label) {
       case 'Violence':
-        return <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Bạo lực (Violence)</span>;
+        return <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Violence</span>;
       case 'Hate Speech':
-        return <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-orange-50 text-orange-700 border border-orange-200">Thù địch (Hate Speech)</span>;
+        return <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-orange-50 text-orange-700 border border-orange-200">Hate Speech</span>;
       case 'Toxic':
-        return <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Độc hại (Toxic)</span>;
+        return <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">Toxic</span>;
       case 'Normal':
       case 'Safe':
-        return <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Bình thường (Normal)</span>;
+        return <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Normal</span>;
       default:
         return <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">{label || 'Vi phạm'}</span>;
     }
@@ -504,10 +555,10 @@ export default function ModeratorView({
                   className="h-8 px-2.5 text-xs bg-white border border-slate-200 rounded-md text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-600 cursor-pointer"
                 >
                   <option value="all">Tất cả nhãn hiện tại</option>
-                  <option value="Toxic">Độc hại (Toxic)</option>
-                  <option value="Hate Speech">Thù địch (Hate Speech)</option>
-                  <option value="Violence">Bạo lực (Violence)</option>
-                  <option value="Normal">Bình thường (Normal)</option>
+                  <option value="Toxic">Toxic</option>
+                  <option value="Hate Speech">Hate Speech</option>
+                  <option value="Violence">Violence</option>
+                  <option value="Normal">Normal</option>
                 </select>
 
                 {(appealFilter !== 'all' || appealTypeFilter !== 'all' || appealLabelFilter !== 'all' || searchQuery.trim()) && (
@@ -982,7 +1033,11 @@ export default function ModeratorView({
                         {onUnhidePost && (
                           <button
                             type="button"
-                            onClick={() => onUnhidePost(post.id)}
+                            onClick={async () => {
+                              if (!confirmRestore('bài viết', post.content)) return;
+                              await onUnhidePost(post.id);
+                              setHiddenApiPosts((prev) => prev.filter((item) => String(item.id) !== String(post.id)));
+                            }}
                             className="h-7 px-3 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition cursor-pointer flex items-center gap-1"
                           >
                             <Eye className="w-3.5 h-3.5" />
@@ -993,6 +1048,13 @@ export default function ModeratorView({
                       <p className="text-xs text-slate-700 bg-slate-50 p-3 rounded border border-slate-200 italic">
                         "{post.content || '[Hình ảnh]'}"
                       </p>
+                      {(post.image || post.imageUrl) && (
+                        <img
+                          src={post.image || post.imageUrl}
+                          alt="Ảnh bài viết bị ẩn"
+                          className="max-h-48 rounded-md border border-slate-200 object-contain"
+                        />
+                      )}
                     </div>
                   ))}
                 </div>
@@ -1024,11 +1086,33 @@ export default function ModeratorView({
                         {onResolveAppeal && (
                           <button
                             type="button"
-                            onClick={() => {
-                              // Khôi phục bình luận
-                              const appeal = appeals.find(a => a.contentId === comment.id);
+                            onClick={async () => {
+                              if (!confirmRestore('bình luận', comment.content)) return;
+                              const appeal = appeals.find(a => String(a.contentId) === String(comment.id));
                               if (appeal) {
-                                onResolveAppeal(appeal.id, 'approved', 'Khôi phục bình luận');
+                                await onResolveAppeal(appeal.id, 'approved', 'Khôi phục bình luận');
+                                setHiddenApiComments((prev) => prev.filter((item) => String(item.id) !== String(comment.id)));
+                              } else if (typeof createAiOverrideApi === 'function' && currentUser?.id) {
+                                try {
+                                  await createAiOverrideApi({
+                                    userId: currentUser.id,
+                                    data: {
+                                      contentType: 'comment',
+                                      contentId: comment.id,
+                                      rawText: comment.content || '',
+                                      originalAiLabel: comment.ai_label || comment.aiLabel || 'Toxic',
+                                      correctedLabel: 'Normal',
+                                      overrideReason: 'Khôi phục bình luận từ mục Nội dung bị ẩn',
+                                    },
+                                  });
+                                  setHiddenApiComments((prev) => prev.filter((item) => String(item.id) !== String(comment.id)));
+                                  setToast({ type: 'success', message: 'Đã khôi phục bình luận thành công.' });
+                                  setTimeout(() => setToast(null), 4000);
+                                  if (onRefresh) await onRefresh();
+                                } catch (err) {
+                                  setToast({ type: 'error', message: err?.message || 'Không thể khôi phục bình luận.' });
+                                  setTimeout(() => setToast(null), 4000);
+                                }
                               }
                             }}
                             className="h-7 px-3 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition cursor-pointer flex items-center gap-1"
@@ -1068,26 +1152,18 @@ export default function ModeratorView({
                   </h2>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  Lưu vết toàn bộ các câu văn, hình ảnh được Quản trị viên/Điều hành viên hiệu chỉnh lại nhãn từ báo cáo vi phạm hoặc khiếu nại.
+                  Chọn nhãn trước và sau khi duyệt để xem từng kiểu nhầm lẫn. Khi đổi bộ lọc, lựa chọn cũ sẽ được xóa.
                 </p>
               </div>
 
               {/* Nút hành động Xuất File */}
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <a
-                  href={`/api/admin/ai-overrides/export-excel${currentUser?.id ? `?userId=${encodeURIComponent(currentUser.id)}` : ''}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="h-9 px-3.5 rounded-md border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium transition flex items-center gap-1.5 cursor-pointer"
-                  title="Tải trực tiếp file Excel (.xlsx) qua API Backend từ CSDL"
-                >
-                  <Download className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Tải từ Máy chủ</span>
-                </a>
+
 
                 {/* Nút Tùy Chỉnh & Xuất File (Mở Modal chọn lọc, bỏ mục không cần và sửa trước khi xuất) */}
                 <button
                   type="button"
+                  disabled={!exportRows.length}
                   onClick={() => setIsExportCustomizerOpen(true)}
                   className="h-9 px-3.5 rounded-md border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs"
                   title="Mở cửa sổ lọc bỏ các mục không cần thiết, chọn cột và tinh chỉnh trước khi xuất"
@@ -1098,89 +1174,39 @@ export default function ModeratorView({
 
                 <button
                   type="button"
+                  disabled={!exportRows.length}
                   onClick={() => {
-                    const toExport = selectedOverrideIndices.size > 0
-                      ? aiOverrides.filter((_, idx) => selectedOverrideIndices.has(idx))
-                      : filteredOverrides;
-                    exportOverrideLogsToCSV(toExport);
+                    exportOverrideLogsToCSV(exportRows);
                   }}
                   className="h-9 px-3 rounded-md border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
                   title="Xuất file định dạng CSV UTF-8 BOM"
                 >
                   <FileText className="w-3.5 h-3.5 text-emerald-700" />
-                  <span>Xuất CSV {selectedOverrideIndices.size > 0 ? `(${selectedOverrideIndices.size})` : `(${filteredOverrides.length})`}</span>
+                  <span>Xuất CSV ({exportRows.length})</span>
                 </button>
 
                 <button
                   type="button"
+                  disabled={!exportRows.length}
                   onClick={() => {
-                    const toExport = selectedOverrideIndices.size > 0
-                      ? aiOverrides.filter((_, idx) => selectedOverrideIndices.has(idx))
-                      : filteredOverrides;
-                    exportOverrideLogsToExcel(toExport);
+                    exportOverrideLogsToExcel(exportRows);
                   }}
                   className="h-9 px-4 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition cursor-pointer flex items-center gap-2"
-                  title="Xuất trực tiếp file Excel (.xlsx) chuẩn cột A -> H"
+                  title="Xuất trực tiếp file Excel (.xlsx) chuẩn cột A -> I"
                 >
                   <FileSpreadsheet className="w-4 h-4" />
-                  <span>Xuất Excel {selectedOverrideIndices.size > 0 ? `(${selectedOverrideIndices.size})` : `(${filteredOverrides.length})`}</span>
+                  <span>Xuất Excel ({exportRows.length})</span>
                 </button>
               </div>
             </div>
 
-            {/* Thanh tìm kiếm & lọc nhanh trước khi xuất */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
-              <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[280px]">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    placeholder="Lọc nhanh câu văn, lý do, người sửa..."
-                    value={overrideSearchText}
-                    onChange={(e) => setOverrideSearchText(e.target.value)}
-                    className="w-full pl-8 pr-3 py-1.5 bg-white border border-slate-200 rounded-md text-xs focus:ring-1 focus:ring-emerald-500 focus:outline-hidden"
-                  />
-                </div>
-                <select
-                  value={overrideLabelFilter}
-                  onChange={(e) => setOverrideLabelFilter(e.target.value)}
-                  className="py-1.5 px-2.5 bg-white border border-slate-200 rounded-md text-xs text-slate-700 cursor-pointer"
-                >
-                  <option value="all">Tất cả nhãn mới</option>
-                  <option value="Normal">Normal</option>
-                  <option value="Toxic">Toxic</option>
-                  <option value="Hate Speech">Hate Speech</option>
-                  <option value="Violence">Violence</option>
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-slate-500 font-medium">
-                  Hiển thị: <strong className="text-emerald-700">{filteredOverrides.length}</strong> / {aiOverrides.length} mục
-                  {selectedOverrideIndices.size > 0 && (
-                    <span className="ml-1 text-slate-700 font-bold">
-                      (Đã chọn {selectedOverrideIndices.size})
-                    </span>
-                  )}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const filteredIndices = filteredOverrides.map((log) => aiOverrides.indexOf(log)).filter(i => i >= 0);
-                    const allFilteredSelected = filteredIndices.length > 0 && filteredIndices.every(i => selectedOverrideIndices.has(i));
-                    if (allFilteredSelected) {
-                      const next = new Set(selectedOverrideIndices);
-                      filteredIndices.forEach(i => next.delete(i));
-                      setSelectedOverrideIndices(next);
-                    } else {
-                      const next = new Set(selectedOverrideIndices);
-                      filteredIndices.forEach(i => next.add(i));
-                      setSelectedOverrideIndices(next);
-                    }
-                  }}
-                  className="px-2.5 py-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer"
-                >
-                  {filteredOverrides.length > 0 && filteredOverrides.every((log) => selectedOverrideIndices.has(aiOverrides.indexOf(log))) ? 'Bỏ chọn đang lọc' : 'Chọn tất cả đang lọc'}
+            <div className="space-y-3 p-4 bg-slate-50 border border-slate-200 rounded-xl">
+              <OverrideFilters logs={aiOverrides} value={filters} onChange={changeFilters} placeholder="Lọc nhanh câu văn, lý do, người sửa..." />
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>Hiển thị <strong>{filteredOverrides.length}</strong> / {aiOverrides.length} mục · {selectedRows.length} đã chọn</span>
+                <button type="button" disabled={!filteredOverrides.length} onClick={toggleFiltered}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-semibold disabled:opacity-50">
+                  {allSelected ? 'Bỏ chọn đang lọc' : 'Chọn tất cả đang lọc'}
                 </button>
               </div>
             </div>
@@ -1203,25 +1229,17 @@ export default function ModeratorView({
                       <th className="py-3 px-3 w-10 text-center">
                         <input
                           type="checkbox"
-                          checked={filteredOverrides.length > 0 && filteredOverrides.every((log) => selectedOverrideIndices.has(aiOverrides.indexOf(log)))}
-                          onChange={(e) => {
-                            const next = new Set(selectedOverrideIndices);
-                            filteredOverrides.forEach((log) => {
-                              const origIdx = aiOverrides.indexOf(log);
-                              if (origIdx >= 0) {
-                                if (e.target.checked) next.add(origIdx);
-                                else next.delete(origIdx);
-                              }
-                            });
-                            setSelectedOverrideIndices(next);
-                          }}
+                          aria-label="Chọn tất cả kết quả lọc"
+                          checked={allSelected}
+                          onChange={toggleFiltered}
                           className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
                         />
                       </th>
                       <th className="py-3 px-3 w-16 text-center">A: STT</th>
                       <th className="py-3 px-4 min-w-[240px]">B: Nội dung câu / Hình ảnh gắn nhãn sai</th>
-                      <th className="py-3 px-3 w-28">C: Nhãn cũ</th>
-                      <th className="py-3 px-3 w-28">D: Nhãn mới</th>
+                      <th className="py-3 px-3 min-w-28">Nhãn AI ban đầu</th>
+                      <th className="py-3 px-3 min-w-28">Nhãn đã duyệt</th>
+                      <th className="py-3 px-3 min-w-24">Nguồn</th>
                       <th className="py-3 px-3 w-28">E: Loại nội dung</th>
                       <th className="py-3 px-4 min-w-[180px]">F: Lý do hiệu chỉnh / Ghi chú</th>
                       <th className="py-3 px-3 w-32">G: Người thực hiện</th>
@@ -1231,17 +1249,16 @@ export default function ModeratorView({
                   <tbody className="divide-y divide-slate-100">
                     {filteredOverrides.length === 0 ? (
                       <tr>
-                        <td colSpan={9} className="py-10 text-center text-slate-400">
+                        <td colSpan={10} className="py-10 text-center text-slate-400">
                           <p className="text-sm font-semibold text-slate-600">Không tìm thấy bản ghi nào khớp với điều kiện lọc</p>
                           <p className="text-xs text-slate-400 mt-1">
-                            Thử chọn nhãn khác hoặc xóa từ khóa tìm kiếm "{overrideSearchText}".
+                            Thử đổi điều kiện hoặc chọn “Xóa bộ lọc”.
                           </p>
                         </td>
                       </tr>
                     ) : (
                       filteredOverrides.map((log, index) => {
-                        const originalIndex = aiOverrides.indexOf(log);
-                        const isChecked = selectedOverrideIndices.has(originalIndex >= 0 ? originalIndex : index);
+                        const isChecked = selectedOverrideKeys.has(overrideKey(log));
                         return (
                           <tr key={log.id || index} className={`transition ${isChecked ? 'bg-emerald-50/20 hover:bg-emerald-50/40' : 'hover:bg-slate-50/70'}`}>
                             <td className="py-3 px-3 text-center">
@@ -1249,11 +1266,11 @@ export default function ModeratorView({
                                 type="checkbox"
                                 checked={isChecked}
                                 onChange={() => {
-                                  const targetIdx = originalIndex >= 0 ? originalIndex : index;
-                                  const next = new Set(selectedOverrideIndices);
-                                  if (next.has(targetIdx)) next.delete(targetIdx);
-                                  else next.add(targetIdx);
-                                  setSelectedOverrideIndices(next);
+                                  const targetKey = overrideKey(log);
+                                  const next = new Set(selectedOverrideKeys);
+                                  if (next.has(targetKey)) next.delete(targetKey);
+                                  else next.add(targetKey);
+                                  setSelectedOverrideKeys(next);
                                 }}
                                 className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
                               />
@@ -1280,19 +1297,22 @@ export default function ModeratorView({
                         </td>
                         <td className="py-3 px-3">
                           <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                            {log.originalAiLabel || 'Normal'}
+                            {log.originalAiLabel || log.oldLabel || '—'}
                           </span>
                         </td>
                         <td className="py-3 px-3">
-                          {getLabelBadge(log.correctedLabel || 'Toxic')}
+                          {getLabelBadge(log.correctedLabel || log.newLabel || '—')}
+                        </td>
+                        <td className="py-3 px-3">
+                          {overrideSourceName(log)}
                         </td>
                         <td className="py-3 px-3">
                           <span className="text-[11px] text-slate-600 font-medium">
-                            {log.contentType === 'post' ? 'Bài viết' : log.contentType === 'comment' ? 'Bình luận' : 'Khác'}
+                            {overrideTypeName(log)}
                           </span>
                         </td>
                         <td className="py-3 px-4 text-slate-600 text-[11px]">
-                          {log.overrideReason || log.adminNotes || 'Xử lý báo cáo vi phạm'}
+                          {log.overrideReason || log.adminNotes || '—'}
                         </td>
                         <td className="py-3 px-3 text-slate-700 font-medium">
                           {log.adminName || 'Điều Hành Viên'}
@@ -1344,7 +1364,15 @@ export default function ModeratorView({
       <ExportCustomizerModal
         isOpen={isExportCustomizerOpen}
         onClose={() => setIsExportCustomizerOpen(false)}
-        logs={aiOverrides}
+        logs={exportRows}
+        onDeletePermanently={isAdmin && onDeleteOverride ? async id => {
+          await onDeleteOverride(id);
+          setSelectedOverrideKeys(prev => {
+            const next = new Set(prev);
+            next.delete(id);
+            return next;
+          });
+        } : undefined}
       />
     </div>
   );

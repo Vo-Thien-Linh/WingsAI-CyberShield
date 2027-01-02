@@ -129,7 +129,7 @@ describe('Wave 12: Exact assertions for App Moderation/Routing, MessagesView Onl
     if (remainingAppeal) {
       fireEvent.click(remainingAppeal);
       fireEvent.click(screen.getByText('Chấp nhận khiếu nại (Nhãn sai)'));
-      const vioLabelBtn = screen.queryAllByText('Bạo lực (Violence)').pop()?.closest('button');
+      const vioLabelBtn = screen.queryAllByText('Violence').pop()?.closest('button');
       if (vioLabelBtn) fireEvent.click(vioLabelBtn);
       fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục chấp thuận khiếu nại' }));
       await act(async () => {

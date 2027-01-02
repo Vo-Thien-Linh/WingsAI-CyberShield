@@ -81,19 +81,5 @@ export const appealsStore = [
   }
 ];
 
-export const aiOverrideLogsStore = [
-  {
-    id: 'ovr-1',
-    adminName: 'Quản Trị Viên Hệ Thống',
-    contentType: 'comment',
-    contentId: 'cmt-3',
-    rawText: 'Thằng bạn thân chí cốt của tôi điên thật rồi, dám bỏ việc lương cao để khởi nghiệp công nghệ!',
-    originalAiLabel: 'Toxic',
-    originalConfidence: 0.884,
-    correctedLabel: 'Normal',
-    overrideReason: 'False Positive: Từ ngữ cảm thán thân mật giữa bạn thân, AI nhận diện nhầm từ "điên".',
-    isExportedForRetraining: false,
-    createdAt: '2 giờ trước'
-  }
-];
+export const aiOverrideLogsStore = [];
 

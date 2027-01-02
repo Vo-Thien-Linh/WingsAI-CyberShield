@@ -591,8 +591,8 @@ export function createAppealRepository({ pool }) {
             }
 
             const overrideRes = await client.query(
-              `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+              `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason, override_source)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'appeal')
                RETURNING *`,
               [
                 reviewerId,
@@ -615,6 +615,7 @@ export function createAppealRepository({ pool }) {
                 contentType: oRow.content_type,
                 contentId: String(oRow.content_id),
                 rawText: oRow.raw_text,
+                source: 'appeal',
                 originalAiLabel: oRow.original_ai_label,
                 originalConfidence: Number(oRow.original_confidence) || 0.90,
                 correctedLabel: oRow.corrected_label,
@@ -658,6 +659,7 @@ export function createAppealRepository({ pool }) {
           contentType: appeal?.contentType || updatedAppeal?.contentType || 'post',
           contentId: appeal?.contentId || updatedAppeal?.contentId || id,
           rawText: appeal?.originalText || updatedAppeal?.originalText || '',
+          source: 'appeal',
           originalAiLabel: appeal?.aiPredictedLabel || updatedAppeal?.aiPredictedLabel || 'Toxic',
           originalConfidence: appeal?.aiConfidence || 0.90,
           correctedLabel: finalNewLabel,
