@@ -2,7 +2,7 @@ const sources = { report: 'Báo cáo', appeal: 'Khiếu nại', manual: 'Thủ c
 
 export const overrideSourceName = log => sources[log.source] || sources.unknown;
 export const overrideTypeName = log =>
-  ({ post: 'Bài viết', comment: 'Bình luận', message: 'Tin nhắn', image: 'Hình ảnh' })[log.contentType]
+  ({ group_post: 'Bài viết nhóm', post: 'Bài viết', comment: 'Bình luận', message: 'Tin nhắn', image: 'Hình ảnh' })[log.contentType]
   || (log.imageUrl ? 'Hình ảnh' : 'Khác');
 
 const normalize = value => String(value || '').trim().toLowerCase();

@@ -421,7 +421,7 @@ CREATE TABLE IF NOT EXISTS appeals (
     content_id BIGINT NOT NULL,        -- id nội dung bị AI gắn nhãn
     original_text TEXT NOT NULL,       -- Nội dung nguyên văn bị phạt
     ai_predicted_label VARCHAR(50) NOT NULL, -- 'Toxic', 'Hate Speech', 'Violence'
-    ai_confidence NUMERIC(5, 4) NOT NULL,    -- Độ tin cậy AI đã gán
+    ai_confidence NUMERIC(5, 4),    -- Độ tin cậy AI đã gán
     ai_action_taken VARCHAR(50) NOT NULL,    -- 'auto_hide', 'warn_user', 'cooldown_30s'
     appeal_reason TEXT NOT NULL,       -- Lời giải trình của người dùng (Ví dụ: Trích dẫn văn học, ngữ cảnh hiểu lầm)
     status VARCHAR(20) NOT NULL DEFAULT 'pending', -- 'pending' (chờ duyệt), 'approved' (minh oan thành công), 'rejected' (bác bỏ khiếu nại)
@@ -458,7 +458,7 @@ CREATE TABLE IF NOT EXISTS ai_override_logs (
     is_exported_for_retraining BOOLEAN DEFAULT FALSE, -- Đã kết xuất cho tập dataset train lại chưa
     created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
 
-    CONSTRAINT chk_override_content_type CHECK (content_type IN ('post', 'comment', 'message'))
+    CONSTRAINT chk_override_content_type CHECK (content_type IN ('post', 'comment', 'message', 'image', 'post_image', 'comment_image', 'group_post'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_override_created ON ai_override_logs(created_at DESC);

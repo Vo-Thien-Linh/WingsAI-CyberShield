@@ -55,7 +55,8 @@ export function formatOverrideLogsForExport(logs = [], selectedColumns = null) {
     const newLabel = log.correctedLabel || log.newLabel || 'Normal';
     
     let typeName = 'Nội dung khác';
-    if (log.contentType === 'post') typeName = 'Bài viết';
+    if (log.contentType === 'group_post') typeName = 'Bài viết nhóm';
+    else if (log.contentType === 'post') typeName = 'Bài viết';
     else if (log.contentType === 'comment') typeName = 'Bình luận';
     else if (log.contentType === 'message') typeName = 'Tin nhắn';
     else if (log.imageUrl) typeName = 'Hình ảnh';
@@ -163,7 +164,8 @@ export function exportOverrideLogsToCSV(logs = [], customFileName, selectedColum
     const newLabel = log.correctedLabel || log.newLabel || 'Normal';
     
     let typeName = 'Nội dung khác';
-    if (log.contentType === 'post') typeName = 'Bài viết';
+    if (log.contentType === 'group_post') typeName = 'Bài viết nhóm';
+    else if (log.contentType === 'post') typeName = 'Bài viết';
     else if (log.contentType === 'comment') typeName = 'Bình luận';
     else if (log.contentType === 'message') typeName = 'Tin nhắn';
     else if (log.imageUrl) typeName = 'Hình ảnh';

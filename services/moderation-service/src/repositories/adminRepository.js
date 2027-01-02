@@ -81,24 +81,43 @@ export function createAdminRepository({ pool }) {
      * Hiệu chỉnh nhãn AI thủ công và cập nhật trạng thái bài viết/tài khoản
      */
     async createAiOverride({ adminId, adminName, contentType, contentId, rawText, originalAiLabel, correctedLabel, overrideReason }) {
-      const numContentId = parseInt(String(contentId || '1').replace(/\D/g, ''), 10) || 1;
-      const validContentType = ['post', 'comment', 'message'].includes(contentType) ? contentType : 'post';
+      const match = /^(?:(post|comment|cmt|message)-)?([1-9]\d{0,18})$/.exec(String(contentId ?? ''));
+      const prefix = match?.[1] === 'cmt' ? 'comment' : match?.[1];
+      if (!match || (prefix && prefix !== contentType) || !['post', 'comment', 'message'].includes(contentType)
+          || BigInt(match[2]) > 9223372036854775807n) {
+        throw Object.assign(new Error('Nội dung cần hiệu chỉnh không hợp lệ.'), { statusCode: 400 });
+      }
+      const numContentId = match[2];
+      const validContentType = contentType;
+      correctedLabel = correctedLabel || 'Normal';
       let createdLog = null;
 
       if (pool) {
+        const client = await pool.connect();
         try {
+          await client.query('BEGIN');
+          let original = null;
+          if (contentType !== 'message') {
+            const table = contentType === 'post' ? 'posts' : 'comments';
+            const result = await client.query(
+              'SELECT content, ai_label, ai_confidence FROM ' + table + ' WHERE id = $1 FOR UPDATE',
+              [numContentId]
+            );
+            original = result.rows[0];
+            if (result.rowCount === 0) throw Object.assign(new Error('Nội dung không còn tồn tại.'), { statusCode: 404 });
+          }
           const insertSql = `
             INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason, override_source)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'manual')
             RETURNING *
           `;
-          const result = await pool.query(insertSql, [
+          const result = await client.query(insertSql, [
             adminId,
             validContentType,
             numContentId,
-            rawText || '',
-            originalAiLabel || 'Normal',
-            0.95,
+            original?.content ?? rawText ?? '',
+            original?.ai_label || originalAiLabel || 'Normal',
+            original?.ai_confidence ?? null,
             correctedLabel || 'Normal',
             overrideReason || 'Hiệu chỉnh thủ công bởi Điều hành viên / Quản trị viên'
           ]);
@@ -112,7 +131,7 @@ export function createAdminRepository({ pool }) {
               rawText: row.raw_text,
               source: row.override_source || 'unknown',
               originalAiLabel: row.original_ai_label,
-              originalConfidence: Number(row.original_confidence) || 0.95,
+              originalConfidence: row.original_confidence == null ? null : Number(row.original_confidence),
               correctedLabel: row.corrected_label,
               overrideReason: row.override_reason,
               isExportedForRetraining: row.is_exported_for_retraining,
@@ -121,81 +140,71 @@ export function createAdminRepository({ pool }) {
           }
 
           // Cập nhật trạng thái bài viết/bình luận và án phạt tác giả
-          try {
-            let authorId = null;
-            if (validContentType === 'post') {
-              const newStatus = correctedLabel === 'Normal' ? 'approved' : 'hidden';
-              const isNormal = correctedLabel === 'Normal';
-              const p = await pool.query(
-                `UPDATE posts 
-                 SET ai_label = $1, ai_status = $2,
-                     image_moderation_status = CASE WHEN $4 AND image_moderation_status IS NOT NULL THEN 'safe' ELSE image_moderation_status END,
-                     image_moderation_label = CASE WHEN $4 AND image_moderation_status IS NOT NULL THEN 'safe' ELSE image_moderation_label END,
-                     video_moderation_status = CASE WHEN $4 AND video_moderation_status IS NOT NULL THEN 'safe' ELSE video_moderation_status END
-                 WHERE id = $3 RETURNING author_id`,
-                [correctedLabel, newStatus, numContentId, isNormal]
-              );
-              if (p.rows.length > 0) authorId = p.rows[0].author_id;
-            } else if (validContentType === 'comment') {
-              const isHidden = correctedLabel !== 'Normal';
-              const isNormal = correctedLabel === 'Normal';
-              const c = await pool.query(
-                `UPDATE comments 
-                 SET ai_label = $1, is_hidden = $2,
-                     is_soft_hidden = CASE WHEN $4 THEN false ELSE is_soft_hidden END,
-                     ai_status = CASE WHEN $4 THEN 'approved' ELSE 'hidden' END,
-                     image_moderation_status = CASE WHEN $4 AND image_moderation_status IS NOT NULL THEN 'safe' ELSE image_moderation_status END,
-                     image_moderation_label = CASE WHEN $4 AND image_moderation_status IS NOT NULL THEN 'safe' ELSE image_moderation_label END
-                 WHERE id = $3 RETURNING author_id`,
-                [correctedLabel, isHidden, numContentId, isNormal]
-              );
-              if (c.rows.length > 0) authorId = c.rows[0].author_id;
-            }
-
-            if (authorId) {
-              if (correctedLabel === 'Normal') {
-                await pool.query(
-                  `UPDATE users 
-                   SET status = 'active', cooldown_until = NULL, cooldown_reason = NULL, cooldown_violation_text = NULL, updated_at = CURRENT_TIMESTAMP
-                   WHERE id = $1`,
-                  [authorId]
-                );
-
-                const ovrPostId = contentType === 'post' ? contentId : null;
-                await pool.query(
-                  `INSERT INTO notifications (recipient_id, actor_id, type, content, is_read, target_post_id)
-                   VALUES ($1, $2, 'system', 'Nội dung của bạn đã được Quản trị viên thẩm định an toàn (Normal). Toàn bộ án phạt đã được gỡ bỏ.', FALSE, $3)`,
-                  [authorId, adminId, ovrPostId]
-                );
-              } else if (correctedLabel === 'Violence') {
-                await pool.query(
-                  `UPDATE users 
-                   SET status = 'cooldown', cooldown_until = CURRENT_TIMESTAMP + INTERVAL '10 minutes', cooldown_reason = 'Vi phạm bạo lực trong nội dung (Quản trị viên hiệu chỉnh)', updated_at = CURRENT_TIMESTAMP
-                   WHERE id = $1`,
-                  [authorId]
-                );
-
-                const ovrPostId = contentType === 'post' ? contentId : null;
-                await pool.query(
-                  `INSERT INTO notifications (recipient_id, actor_id, type, content, is_read, target_post_id)
-                   VALUES ($1, $2, 'system', 'Nội dung của bạn đã bị Quản trị viên phân loại là Bạo lực (Violence). Bạn bị tạm khóa 10 phút.', FALSE, $3)`,
-                  [authorId, adminId, ovrPostId]
-                );
-              } else {
-                await pool.query(
-                  `UPDATE users 
-                   SET status = 'active', cooldown_until = NULL, cooldown_reason = NULL, cooldown_violation_text = NULL, updated_at = CURRENT_TIMESTAMP
-                   WHERE id = $1 AND status = 'cooldown'`,
-                  [authorId]
-                );
-              }
-            }
-          } catch (contentUpdateErr) {
-            console.warn('Lỗi cập nhật content và sanction trong override-ai-label:', contentUpdateErr.message);
+          let authorId = null;
+          if (validContentType === 'post') {
+            const newStatus = correctedLabel === 'Normal' ? 'approved' : 'hidden';
+            const isNormal = correctedLabel === 'Normal';
+            const p = await client.query(
+              `UPDATE posts 
+               SET ai_label = $1, ai_status = $2,
+                   image_moderation_status = CASE WHEN $4 AND image_moderation_status IS NOT NULL THEN 'safe' ELSE image_moderation_status END,
+                   image_moderation_label = CASE WHEN $4 AND image_moderation_status IS NOT NULL THEN 'safe' ELSE image_moderation_label END,
+                   video_moderation_status = CASE WHEN $4 AND video_moderation_status IS NOT NULL THEN 'safe' ELSE video_moderation_status END
+               WHERE id = $3 RETURNING author_id`,
+              [correctedLabel, newStatus, numContentId, isNormal]
+            );
+            if (p.rows.length > 0) authorId = p.rows[0].author_id;
+          } else if (validContentType === 'comment') {
+            const isHidden = correctedLabel !== 'Normal';
+            const isNormal = correctedLabel === 'Normal';
+            const c = await client.query(
+              `UPDATE comments 
+               SET ai_label = $1, is_hidden = $2,
+                   is_soft_hidden = CASE WHEN $4 THEN false ELSE is_soft_hidden END,
+                   ai_status = CASE WHEN $4 THEN 'approved' ELSE 'hidden' END,
+                   image_moderation_status = CASE WHEN $4 AND image_moderation_status IS NOT NULL THEN 'safe' ELSE image_moderation_status END,
+                   image_moderation_label = CASE WHEN $4 AND image_moderation_status IS NOT NULL THEN 'safe' ELSE image_moderation_label END
+               WHERE id = $3 RETURNING author_id`,
+              [correctedLabel, isHidden, numContentId, isNormal]
+            );
+            if (c.rows.length > 0) authorId = c.rows[0].author_id;
           }
-        } catch (dbErr) {
-          console.warn('Lỗi ghi log ai_override_logs vào PostgreSQL:', dbErr.message);
+
+          if (authorId) {
+            if (correctedLabel === 'Normal') {
+
+
+              const ovrPostId = contentType === 'post' ? numContentId : null;
+              await client.query(
+                `INSERT INTO notifications (recipient_id, actor_id, type, content, is_read, target_post_id)
+                 VALUES ($1, $2, 'system', 'Nội dung của bạn đã được Quản trị viên thẩm định an toàn (Normal).', FALSE, $3)`,
+                [authorId, adminId, ovrPostId]
+              );
+            } else if (correctedLabel === 'Violence') {
+              await client.query(
+                `UPDATE users 
+                 SET status = 'cooldown', cooldown_until = CURRENT_TIMESTAMP + INTERVAL '10 minutes', cooldown_reason = 'Vi phạm bạo lực trong nội dung (Quản trị viên hiệu chỉnh)', updated_at = CURRENT_TIMESTAMP
+                 WHERE id = $1 AND status = 'active'`,
+                [authorId]
+              );
+
+              const ovrPostId = contentType === 'post' ? numContentId : null;
+              await client.query(
+                `INSERT INTO notifications (recipient_id, actor_id, type, content, is_read, target_post_id)
+                 VALUES ($1, $2, 'system', 'Nội dung của bạn đã bị Quản trị viên phân loại là Bạo lực (Violence). Bạn bị tạm khóa 10 phút.', FALSE, $3)`,
+                [authorId, adminId, ovrPostId]
+              );
+            }
+          }
+          if (!createdLog) throw new Error('Không thể lưu lịch sử hiệu chỉnh.');
+          await client.query('COMMIT');
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => {});
+          throw err;
+        } finally {
+          client.release();
         }
+        return createdLog;
       }
 
       const fallbackLog = {
@@ -206,15 +215,15 @@ export function createAdminRepository({ pool }) {
         rawText: rawText || '',
         source: 'manual',
         originalAiLabel: originalAiLabel || 'Normal',
-        originalConfidence: 0.95,
+        originalConfidence: null,
         correctedLabel: correctedLabel || 'Normal',
         overrideReason: overrideReason || 'Hiệu chỉnh thủ công bởi Điều hành viên / Quản trị viên',
         isExportedForRetraining: false,
         createdAt: new Date().toLocaleString('vi-VN')
       };
 
-      aiOverrideLogsStore.unshift(createdLog || fallbackLog);
-      return createdLog || fallbackLog;
+      aiOverrideLogsStore.unshift(fallbackLog);
+      return fallbackLog;
     },
 
     async deleteAiOverride(id) {
@@ -251,7 +260,7 @@ export function createAdminRepository({ pool }) {
             rawText: row.raw_text,
             source: row.override_source || 'unknown',
             originalAiLabel: row.original_ai_label,
-            originalConfidence: Number(row.original_confidence) || 0.95,
+            originalConfidence: row.original_confidence == null ? null : Number(row.original_confidence),
             correctedLabel: row.corrected_label,
             overrideReason: row.override_reason,
             isExportedForRetraining: row.is_exported_for_retraining,
@@ -414,7 +423,7 @@ export function createAdminRepository({ pool }) {
           videoModerationStatus: row.video_moderation_status || null,
           aiStatus: {
             label: row.ai_label || row.image_moderation_label || row.video_moderation_label || 'Vi phạm',
-            confidence: Number(row.ai_confidence ?? 0.95),
+            confidence: row.ai_confidence == null ? null : Number(row.ai_confidence),
             status: row.ai_status || 'hidden',
           },
           author: {

@@ -308,57 +308,109 @@ export function registerBranchCoverage90Suite(describeFn, testFn) {
     testFn('adminRepository: createAiOverride all branches & export/stats fallbacks', async () => {
       const origLen = aiOverrideLogsStore.length;
       try {
-        for (const [contentType, correctedLabel, authorRows, failUpdate] of [
-          ['post', 'Normal', [{ author_id: 'u1' }], false],
-          ['post', 'Violence', [{ author_id: 'u1' }], false],
-          ['comment', 'Toxic', [{ author_id: 'u1' }], false],
-          ['comment', 'Normal', [], false],
-          ['invalid_type', 'Hate Speech', [{ author_id: 'u1' }], true],
+        const makeTxPool = (queryFn) => ({
+          query: queryFn,
+          connect: async () => ({ query: queryFn, release: () => {} }),
+        });
+
+        for (const [contentType, correctedLabel, authorRows] of [
+          ['post', 'Normal', [{ author_id: 'u1' }]],
+          ['post', 'Violence', [{ author_id: 'u1' }]],
+          ['comment', 'Toxic', [{ author_id: 'u1' }]],
+          ['comment', 'Normal', []],
+          ['message', 'Hate Speech', []],
         ]) {
           const repo = createAdminRepository({
-            pool: {
-              query: async (sql) => {
-                if (sql.includes('INSERT INTO ai_override_logs')) {
-                  return {
-                    rows: [{
-                      id: 1,
-                      content_type: contentType === 'comment' ? 'comment' : 'post',
-                      content_id: 10,
-                      raw_text: '',
-                      original_ai_label: 'Normal',
-                      original_confidence: null,
-                      corrected_label: correctedLabel,
-                      override_reason: 'r',
-                      is_exported_for_retraining: false,
-                      created_at: new Date().toISOString(),
-                    }],
-                  };
-                }
-                if (failUpdate && sql.includes('UPDATE posts')) throw new Error('update fail');
-                if (sql.includes('UPDATE posts') || sql.includes('UPDATE comments')) return { rows: authorRows };
-                return { rows: [] };
-              },
-            },
+            pool: makeTxPool(async (sql) => {
+              if (sql.includes('SELECT content, ai_label')) {
+                return { rowCount: 1, rows: [{ content: 'orig', ai_label: 'Toxic', ai_confidence: 0.85 }] };
+              }
+              if (sql.includes('INSERT INTO ai_override_logs')) {
+                return {
+                  rows: [{
+                    id: 1,
+                    content_type: contentType,
+                    content_id: 10,
+                    raw_text: 'orig',
+                    original_ai_label: 'Toxic',
+                    original_confidence: 0.85,
+                    corrected_label: correctedLabel,
+                    override_reason: 'r',
+                    override_source: 'manual',
+                    is_exported_for_retraining: false,
+                    created_at: new Date().toISOString(),
+                  }],
+                };
+              }
+              if (sql.includes('UPDATE posts') || sql.includes('UPDATE comments')) return { rows: authorRows };
+              return { rows: [] };
+            }),
           });
           const log = await repo.createAiOverride({
             adminId: 'admin-1',
             contentType,
-            contentId: 'abc',
+            contentId: '10',
             correctedLabel,
           });
           assert.ok(log);
         }
 
-        // Empty insert rows + outer DB error fallback
-        const repoEmpty = createAdminRepository({ pool: { query: async () => ({ rows: [] }) } });
-        const fallback1 = await repoEmpty.createAiOverride({ adminId: 'a1' });
+        // Invalid contentId / contentType -> 400
+        const repoNull = createAdminRepository({ pool: null });
+        await assert.rejects(
+          () => repoNull.createAiOverride({ adminId: 'a1', contentType: 'invalid_type', contentId: 'abc' }),
+          (err) => err.statusCode === 400
+        );
+
+        // Missing target row -> 404
+        const repoMissing = createAdminRepository({
+          pool: makeTxPool(async (sql) => {
+            if (sql.includes('SELECT content, ai_label')) return { rowCount: 0, rows: [] };
+            return { rows: [] };
+          }),
+        });
+        await assert.rejects(
+          () => repoMissing.createAiOverride({ adminId: 'a1', contentType: 'post', contentId: '10' }),
+          (err) => err.statusCode === 404
+        );
+
+        // Update failure inside transaction rolls back & propagates error
+        let rolledBack = false;
+        const repoFailUpdate = createAdminRepository({
+          pool: makeTxPool(async (sql) => {
+            if (sql === 'ROLLBACK') { rolledBack = true; return { rows: [] }; }
+            if (sql.includes('SELECT content, ai_label')) return { rowCount: 1, rows: [{ content: 'orig', ai_label: 'Toxic', ai_confidence: 0.9 }] };
+            if (sql.includes('INSERT INTO ai_override_logs')) {
+              return { rows: [{ id: 1, content_type: 'post', content_id: 10, raw_text: 'orig', original_ai_label: 'Toxic', original_confidence: 0.9, corrected_label: 'Normal', override_reason: 'r', override_source: 'manual', is_exported_for_retraining: false, created_at: new Date().toISOString() }] };
+            }
+            if (sql.includes('UPDATE posts')) throw new Error('update fail');
+            return { rows: [] };
+          }),
+        });
+        await assert.rejects(
+          () => repoFailUpdate.createAiOverride({ adminId: 'a1', contentType: 'post', contentId: '10', correctedLabel: 'Normal' }),
+          /update fail/
+        );
+        assert.equal(rolledBack, true);
+
+        // Pool null in-memory fallback
+        const fallback1 = await repoNull.createAiOverride({ adminId: 'a1', contentType: 'post', contentId: '10' });
         assert.ok(fallback1.id.startsWith('ovr-'));
 
-        const repoErr = createAdminRepository({ pool: { query: async () => { throw new Error('db err'); } } });
-        const fallback2 = await repoErr.createAiOverride({ adminId: 'a1' });
-        assert.ok(fallback2.id.startsWith('ovr-'));
+        // Empty insert rows -> throws inside transaction
+        const repoEmpty = createAdminRepository({
+          pool: makeTxPool(async (sql) => {
+            if (sql.includes('SELECT content, ai_label')) return { rowCount: 1, rows: [{ content: 'orig', ai_label: 'Normal', ai_confidence: null }] };
+            return { rows: [] };
+          }),
+        });
+        await assert.rejects(
+          () => repoEmpty.createAiOverride({ adminId: 'a1', contentType: 'post', contentId: '10' }),
+          /Không thể lưu lịch sử hiệu chỉnh/
+        );
 
         // findAiOverridesForExport fallback & getStats error propagation
+        const repoErr = createAdminRepository({ pool: { query: async () => { throw new Error('db err'); } } });
         const exported = await repoErr.findAiOverridesForExport();
         assert.ok(Array.isArray(exported));
         const allLogs = await repoErr.findAllAiOverrides();

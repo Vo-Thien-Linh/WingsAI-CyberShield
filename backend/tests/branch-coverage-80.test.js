@@ -360,6 +360,21 @@ describe('Branch Coverage 80% Boost — Moderation & User Repositories (Unit)', 
           return { rows: [{ id: 7, group_id: 1, post_id: 70, user_id: 4, status, admin_notes: '' }] };
         }
         if (sql.includes('SELECT COALESCE(trust_score')) return { rows: [{ trust_score: 70 }] };
+        if (sql.includes('INSERT INTO ai_override_logs')) {
+          return {
+            rows: [{
+              id: 88,
+              content_type: 'group_post',
+              content_id: 70,
+              raw_text: rowOverride.post_content ?? 'p',
+              original_ai_label: rowOverride.ai_label ?? 'Violence',
+              original_confidence: 0.9,
+              corrected_label: newLabel || 'Normal',
+              override_reason: 'Khiếu nại bài viết nhóm',
+              created_at: new Date().toISOString(),
+            }],
+          };
+        }
         return { rows: [] };
       });
       return createAppealRepository({ pool }).resolveAppeal({ id: 'group-appeal-7', status, newLabel, reviewerId: 1 });

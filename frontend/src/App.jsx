@@ -1560,10 +1560,11 @@ export default function App() {
     const textAction = isObj ? resolution.textAction : null;
     const imageAction = isObj ? resolution.imageAction : null;
 
-    const isTextChanged = textAction ? Boolean(textAction.changed) : (newLabel !== oldLabel);
-    const isImageChanged = imageAction ? Boolean(imageAction.changed) : Boolean(newImageLabel && oldImageLabel && newImageLabel !== oldImageLabel);
-
-    // 1. Cập nhật state danh sách báo cáo lạc quan
+    await resolveReportApi({
+      reportId, status, newLabel, oldLabel, newImageLabel, oldImageLabel,
+      textAction, imageAction, adminNotes, userId: currentUser?.id
+    });
+    await loadModerationData();
     setReports(prev => prev.map(r => {
       if (r.id === reportId) {
         return { 
@@ -1608,20 +1609,6 @@ export default function App() {
           })));
         }
 
-        // Gỡ toàn bộ án phạt cho tác giả nếu trùng currentUser
-        const targetAuthorId = report?.targetAuthor?.id || report?.authorId;
-        if (currentUser && targetAuthorId && currentUser.id === targetAuthorId) {
-          setCurrentUser(prev => ({
-            ...prev,
-            status: 'active',
-            cooldownUntil: null,
-            cooldown_until: null,
-            cooldownReason: null,
-            cooldown_reason: null,
-            cooldownViolationText: null,
-            cooldown_violation_text: null
-          }));
-        }
       } else {
         // BÁO CÁO ĐÚNG: Gán lại nhãn vi phạm & ẩn nội dung
         const dbImgStatus = newImageLabel === 'Violence' ? 'rejected_admin' : (newImageLabel === 'NSFW' ? 'sensitive' : 'safe');
@@ -1722,111 +1709,6 @@ export default function App() {
             }
           });
         }
-
-        if (currentUser && targetAuthorId && currentUser.id === targetAuthorId) {
-          if (isViolence) {
-            const cdUntil = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-            setCurrentUser(prev => ({
-              ...prev,
-              status: 'cooldown',
-              cooldownUntil: cdUntil,
-              cooldown_until: cdUntil,
-              cooldownReason: 'Vi phạm bạo lực trong nội dung (Báo cáo vi phạm đã được xác minh)',
-              cooldown_reason: 'Vi phạm bạo lực trong nội dung (Báo cáo vi phạm đã được xác minh)',
-              cooldownViolationText: report?.contentExcerpt,
-              cooldown_violation_text: report?.contentExcerpt
-            }));
-          } else {
-            setCurrentUser(prev => prev.status === 'cooldown' ? ({
-              ...prev,
-              status: 'active',
-              cooldownUntil: null,
-              cooldown_until: null,
-              cooldownReason: null,
-              cooldown_reason: null,
-              cooldownViolationText: null,
-              cooldown_violation_text: null
-            }) : prev);
-          }
-        }
-      }
-
-      // Tạo bản ghi trong Nhật ký hiệu chỉnh nhãn AI (aiOverrides) để xuất file
-      // Quy tắc 2: Chỉ ghi cho phần nào có nhãn thay đổi
-      const newLogs = [];
-      const adminName = currentUser?.full_name || currentUser?.name || 'Điều Hành Viên Hệ Thống';
-
-      if (isTextChanged) {
-        newLogs.push({
-          id: `ovr-txt-${Date.now()}`,
-          adminName,
-          contentType: report?.targetType || 'post',
-          contentId: report?.targetId || reportId,
-          rawText: report?.contentExcerpt || report?.targetExcerpt || 'Nội dung văn bản vi phạm',
-          imageUrl: null,
-          source: 'report',
-          originalAiLabel: oldLabel || 'Normal',
-          correctedLabel: newLabel,
-          overrideReason: adminNotes || `Xác nhận vi phạm văn bản: ${oldLabel} → ${newLabel}`,
-          isExportedForRetraining: false,
-          createdAt: new Date().toLocaleString('vi-VN')
-        });
-      }
-
-      if (isImageChanged) {
-        newLogs.push({
-          id: `ovr-img-${Date.now() + 1}`,
-          adminName,
-          contentType: report?.targetType || 'post',
-          contentId: report?.targetId || reportId,
-          rawText: report?.imageUrl || report?.image || 'Hình ảnh vi phạm',
-          imageUrl: report?.imageUrl || report?.image || null,
-          source: 'report',
-          originalAiLabel: oldImageLabel || 'Clean',
-          correctedLabel: newImageLabel,
-          overrideReason: adminNotes || `Xác nhận vi phạm hình ảnh: ${oldImageLabel || 'Clean'} → ${newImageLabel}`,
-          isExportedForRetraining: false,
-          createdAt: new Date().toLocaleString('vi-VN')
-        });
-      }
-
-      // Nếu không có phần nào đổi nhưng vẫn gọi resolved_violation (fallback cho legacy test)
-      if (newLogs.length === 0) {
-        newLogs.push({
-          id: `ovr-${Date.now()}`,
-          adminName,
-          contentType: report?.targetType || 'post',
-          contentId: report?.targetId || reportId,
-          rawText: report?.contentExcerpt || report?.targetExcerpt || report?.imageUrl || 'Nội dung vi phạm',
-          imageUrl: report?.imageUrl || null,
-          source: 'report',
-          originalAiLabel: oldLabel || report?.aiStatus?.label || 'Normal',
-          correctedLabel: newLabel,
-          overrideReason: adminNotes || `Xác nhận vi phạm từ báo cáo: Gán lại nhãn ${newLabel}`,
-          isExportedForRetraining: false,
-          createdAt: new Date().toLocaleString('vi-VN')
-        });
-      }
-
-      setAiOverrides(prev => [...newLogs, ...prev]);
-
-      // Đồng bộ tới backend server CSDL thật
-      try {
-        await resolveReportApi({
-          reportId,
-          status,
-          newLabel,
-          oldLabel,
-          newImageLabel,
-          oldImageLabel,
-          textAction,
-          imageAction,
-          adminNotes,
-          userId: currentUser?.id
-        });
-        await loadModerationData();
-      } catch (e) {
-        console.warn('Lỗi gọi API resolveReportApi:', e.message);
       }
     } else {
       // BÁO CÁO SAI: Giữ nguyên nhãn cũ hoặc khôi phục hiển thị nội dung nếu trước đó từng bị ẩn nhầm!
@@ -1839,17 +1721,6 @@ export default function App() {
         })));
       }
 
-      try {
-        await resolveReportApi({
-          reportId,
-          status: 'dismissed',
-          adminNotes,
-          userId: currentUser?.id
-        });
-        await loadModerationData();
-      } catch (e) {
-        console.warn('Lỗi gọi API resolveReportApi:', e.message);
-      }
     }
   };
 
@@ -1941,7 +1812,15 @@ export default function App() {
     const appeal = appeals.find(a => String(a.id) === String(appealId));
     if (!appeal) return;
 
-    // Cập nhật trạng thái đơn khiếu nại
+    const res = await resolveAppealApi({ appealId, status, newLabel, adminNotes, userId: currentUser?.id });
+    if (res?.success === false) throw new Error(res.message || 'Không thể xử lý khiếu nại.');
+    if (res?.overrideLog?.id) {
+      setAiOverrides(prev => [res.overrideLog, ...prev.filter(log => String(log.id) !== String(res.overrideLog.id))]);
+    }
+    if (appeal.contentType === 'group_post' || String(appealId).startsWith('group-appeal-')) {
+      await loadModerationData();
+      return res;
+    }
     setAppeals(prev => prev.map(a => String(a.id) === String(appealId) ? { ...a, status, adminNotes, newLabel: status === 'approved' ? newLabel : null } : a));
 
     // Nếu chấp thuận khiếu nại (Approved):
@@ -2004,58 +1883,11 @@ export default function App() {
         }));
       }
 
-      // 2. Nghiệp vụ án phạt theo nhãn:
       const targetUserId = appeal.user?.id || appeal.userId;
-      if (targetUserId) {
-        if (newLabel === 'Violence') {
-          // Phạt cooldown 10 phút
-          if (currentUser && currentUser.id === targetUserId) {
-            const cooldownUntil = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-            setCurrentUser(prev => ({
-              ...prev,
-              status: 'cooldown',
-              cooldownUntil,
-              cooldown_until: cooldownUntil,
-              cooldownReason: 'Vi phạm bạo lực trong nội dung (Khiếu nại được thẩm định lại)'
-            }));
-          }
-        } else {
-          // Normal hoặc Toxic hoặc Hate Speech: Gỡ bỏ cooldown
-          if (currentUser && currentUser.id === targetUserId) {
-            setCurrentUser(prev => ({
-              ...prev,
-              status: 'active',
-              cooldownUntil: null,
-              cooldown_until: null,
-              cooldownReason: null,
-              cooldown_reason: null,
-              cooldownViolationText: null,
-              cooldown_violation_text: null
-            }));
-          }
-        }
-      }
-
-      // 3. Ghi nhận vào tập dữ liệu hiệu chỉnh AI (Active Learning)
-      const newOverride = {
-        id: `ovr-${Date.now()}`,
-        adminName: `${currentUser?.name || currentUser?.full_name || 'Admin'} (Admin)`,
-        contentType: appeal.contentType || 'post',
-        contentId: appeal.contentId,
-        rawText: appeal.originalText,
-        source: 'appeal',
-        originalAiLabel: appeal.aiPredictedLabel || 'Toxic',
-        originalConfidence: appeal.aiConfidence || 0.90,
-        correctedLabel: newLabel,
-        overrideReason: adminNotes || (newLabel === 'Normal' ? `Minh oan thành công: ${appeal.appealReason}` : `Hiệu chỉnh nhãn sang ${newLabel}`),
-        isExportedForRetraining: false,
-        createdAt: 'Vừa xong'
-      };
-      setAiOverrides(prev => [newOverride, ...prev]);
 
       // 4. Gửi thông báo cho chính tác giả làm đơn khiếu nại (kèm xem lại bài viết)
       const notifMsg = newLabel === 'Normal'
-        ? `Khiếu nại được chấp thuận! Nội dung "${(appeal.originalText || '').slice(0, 40)}..." đã được xác nhận an toàn (Normal), án phạt được gỡ bỏ ngay lập tức.`
+        ? `Khiếu nại được chấp thuận! Nội dung "${(appeal.originalText || '').slice(0, 40)}..." đã được xác nhận an toàn (Normal), nội dung được hiển thị lại.`
         : `Nội dung của bạn sau khi xem xét lại được chuyển sang nhãn "${newLabel}".`;
       const apologyNotif = {
         id: `notif-${Date.now()}`,
@@ -2111,60 +1943,12 @@ export default function App() {
       }
     }
 
-    // Gửi yêu cầu cập nhật lên CSDL PostgreSQL thật
-    try {
-      const res = await resolveAppealApi({
-        appealId,
-        status,
-        newLabel,
-        adminNotes,
-        userId: currentUser?.id
-      });
-      return res;
-    } catch (err) {
-      console.warn('Lỗi gọi resolveAppealApi:', err.message);
-      throw err;
-    }
+    return res;
   };
 
   // ========================================================
   // QUẢN TRỊ VIÊN HIỆU CHỈNH NHÃN AI TRỰC TIẾP (LABEL OVERRIDE)
   // ========================================================
-  const handleOverrideAiLabel = ({ contentType, contentId, rawText, originalAiLabel, correctedLabel, overrideReason }) => {
-    // 1. Cập nhật bài viết
-    if (contentType === 'post') {
-      setPosts(prev => prev.map(p => {
-        if (p.id === contentId) {
-          return {
-            ...p,
-            aiStatus: {
-              label: correctedLabel,
-              confidence: 0.99,
-              overriddenByAdmin: true
-            }
-          };
-        }
-        return p;
-      }));
-    }
-
-    // 2. Thêm vào danh sách Retraining Logs
-    const newLog = {
-      id: `ovr-${Date.now()}`,
-      adminName: `${currentUser.name} (Admin)`,
-      contentType,
-      contentId,
-      rawText,
-      source: 'manual',
-      originalAiLabel,
-      originalConfidence: 0.95,
-      correctedLabel,
-      overrideReason,
-      isExportedForRetraining: false,
-      createdAt: 'Vừa xong'
-    };
-    setAiOverrides(prev => [newLog, ...prev]);
-  };
 
   // Cập nhật trạng thái tài khoản người dùng (Active / Cooldown / Banned)
   const handleUpdateUserStatus = (userId, status, details = null) => {
@@ -2538,34 +2322,22 @@ export default function App() {
                 setAiOverrides(prev => prev.filter(log => String(log.id) !== String(id)));
               }}
               posts={posts}
-              onUnhidePost={async (postId) => {
+              onUnhidePost={async postId => {
+                await createAiOverrideApi({
+                  userId: currentUser.id,
+                  data: {
+                    contentType: 'post',
+                    contentId: postId,
+                    correctedLabel: 'Normal',
+                    overrideReason: 'Khôi phục bài viết từ mục Nội dung bị ẩn',
+                  },
+                });
                 setPosts(prev => prev.map(p => String(p.id) === String(postId) ? {
-                  ...p,
-                  isHidden: false,
-                  isSoftHidden: false,
-                  ai_status: 'approved',
-                  aiStatus: { ...(p.aiStatus || {}), label: 'Normal', status: 'approved' },
-                  moderationStatus: 'approved',
+                  ...p, isHidden: false, is_hidden: false, isSoftHidden: false, is_soft_hidden: false,
+                  ai_status: 'approved', ai_label: 'Normal', moderationStatus: 'approved',
+                  aiStatus: { ...p.aiStatus, label: 'Normal', status: 'approved' },
                 } : p));
-                if (currentUser?.id && typeof createAiOverrideApi === 'function') {
-                  try {
-                    const matched = posts.find(p => String(p.id) === String(postId));
-                    await createAiOverrideApi({
-                      userId: currentUser.id,
-                      data: {
-                        contentType: 'post',
-                        contentId: postId,
-                        rawText: matched?.content || '',
-                        originalAiLabel: matched?.ai_label || matched?.aiStatus?.label || 'Violence',
-                        correctedLabel: 'Normal',
-                        overrideReason: 'Khôi phục bài viết từ mục Nội dung bị ẩn',
-                      },
-                    });
-                    await loadModerationData();
-                  } catch (err) {
-                    console.warn('Lỗi khôi phục bài viết trong CSDL:', err?.message || err);
-                  }
-                }
+                await loadModerationData();
               }}
               currentUser={currentUser}
               onRefresh={loadModerationData}

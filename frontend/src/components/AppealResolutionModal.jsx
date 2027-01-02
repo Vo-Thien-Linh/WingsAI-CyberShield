@@ -169,7 +169,7 @@ function OpenAppealResolution({
                       {currentLabel}
                     </span>
                     <span className="text-slate-400 font-mono">
-                      ({Math.round((appeal.aiConfidence || 0.9) * 100)}%)
+                      {appeal.aiConfidence != null && <>({Math.round(appeal.aiConfidence * 100)}%)</>}
                     </span>
                   </div>
                 </div>

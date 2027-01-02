@@ -1035,8 +1035,12 @@ export default function ModeratorView({
                             type="button"
                             onClick={async () => {
                               if (!confirmRestore('bài viết', post.content)) return;
-                              await onUnhidePost(post.id);
-                              setHiddenApiPosts((prev) => prev.filter((item) => String(item.id) !== String(post.id)));
+                              try {
+                                await onUnhidePost(post.id);
+                                setHiddenApiPosts(prev => prev.filter(item => String(item.id) !== String(post.id)));
+                              } catch (err) {
+                                setToast({ type: 'error', message: err?.message || 'Không thể khôi phục bài viết.' });
+                              }
                             }}
                             className="h-7 px-3 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium transition cursor-pointer flex items-center gap-1"
                           >
@@ -1088,9 +1092,14 @@ export default function ModeratorView({
                             type="button"
                             onClick={async () => {
                               if (!confirmRestore('bình luận', comment.content)) return;
-                              const appeal = appeals.find(a => String(a.contentId) === String(comment.id));
+                              const appeal = appeals.find(a => a.contentType === 'comment' && a.status === 'pending' && String(a.contentId) === String(comment.id));
                               if (appeal) {
-                                await onResolveAppeal(appeal.id, 'approved', 'Khôi phục bình luận');
+                                try {
+                                  await onResolveAppeal(appeal.id, 'approved', 'Khôi phục bình luận');
+                                } catch (err) {
+                                  setToast({ type: 'error', message: err?.message || 'Không thể khôi phục bình luận.' });
+                                  return;
+                                }
                                 setHiddenApiComments((prev) => prev.filter((item) => String(item.id) !== String(comment.id)));
                               } else if (typeof createAiOverrideApi === 'function' && currentUser?.id) {
                                 try {

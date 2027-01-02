@@ -29,7 +29,7 @@ export default function AppealModal({ isOpen, onClose, contentItem, currentUser,
       originalText: contentItem.content || contentItem.originalText || contentItem.contentExcerpt || '',
       imageUrl: contentItem.imageUrl || contentItem.image || null,
       aiPredictedLabel: contentItem.aiStatus?.label || contentItem.ai_label || contentItem.aiLabel || 'Hate Speech',
-      aiConfidence: contentItem.aiStatus?.confidence || contentItem.ai_confidence || 0.90,
+      aiConfidence: contentItem.aiStatus?.confidence ?? contentItem.ai_confidence ?? null,
       aiActionTaken: contentItem.aiStatus?.action || 'hide',
       appealReason: appealReason.trim(),
       status: 'pending',
@@ -107,7 +107,7 @@ export default function AppealModal({ isOpen, onClose, contentItem, currentUser,
                     Phán quyết từ mô hình AI:
                   </span>
                   <span className={`text-xs px-2.5 py-0.5 rounded-md font-bold border ${getBadgeColor(contentItem.aiStatus?.label || contentItem.ai_label || contentItem.aiLabel || 'Hate Speech')}`}>
-                    {contentItem.aiStatus?.label || contentItem.ai_label || contentItem.aiLabel || 'Cảnh báo'} ({(((contentItem.aiStatus?.confidence || contentItem.ai_confidence || 0.9)) * 100).toFixed(0)}%)
+                    {contentItem.aiStatus?.label || contentItem.ai_label || contentItem.aiLabel || 'Cảnh báo'} {(contentItem.aiStatus?.confidence ?? contentItem.ai_confidence) != null && <>({Math.round((contentItem.aiStatus?.confidence ?? contentItem.ai_confidence) * 100)}%)</>}
                   </span>
                 </div>
                 {contentItem.aiStatus?.reason && (
