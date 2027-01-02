@@ -3,13 +3,17 @@ from datetime import datetime
 from collections import defaultdict
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, and_, desc, func
+from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
 
 from ..models.user import User
 from ..models.friendship import Friendship
-from ..models.message import Conversation, Message, ConversationMember
+from ..models.message import Conversation, Message, ConversationMember, MessageReaction
 from ..schemas.message import (
     MessageItem,
+    MessageReactionItem,
+    MessageReactionsResponse,
+    MessageReplyPreview,
     ConversationItem,
     ConversationPartner,
     CreateGroupRequest,
@@ -1088,6 +1092,15 @@ class MessageService:
         users = db.query(User).filter(User.id.in_(sender_ids)).all() if sender_ids else []
         users_map = {str(u.id): u for u in users}
 
+        reactions_map = MessageService._get_reactions_map([m.id for m in messages], db)
+        messages_by_id = {m.id: m for m in messages}
+
+        def build_reply(m):
+            original = messages_by_id.get(getattr(m, "reply_to_id", None))
+            if not original:
+                return None
+            return MessageService._build_reply_preview(original, users_map.get(str(original.sender_id)))
+
         return [
             MessageItem(
                 id=m.id,
@@ -1103,9 +1116,124 @@ class MessageService:
                 created_at=m.created_at,
                 sender_name=users_map[str(m.sender_id)].full_name if str(m.sender_id) in users_map else None,
                 sender_avatar=users_map[str(m.sender_id)].avatar_url if str(m.sender_id) in users_map else None,
+                reply_to=build_reply(m),
+                reactions=reactions_map.get(m.id, []),
             )
             for m in messages
         ]
+
+    @staticmethod
+    def _build_reply_preview(original: Message, sender: Optional[User]) -> MessageReplyPreview:
+        return MessageReplyPreview(
+            id=original.id,
+            sender_id=str(original.sender_id),
+            sender_name=sender.full_name if sender else None,
+            content=original.content,
+            media_type=original.media_type or "text",
+            is_recalled=bool(original.is_recalled),
+        )
+
+    @staticmethod
+    def _get_reply_preview(reply_to_id: Optional[int], conversation_id: int, db: Session) -> Optional[MessageReplyPreview]:
+        """Kiểm tra tin gốc hợp lệ (cùng hội thoại, chưa thu hồi) và dựng phần trích dẫn"""
+        if reply_to_id is None:
+            return None
+        original = db.query(Message).filter(
+            Message.id == reply_to_id,
+            Message.conversation_id == conversation_id
+        ).first()
+        if not original:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tin nhắn cần trả lời")
+        if original.is_recalled or original.media_type == "system":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Không thể trả lời tin nhắn này")
+        sender = db.query(User).filter(User.id == original.sender_id).first()
+        return MessageService._build_reply_preview(original, sender)
+
+    @staticmethod
+    def _get_reactions_map(message_ids: List[int], db: Session) -> dict:
+        """Gom cảm xúc theo message_id bằng một truy vấn duy nhất"""
+        result = defaultdict(list)
+        if not message_ids:
+            return result
+        rows = db.query(MessageReaction, User.full_name).join(
+            User, User.id == MessageReaction.user_id
+        ).filter(
+            MessageReaction.message_id.in_(message_ids)
+        ).order_by(MessageReaction.id.asc()).all()
+        for reaction, full_name in rows:
+            result[reaction.message_id].append(MessageReactionItem(
+                user_id=str(reaction.user_id),
+                user_name=full_name,
+                reaction_type=reaction.reaction_type
+            ))
+        return result
+
+    @staticmethod
+    def _get_reactable_message(message_id: int, current_user_id: str, db: Session) -> Message:
+        msg = db.query(Message).filter(Message.id == message_id).first()
+        if not msg:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Không tìm thấy tin nhắn")
+
+        conv = db.query(Conversation).filter(Conversation.id == msg.conversation_id).first()
+        if conv and getattr(conv, "type", "direct") == "group":
+            allowed = db.query(ConversationMember).filter(
+                ConversationMember.conversation_id == conv.id,
+                ConversationMember.user_id == current_user_id
+            ).first() is not None
+        else:
+            allowed = conv is not None and str(current_user_id) in (str(conv.user1_id), str(conv.user2_id))
+        if not allowed:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Không có quyền thao tác trên tin nhắn này")
+
+        if conv.status == "blocked":
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cuộc trò chuyện này đang bị chặn")
+        if msg.is_recalled or msg.media_type == "system":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Không thể thả cảm xúc cho tin nhắn này")
+        return msg
+
+    @staticmethod
+    def _reactions_response(message_id: int, conversation_id: int, db: Session) -> MessageReactionsResponse:
+        return MessageReactionsResponse(
+            message_id=message_id,
+            conversation_id=conversation_id,
+            reactions=MessageService._get_reactions_map([message_id], db).get(message_id, [])
+        )
+
+    @staticmethod
+    def set_reaction(message_id: int, current_user_id: str, reaction_type: str, db: Session) -> MessageReactionsResponse:
+        """Thả hoặc đổi cảm xúc (mỗi người một cảm xúc trên mỗi tin nhắn)"""
+        msg = MessageService._get_reactable_message(message_id, current_user_id, db)
+        conversation_id = msg.conversation_id
+        own_reaction = db.query(MessageReaction).filter(
+            MessageReaction.message_id == message_id,
+            MessageReaction.user_id == current_user_id
+        )
+        existing = own_reaction.first()
+        if existing:
+            existing.reaction_type = reaction_type
+            db.commit()
+        else:
+            db.add(MessageReaction(message_id=message_id, user_id=current_user_id, reaction_type=reaction_type))
+            try:
+                db.commit()
+            except IntegrityError:
+                # Hai yêu cầu đồng thời từ cùng một người: bản ghi đã có, chỉ cần cập nhật
+                db.rollback()
+                own_reaction.update({"reaction_type": reaction_type}, synchronize_session=False)
+                db.commit()
+        return MessageService._reactions_response(message_id, conversation_id, db)
+
+    @staticmethod
+    def remove_reaction(message_id: int, current_user_id: str, db: Session) -> MessageReactionsResponse:
+        """Bỏ cảm xúc của chính mình"""
+        msg = MessageService._get_reactable_message(message_id, current_user_id, db)
+        conversation_id = msg.conversation_id
+        db.query(MessageReaction).filter(
+            MessageReaction.message_id == message_id,
+            MessageReaction.user_id == current_user_id
+        ).delete(synchronize_session=False)
+        db.commit()
+        return MessageService._reactions_response(message_id, conversation_id, db)
 
     @staticmethod
     def send_message(
@@ -1115,7 +1243,8 @@ class MessageService:
         db: Session = None,
         media_url: Optional[str] = None,
         media_type: Optional[str] = "text",
-        conversation_id: Optional[int] = None
+        conversation_id: Optional[int] = None,
+        reply_to_id: Optional[int] = None
     ) -> MessageItem:
         has_text = content and content.strip()
         if not has_text and not media_url:
@@ -1138,6 +1267,8 @@ class MessageService:
                 if not is_member:
                     raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Bạn không phải thành viên của nhóm này")
 
+                reply_preview = MessageService._get_reply_preview(reply_to_id, conv.id, db)
+
                 default_media_caption = "Đã gửi một tệp đính kèm" if media_type == "file" else ("Đã gửi một hình ảnh" if media_type == "image" else "")
                 final_content = content.strip() if has_text else default_media_caption
 
@@ -1151,6 +1282,7 @@ class MessageService:
                     status="sent",
                     is_read=False,
                     is_recalled=False,
+                    reply_to_id=reply_to_id,
                     created_at=func.now()
                 )
                 db.add(new_msg)
@@ -1172,7 +1304,8 @@ class MessageService:
                     is_recalled=bool(new_msg.is_recalled),
                     created_at=new_msg.created_at,
                     sender_name=sender_user.full_name if sender_user else None,
-                    sender_avatar=sender_user.avatar_url if sender_user else None
+                    sender_avatar=sender_user.avatar_url if sender_user else None,
+                    reply_to=reply_preview
                 )
 
         # 2. Trường hợp gửi 1-1 (truyền thống)
@@ -1200,6 +1333,8 @@ class MessageService:
                 detail="Cuộc trò chuyện này đang bị chặn"
             )
 
+        reply_preview = MessageService._get_reply_preview(reply_to_id, conv.id, db)
+
         default_media_caption = "Đã gửi một tệp đính kèm" if media_type == "file" else ("Đã gửi một hình ảnh" if media_type == "image" else "")
         final_content = content.strip() if has_text else default_media_caption
 
@@ -1213,6 +1348,7 @@ class MessageService:
             status="sent",
             is_read=False,
             is_recalled=False,
+            reply_to_id=reply_to_id,
             created_at=func.now()
         )
         db.add(new_msg)
@@ -1235,7 +1371,8 @@ class MessageService:
             is_recalled=bool(new_msg.is_recalled),
             created_at=new_msg.created_at,
             sender_name=sender_user.full_name if sender_user else None,
-            sender_avatar=sender_user.avatar_url if sender_user else None
+            sender_avatar=sender_user.avatar_url if sender_user else None,
+            reply_to=reply_preview
         )
 
     @staticmethod
@@ -1258,6 +1395,9 @@ class MessageService:
         msg.content = "Tin nhắn đã được thu hồi"
         msg.status = "recalled"
         msg.media_url = None
+        db.query(MessageReaction).filter(
+            MessageReaction.message_id == message_id
+        ).delete(synchronize_session=False)
         db.commit()
         db.refresh(msg)
 

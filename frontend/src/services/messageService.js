@@ -197,7 +197,7 @@ export const messageService = {
   /**
    * Gửi tin nhắn mới tới receiverId hoặc nhóm qua conversationId (hỗ trợ văn bản và đa phương tiện ảnh/link)
    */
-  async sendMessage(receiverId, content = '', mediaUrl = null, mediaType = 'text', conversationId = null) {
+  async sendMessage(receiverId, content = '', mediaUrl = null, mediaType = 'text', conversationId = null, replyToId = null) {
     if (!hasValidToken()) {
       throw new Error('Bạn chưa đăng nhập');
     }
@@ -209,7 +209,8 @@ export const messageService = {
         conversation_id: conversationId || null,
         content: (content || '').trim(),
         media_url: mediaUrl,
-        media_type: mediaType
+        media_type: mediaType,
+        ...(replyToId ? { reply_to_id: replyToId } : {})
       })
     });
 
@@ -234,6 +235,25 @@ export const messageService = {
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
       throw new Error(errData.detail || 'Không thể thu hồi tin nhắn');
+    }
+    return await res.json();
+  },
+
+  /**
+   * Thả / đổi cảm xúc cho tin nhắn; truyền reactionType = null để bỏ cảm xúc
+   */
+  async setMessageReaction(messageId, reactionType) {
+    if (!hasValidToken() || !messageId) {
+      throw new Error('Bạn chưa đăng nhập');
+    }
+    const res = await fetch(`${API_BASE_URL}/messages/${messageId}/reaction`, {
+      method: reactionType ? 'PUT' : 'DELETE',
+      headers: getAuthHeaders(),
+      ...(reactionType ? { body: JSON.stringify({ reaction_type: reactionType }) } : {})
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(typeof errData.detail === 'string' ? errData.detail : 'Không thể thả cảm xúc cho tin nhắn');
     }
     return await res.json();
   },
