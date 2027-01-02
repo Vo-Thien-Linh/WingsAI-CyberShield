@@ -252,6 +252,12 @@ describe('Branch Coverage 80% Boost — Real HTTP + PostgreSQL Integration Flows
     await makeAndResolveAppeal('comment', commentId, 'Hate Speech', { status: 'approved', newLabel: 'Toxic' });
     await makeAndResolveAppeal('comment', commentId, 'Toxic', { status: 'rejected' });
 
+    // Clear prior Violence cooldown from the comment-appeal checks above before testing group appeals
+    await pool.query(
+      `UPDATE users SET status = 'active', cooldown_until = NULL, cooldown_reason = NULL WHERE id = $1`,
+      [USERS.regular.id]
+    );
+
     // Create community group via API, group posts & community_group_appeals
     const grpRes = await request(app)
       .post('/api/groups')
@@ -506,7 +512,7 @@ describe('Branch Coverage 80% Boost — Real HTTP + PostgreSQL Integration Flows
     const ov7 = await request(app).post('/api/admin/override-ai-label').set('Authorization', authHeader('admin')).send({
       contentType: 'invalid_type', contentId: 'abc',
     });
-    assert.equal(ov7.status, 200);
+    assert.equal(ov7.status, 400);
 
     // List overrides
     const listOvr = await request(app).get('/api/admin/ai-overrides').set('Authorization', authHeader('admin'));
