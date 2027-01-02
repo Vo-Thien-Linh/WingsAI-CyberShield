@@ -172,6 +172,7 @@ describe('Exact UI flows Wave 7: LiveStream broadcast+filters, MessagesView moda
     render(<MessagesView currentUser={me} onOpenProfile={vi.fn()} onOpenReportModal={vi.fn()} />);
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
 
+    await vi.waitFor(() => expect(TestSocket.instances.length).toBeGreaterThan(0));
     const ws = TestSocket.instances[TestSocket.instances.length - 1];
 
     // 1. Open right info panel -> check shared media lightbox, "Xem tất cả" modal & links tab
