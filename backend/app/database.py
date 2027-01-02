@@ -98,6 +98,8 @@ def ensure_schema_migrations(eng):
                         conn.execute(text("ALTER TABLE messages ADD COLUMN media_url TEXT"))
                     if "media_type" not in existing_msg_cols:
                         conn.execute(text("ALTER TABLE messages ADD COLUMN media_type VARCHAR(20) DEFAULT 'text'"))
+                    if "reply_to_id" not in existing_msg_cols:
+                        conn.execute(text("ALTER TABLE messages ADD COLUMN reply_to_id INTEGER"))
 
                 existing_user_cols = [r[1] for r in conn.execute(text("PRAGMA table_info(users)")).fetchall()]
                 if existing_user_cols:
@@ -173,6 +175,8 @@ def ensure_schema_migrations(eng):
                             conn.execute(text("ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_url TEXT"))
                         if "media_type" not in msg_cols:
                             conn.execute(text("ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_type VARCHAR(20) DEFAULT 'text'"))
+                        if "reply_to_id" not in msg_cols:
+                            conn.execute(text("ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_to_id BIGINT REFERENCES messages(id) ON DELETE SET NULL"))
 
                     if conv_cols:
                         if "blocked_by" not in conv_cols:

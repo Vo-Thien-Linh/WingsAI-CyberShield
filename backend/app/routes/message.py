@@ -16,6 +16,8 @@ from ..services.message_service import MessageService
 from ..schemas.message import (
     MessageItem,
     MessageSendRequest,
+    MessageReactionRequest,
+    MessageReactionsResponse,
     ConversationItem,
     CreateGroupRequest,
     UpdateGroupRequest,
@@ -1072,8 +1074,10 @@ async def send_message(
         db=db,
         media_url=payload.media_url,
         media_type=payload.media_type,
-        conversation_id=payload.conversation_id
+        conversation_id=payload.conversation_id,
+        reply_to_id=payload.reply_to_id
     )
+    reply_to = getattr(msg, "reply_to", None)
     msg_dict = {
         "id": msg.id,
         "conversation_id": msg.conversation_id,
@@ -1088,6 +1092,8 @@ async def send_message(
         "created_at": msg.created_at.isoformat() if msg.created_at else None,
         "sender_name": getattr(msg, "sender_name", None),
         "sender_avatar": getattr(msg, "sender_avatar", None),
+        "reply_to": reply_to.model_dump() if reply_to else None,
+        "reactions": [],
     }
 
     recipients = MessageService.get_conversation_recipient_ids(msg.conversation_id, current_user_id, db)
@@ -1129,6 +1135,43 @@ async def recall_message(
         await manager.send_to_user(str(r_id), recall_payload)
     await manager.send_to_user(str(current_user_id), recall_payload)
     return msg
+
+async def broadcast_message_reactions(result: MessageReactionsResponse, current_user_id: str, db: Session):
+    """Gửi danh sách cảm xúc mới nhất tới mọi thành viên (gồm các thiết bị khác của người thao tác)"""
+    event = {"type": "MESSAGE_REACTION", **result.model_dump()}
+    recipients = MessageService.get_conversation_recipient_ids(result.conversation_id, current_user_id, db)
+    for user_id in [*recipients, str(current_user_id)]:
+        await manager.send_to_user(str(user_id), event)
+
+@router.put(
+    "/messages/{message_id}/reaction",
+    response_model=MessageReactionsResponse,
+    summary="Thả hoặc đổi cảm xúc cho tin nhắn",
+    description="Mỗi người có tối đa một cảm xúc trên mỗi tin nhắn: like, love, haha, wow, sad, angry"
+)
+async def set_message_reaction(
+    message_id: int,
+    payload: MessageReactionRequest,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db)
+):
+    result = MessageService.set_reaction(message_id, current_user_id, payload.reaction_type, db)
+    await broadcast_message_reactions(result, current_user_id, db)
+    return result
+
+@router.delete(
+    "/messages/{message_id}/reaction",
+    response_model=MessageReactionsResponse,
+    summary="Bỏ cảm xúc khỏi tin nhắn"
+)
+async def remove_message_reaction(
+    message_id: int,
+    current_user_id: str = Depends(get_current_user_id),
+    db: Session = Depends(get_db)
+):
+    result = MessageService.remove_reaction(message_id, current_user_id, db)
+    await broadcast_message_reactions(result, current_user_id, db)
+    return result
 
 @router.post(
     "/conversations/{conversation_id}/block",

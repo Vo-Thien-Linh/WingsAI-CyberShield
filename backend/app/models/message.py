@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, BigInteger, String, Boolean, Text, DateTime, ForeignKey, func, Uuid
+from sqlalchemy import Column, Integer, BigInteger, String, Boolean, Text, DateTime, ForeignKey, UniqueConstraint, CheckConstraint, func, Uuid
 from ..database import Base
 
 class Conversation(Base):
@@ -41,4 +41,22 @@ class Message(Base):
     status = Column(String(20), default="sent", nullable=False)  # 'sent', 'delivered', 'read', 'recalled'
     is_read = Column(Boolean, default=False, nullable=False)
     is_recalled = Column(Boolean, default=False, nullable=False)
+    reply_to_id = Column(BigInteger().with_variant(Integer, "sqlite"), ForeignKey("messages.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=func.now())
+
+
+class MessageReaction(Base):
+    __tablename__ = "message_reactions"
+    __table_args__ = (
+        UniqueConstraint("message_id", "user_id", name="uq_message_reaction_user"),
+        CheckConstraint(
+            "reaction_type IN ('like', 'love', 'haha', 'wow', 'sad', 'angry')",
+            name="check_valid_message_reaction",
+        ),
+    )
+
+    id = Column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    message_id = Column(BigInteger().with_variant(Integer, "sqlite"), ForeignKey("messages.id", ondelete="CASCADE"), nullable=False)
+    user_id = Column(Uuid(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    reaction_type = Column(String(20), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)

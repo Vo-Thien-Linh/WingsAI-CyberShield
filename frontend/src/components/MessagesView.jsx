@@ -6,7 +6,7 @@ import {
   Info, Maximize2, Minimize2, Paperclip, BellOff,
   User, FileText, ChevronRight, Ban, RotateCcw, ExternalLink, X, ZoomIn, Link as LinkIcon, Download,
   PhoneMissed, PhoneOff, Users, UserPlus, Camera, Pencil, Calendar,
-  Crown, ShieldCheck, UserMinus, Play, Eye
+  Crown, ShieldCheck, UserMinus, Play, Eye, Reply
 } from 'lucide-react';
 import { messageService } from '../services/messageService';
 import { authService } from '../services/authService';
@@ -17,6 +17,21 @@ import VideoCallModal from './VideoCallModal';
 import CreateGroupModal from './CreateGroupModal';
 import AddGroupMemberModal from './AddGroupMemberModal';
 import GroupVideoCallModal from './GroupVideoCallModal';
+import {
+  MessageReactionPicker,
+  MessageReactionSummary,
+  MessageReplyQuote,
+  ReplyComposerBar
+} from './MessageInteractions';
+import {
+  applyRecallToMessages,
+  canInteractWithMessage,
+  getMyMessageReaction,
+  mapServerReactions,
+  mapServerReply,
+  updateMessageReactions,
+  withUserReaction
+} from '../utils/messageLogic';
 import {
   CALL_STATUS,
   CALL_LOG_REASON,
@@ -467,6 +482,12 @@ function SignedInMessages({
   const [showAllMediaModal, setShowAllMediaModal] = useState(false);
   const [recallingMessage, setRecallingMessage] = useState(null);
   const [isRecalling, setIsRecalling] = useState(false);
+  // Trả lời & thả cảm xúc tin nhắn
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [activeMessageId, setActiveMessageId] = useState(null); // tin đang mở nút thao tác (màn hình cảm ứng)
+  const [reactionPickerId, setReactionPickerId] = useState(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState(null);
+  const pendingReactionIdsRef = useRef(new Set());
   const [sidebarActiveTab, setSidebarActiveTab] = useState('media'); // 'media' | 'links'
   const [allMediaTab, setAllMediaTab] = useState('media');
   const fileInputRef = useRef(null);
@@ -543,6 +564,35 @@ function SignedInMessages({
       document.removeEventListener('mousedown', handleOutsideClick);
     };
   }, [showEmojiPicker]);
+
+  // Đóng bảng cảm xúc và nút thao tác khi bấm ra ngoài hoặc nhấn Escape
+  useEffect(() => {
+    if (activeMessageId === null && reactionPickerId === null) return undefined;
+    const close = () => {
+      setActiveMessageId(null);
+      setReactionPickerId(null);
+    };
+    const handlePointer = (e) => {
+      const openId = String(reactionPickerId ?? activeMessageId);
+      if (e.target.closest?.('[data-message-row]')?.dataset.messageRow !== openId) close();
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('mousedown', handlePointer);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handlePointer);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [activeMessageId, reactionPickerId]);
+
+  // Bỏ tô sáng tin gốc sau khi đã cuộn tới
+  useEffect(() => {
+    if (highlightedMessageId === null) return undefined;
+    const timer = setTimeout(() => setHighlightedMessageId(null), 1500);
+    return () => clearTimeout(timer);
+  }, [highlightedMessageId]);
 
   // Đếm số lượng tin nhắn chờ từ người lạ (chỉ tính nếu mình là người nhận)
   const pendingRequestsCount = conversations.filter(c => c.status === 'pending' && c.initiatedBy !== currentUser?.id).length;
@@ -746,7 +796,9 @@ function SignedInMessages({
           isRecalled: Boolean(m.is_recalled),
           createdAt: m.created_at || new Date().toISOString(),
           time: new Date(m.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-          status: m.status || 'sent'
+          status: m.status || 'sent',
+          replyTo: mapServerReply(m.reply_to, currentUser.id),
+          reactions: mapServerReactions(m.reactions)
         }));
 
         if (String(convId) === String(selectedConversationIdRef.current)) {
@@ -776,6 +828,9 @@ function SignedInMessages({
   useEffect(() => {
     setIsEditingGroupName(false);
     setEditedGroupName('');
+    setReplyingTo(null);
+    setReactionPickerId(null);
+    setActiveMessageId(null);
     if (selectedConversationId) {
       loadMessages(selectedConversationId);
     } else {
@@ -891,6 +946,8 @@ function SignedInMessages({
                           createdAt: msg.created_at || m.createdAt || new Date().toISOString(),
                           time: new Date(msg.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
                           status: msg.status || 'sent',
+                          replyTo: mapServerReply(msg.reply_to, currentUser.id),
+                          reactions: mapServerReactions(msg.reactions),
                         }
                         : m
                     );
@@ -909,6 +966,8 @@ function SignedInMessages({
                       createdAt: msg.created_at || new Date().toISOString(),
                       time: new Date(msg.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
                       status: msg.status || 'sent',
+                      replyTo: mapServerReply(msg.reply_to, currentUser.id),
+                      reactions: mapServerReactions(msg.reactions),
                     },
                   ];
                 });
@@ -987,11 +1046,8 @@ function SignedInMessages({
               const msgId = data.message_id;
               const convIdStr = String(data.conversation_id);
               if (String(selectedConversationIdRef.current) === convIdStr) {
-                setActiveMessages((prev) => prev.map((m) =>
-                  String(m.id) === String(msgId)
-                    ? { ...m, text: 'Tin nhắn đã được thu hồi', isRecalled: true, mediaUrl: null, status: 'recalled' }
-                    : m
-                ));
+                setActiveMessages((prev) => applyRecallToMessages(prev, msgId));
+                setReplyingTo((prev) => (prev && String(prev.id) === String(msgId) ? null : prev));
               }
               setConversations((prev) => prev.map((c) => {
                 if (String(c.id) === convIdStr) {
@@ -1002,6 +1058,8 @@ function SignedInMessages({
                 }
                 return c;
               }));
+            } else if (data.type === 'MESSAGE_REACTION') {
+              setActiveMessages((prev) => updateMessageReactions(prev, data.message_id, () => mapServerReactions(data.reactions)));
             } else if (data.type === 'CONVERSATION_BLOCKED') {
               const convIdStr = String(data.conversation_id);
               setConversations((prev) => prev.map((c) =>
@@ -2452,17 +2510,59 @@ function SignedInMessages({
     setRecallingMessage(target);
   };
 
+  // Trả lời một tin nhắn: hiển thị trích dẫn phía trên ô nhập
+  const handleReplyToMessage = (msg) => {
+    setReplyingTo({
+      id: msg.id,
+      isMine: msg.senderId === 'current',
+      senderName: msg.senderName || currentConversation?.user?.name || 'Người dùng',
+      text: msg.text || '',
+      mediaType: msg.mediaType || 'text',
+      isRecalled: false
+    });
+    setActiveMessageId(null);
+    setReactionPickerId(null);
+    inputRef.current?.focus();
+  };
+
+  // Cuộn tới tin gốc được trích dẫn và tô sáng trong giây lát
+  const handleJumpToMessage = (messageId) => {
+    const row = messagesContainerRef.current?.querySelector(`[data-message-row="${CSS.escape(String(messageId))}"]`);
+    if (!row) return;
+    row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setHighlightedMessageId(String(messageId));
+  };
+
+  // Thả / đổi / bỏ cảm xúc (chọn lại đúng cảm xúc hiện tại = bỏ), hiển thị ngay và hoàn tác nếu lỗi
+  const handleToggleReaction = async (msg, reactionType) => {
+    setReactionPickerId(null);
+    setActiveMessageId(null);
+    const key = String(msg.id);
+    if (pendingReactionIdsRef.current.has(key)) return;
+    pendingReactionIdsRef.current.add(key);
+
+    const previousType = getMyMessageReaction(msg.reactions, currentUser.id);
+    const nextType = previousType === reactionType ? null : reactionType;
+    setActiveMessages(prev => updateMessageReactions(prev, msg.id, list => withUserReaction(list, currentUser, nextType)));
+    try {
+      const result = await messageService.setMessageReaction(msg.id, nextType);
+      setActiveMessages(prev => updateMessageReactions(prev, msg.id, () => mapServerReactions(result.reactions)));
+    } catch (err) {
+      setActiveMessages(prev => updateMessageReactions(prev, msg.id, list => withUserReaction(list, currentUser, previousType)));
+      alert(err.message || 'Không thể thả cảm xúc cho tin nhắn');
+    } finally {
+      pendingReactionIdsRef.current.delete(key);
+    }
+  };
+
   const handleConfirmRecall = async () => {
     if (!recallingMessage) return;
     const msgId = recallingMessage.id;
     setIsRecalling(true);
     try {
       await messageService.recallMessage(msgId);
-      setActiveMessages(prev => prev.map(m =>
-        String(m.id) === String(msgId)
-          ? { ...m, text: 'Tin nhắn đã được thu hồi', isRecalled: true, mediaUrl: null, status: 'recalled' }
-          : m
-      ));
+      setActiveMessages(prev => applyRecallToMessages(prev, msgId));
+      setReplyingTo(prev => (prev && String(prev.id) === String(msgId) ? null : prev));
       setConversations(prev => prev.map(c => {
         if (String(c.id) === String(selectedConversationId)) {
           return {
@@ -2704,13 +2804,16 @@ function SignedInMessages({
       isRecalled: false,
       createdAt: nowIso,
       time: timeNow,
-      status: 'sending'
+      status: 'sending',
+      replyTo: replyingTo,
+      reactions: []
     };
 
     const previewFileName = selectedFileAttachment?.name;
     setInputText('');
     setSelectedImagePreview(null);
     setSelectedFileAttachment(null);
+    setReplyingTo(null);
     setShowEmojiPicker(false);
     setActiveMessages(prev => [...prev, optimisticMsg]);
     setConversations(prev => prev.map(c => {
@@ -2737,9 +2840,9 @@ function SignedInMessages({
       let serverMsg = null;
       if (currentUser) {
         if (isGroup) {
-          serverMsg = await messageService.sendMessage(null, finalCaption, mediaUrl, mediaType, currentConversation.id);
+          serverMsg = await messageService.sendMessage(null, finalCaption, mediaUrl, mediaType, currentConversation.id, ...(replyingTo ? [replyingTo.id] : []));
         } else if (targetUserId) {
-          serverMsg = await messageService.sendMessage(targetUserId, finalCaption, mediaUrl, mediaType);
+          serverMsg = await messageService.sendMessage(targetUserId, finalCaption, mediaUrl, mediaType, ...(replyingTo ? [null, replyingTo.id] : []));
         }
       }
 
@@ -2822,9 +2925,9 @@ function SignedInMessages({
       let serverMsg = null;
       if (currentUser) {
         if (isGroup) {
-          serverMsg = await messageService.sendMessage(null, failedMsg.text, failedMsg.mediaUrl, failedMsg.mediaType || 'text', currentConversation.id);
+          serverMsg = await messageService.sendMessage(null, failedMsg.text, failedMsg.mediaUrl, failedMsg.mediaType || 'text', currentConversation.id, ...(failedMsg.replyTo ? [failedMsg.replyTo.id] : []));
         } else if (targetUserId) {
-          serverMsg = await messageService.sendMessage(targetUserId, failedMsg.text, failedMsg.mediaUrl, failedMsg.mediaType || 'text');
+          serverMsg = await messageService.sendMessage(targetUserId, failedMsg.text, failedMsg.mediaUrl, failedMsg.mediaType || 'text', ...(failedMsg.replyTo ? [null, failedMsg.replyTo.id] : []));
         }
       }
 
@@ -3593,6 +3696,10 @@ function SignedInMessages({
                     const isGroup = currentConversation?.type === 'group';
                     const senderAvatar = (isGroup ? msg.senderAvatar : currentConversation.user?.avatar) || DEFAULT_AVATAR;
 
+                    const hasReactions = !msg.isRecalled && msg.reactions?.length > 0;
+                    const canInteract = !isBlocked && canInteractWithMessage(msg);
+                    const showActions = String(activeMessageId) === String(msg.id) || String(reactionPickerId) === String(msg.id);
+
                     const showTimestamp = !isSameSenderAsNext;
                     const hasFooter = (showTimestamp && Boolean(msg.time)) ||
                       msg.status === 'sending' ||
@@ -3623,7 +3730,9 @@ function SignedInMessages({
                           </div>
                         )}
                         <div
-                          className={'flex items-end gap-2.5 ' + itemMarginTop + (isMe ? ' justify-end' : ' justify-start')}
+                          data-message-row={msg.id}
+                          className={'flex items-end gap-2.5 rounded-xl transition-colors duration-500 ' + itemMarginTop + (isMe ? ' justify-end' : ' justify-start') +
+                            (highlightedMessageId === String(msg.id) ? ' bg-blue-100/80 dark:bg-blue-900/40' : '')}
                         >
                           {!isMe && (
                             <img
@@ -3642,16 +3751,60 @@ function SignedInMessages({
                               </span>
                             )}
 
-                            {/* Hàng ngang chứa tin nhắn và nút thao tác nhanh khi hover */}
-                            <div className={'flex items-center gap-1.5 group/bubble ' + (isMe ? 'flex-row' : 'flex-row-reverse')}>
+                            {msg.replyTo && !msg.isRecalled && (
+                              <MessageReplyQuote
+                                replyTo={msg.replyTo}
+                                formatText={formatConversationPreviewText}
+                                onJump={handleJumpToMessage}
+                              />
+                            )}
+
+                            {/* Hàng ngang chứa tin nhắn và nút thao tác nhanh khi hover (hoặc chạm vào tin trên điện thoại) */}
+                            <div
+                              onClick={() => setActiveMessageId(msg.id)}
+                              className={'relative flex items-center gap-1.5 group/bubble ' + (isMe ? 'flex-row' : 'flex-row-reverse') + (hasReactions ? ' mb-2.5' : '')}
+                            >
+                              {canInteract && String(reactionPickerId) === String(msg.id) && (
+                                <MessageReactionPicker
+                                  selected={getMyMessageReaction(msg.reactions, currentUser?.id)}
+                                  alignRight={isMe}
+                                  onSelect={(type) => handleToggleReaction(msg, type)}
+                                />
+                              )}
                               {/* Nút hành động hiển thị khi hover */}
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className={'items-center shrink-0 transition ' + (isMe ? 'flex-row ' : 'flex-row-reverse ') +
+                                  (showActions ? 'flex opacity-100' : 'hidden sm:flex opacity-0 group-hover/bubble:opacity-100 focus-within:opacity-100')}
+                              >
+                              {canInteract && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setReactionPickerId(prev => (String(prev) === String(msg.id) ? null : msg.id))}
+                                    title="Thả cảm xúc"
+                                    aria-expanded={String(reactionPickerId) === String(msg.id)}
+                                    className="text-slate-400 hover:text-amber-500 transition cursor-pointer p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                                  >
+                                    <Smile className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleReplyToMessage(msg)}
+                                    title="Trả lời tin nhắn này"
+                                    className="text-slate-400 hover:text-blue-600 transition cursor-pointer p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                                  >
+                                    <Reply className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
+                              )}
                               {isMe ? (
                                 !msg.isRecalled && msg.status !== 'sending' && msg.status !== 'failed' && (
                                   <button
                                     type="button"
                                     onClick={() => handleRecallMessage(msg)}
                                     title="Thu hồi tin nhắn này"
-                                    className="opacity-0 group-hover/bubble:opacity-100 text-slate-400 hover:text-rose-500 transition cursor-pointer p-1 text-[11px] flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg shrink-0"
+                                    className="text-slate-400 hover:text-rose-500 transition cursor-pointer p-1 text-[11px] flex items-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg shrink-0"
                                   >
                                     <RotateCcw className="w-3.5 h-3.5" />
                                     <span className="hidden sm:inline">Thu hồi</span>
@@ -3673,12 +3826,18 @@ function SignedInMessages({
                                     });
                                   }}
                                   title="Báo cáo tin nhắn này"
-                                  className="opacity-0 group-hover/bubble:opacity-100 text-slate-300 hover:text-rose-500 transition cursor-pointer p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
+                                  className="text-slate-300 hover:text-rose-500 transition cursor-pointer p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
                                 >
                                   <Flag className="w-3.5 h-3.5" />
                                 </button>
                               )}
+                              </div>
 
+                              <div
+                                className="relative min-w-0"
+                                // Tin rất ngắn vẫn đủ rộng để chứa hết các loại icon
+                                style={hasReactions ? { minWidth: new Set(msg.reactions.map((r) => r.type)).size * 20 + 16 } : undefined}
+                              >
                               {/* Nội dung tin nhắn: Thu hồi hoặc Nhật ký cuộc gọi hoặc Hiển thị thường (ảnh + chữ + link) */}
                               {msg.isRecalled ? (
                                 <div
@@ -4116,6 +4275,14 @@ function SignedInMessages({
                                   )}
                                 </div>
                               )}
+                              {hasReactions && (
+                                <MessageReactionSummary
+                                  reactions={msg.reactions}
+                                  currentUserId={currentUser?.id}
+                                  isMine={isMe}
+                                />
+                              )}
+                              </div>
                             </div>
 
                             {/* Thông tin chân tin nhắn (mốc thời gian, trạng thái gửi/xem) */}
@@ -4243,6 +4410,14 @@ function SignedInMessages({
                 </div>
               ) : (
                 <div className="shrink-0 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 relative">
+                  {replyingTo && (
+                    <ReplyComposerBar
+                      replyTo={replyingTo}
+                      formatText={formatConversationPreviewText}
+                      onCancel={() => setReplyingTo(null)}
+                    />
+                  )}
+
                   {/* Xem trước ảnh đính kèm trước khi gửi */}
                   {selectedImagePreview && (
                     <div className="px-4 pt-3 flex items-center gap-2">

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict
-from typing import Optional, List
+from typing import Optional, List, Literal
 from datetime import datetime
 
 class MessageSendRequest(BaseModel):
@@ -8,6 +8,29 @@ class MessageSendRequest(BaseModel):
     content: Optional[str] = ""
     media_url: Optional[str] = None
     media_type: Optional[str] = "text"
+    reply_to_id: Optional[int] = None
+
+class MessageReactionRequest(BaseModel):
+    reaction_type: Literal["like", "love", "haha", "wow", "sad", "angry"]
+
+class MessageReactionItem(BaseModel):
+    user_id: str
+    user_name: Optional[str] = None
+    reaction_type: str
+
+class MessageReactionsResponse(BaseModel):
+    message_id: int
+    conversation_id: int
+    reactions: List[MessageReactionItem] = []
+
+class MessageReplyPreview(BaseModel):
+    """Trích dẫn tin gốc. Không kèm media_url vì ảnh/tệp có thể là data URL rất lớn."""
+    id: int
+    sender_id: str
+    sender_name: Optional[str] = None
+    content: str
+    media_type: Optional[str] = "text"
+    is_recalled: bool = False
 
 class CreateGroupRequest(BaseModel):
     name: str
@@ -40,6 +63,8 @@ class MessageItem(BaseModel):
     created_at: datetime
     sender_name: Optional[str] = None
     sender_avatar: Optional[str] = None
+    reply_to: Optional[MessageReplyPreview] = None
+    reactions: List[MessageReactionItem] = []
 
 class ConversationPartner(BaseModel):
     id: str
