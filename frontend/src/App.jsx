@@ -2423,6 +2423,8 @@ export default function App() {
               onOpenStoryViewer={handleOpenStoryViewer}
               onUnreadCountChange={setUnreadMessagesCount}
               onMobileChatStateChange={setIsInMobileChat}
+              isActive={activeTab === 'messages'}
+              onOpenMessages={() => handleTabChange('messages')}
             />
           )}
         </div>

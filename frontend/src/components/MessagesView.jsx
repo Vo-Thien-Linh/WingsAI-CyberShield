@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Search, Send, Image as ImageIcon, Smile, MoreVertical,
   Phone, Video, Check, CheckCheck, Clock, RotateCw, Loader2, MessageSquare, ArrowLeft,
@@ -10,6 +11,7 @@ import {
 } from 'lucide-react';
 import { messageService } from '../services/messageService';
 import { authService } from '../services/authService';
+import { settingsService } from '../services/settingsService';
 import { DEFAULT_AVATAR } from '../constants/defaults';
 import { extractSharedMediaAndLinks, formatFileSize, validateFileAttachment } from '../utils/messageMediaLogic';
 import { fetchStories, fetchUserStoriesApi, fetchStoryByIdApi, fetchStoryArchiveApi } from '../api/client';
@@ -17,6 +19,7 @@ import VideoCallModal from './VideoCallModal';
 import CreateGroupModal from './CreateGroupModal';
 import AddGroupMemberModal from './AddGroupMemberModal';
 import GroupVideoCallModal from './GroupVideoCallModal';
+import MessageToast from './MessageToast';
 import {
   MessageReactionPicker,
   MessageReactionSummary,
@@ -45,6 +48,9 @@ import {
 import { FaceFilterManager, preloadFaceFilterAi } from '../utils/faceFilterLogic';
 import { MeshCallManager } from '../utils/meshCallManager';
 import { useTranslation } from '../utils/i18n';
+import { playNotificationSound, startRingtone } from '../utils/soundUtil';
+import { isPageInBackground, showBrowserNotification } from '../utils/browserNotification';
+import { buildMessageNotification, readNotifyPrefs } from '../utils/messageNotificationLogic';
 import { formatRelativeTime } from '../utils/timeAgo';
 import {
   getMessageDateDivider,
@@ -394,6 +400,10 @@ export default function MessagesView(props) {
   );
 }
 
+const MESSAGE_TOAST_MS = 5000;
+// Bên gọi tự hủy sau 30 giây; chờ thêm một chút phòng khi tín hiệu kết thúc không tới được.
+const INCOMING_CALL_TIMEOUT_MS = 35000;
+
 function SignedInMessages({
   currentUser,
   initialChatUser,
@@ -403,7 +413,9 @@ function SignedInMessages({
   onOpenProfile,
   onOpenStoryViewer,
   onUnreadCountChange,
-  onMobileChatStateChange
+  onMobileChatStateChange,
+  isActive = true,
+  onOpenMessages
 }) {
   const { t, isEn } = useTranslation();
   // Tab danh sách bên trái: 'main' (Hộp thư chính) | 'requests' (Tin nhắn chờ từ người lạ)
@@ -470,6 +482,44 @@ function SignedInMessages({
   const prevMessagesLengthRef = useRef(activeMessages.length);
   const selectedConversationIdRef = useRef(selectedConversationId);
   selectedConversationIdRef.current = selectedConversationId;
+  const conversationsRef = useRef(conversations);
+  conversationsRef.current = conversations;
+
+  // Khung chat vẫn chạy ngầm khi người dùng ở trang khác, nên chỉ coi là "đang xem" khi thật sự hiện trên màn hình.
+  const [isPageVisible, setIsPageVisible] = useState(() => document.visibilityState !== 'hidden');
+  const chatScreenRef = useRef(null);
+  chatScreenRef.current = { isActive, mobileShowChat };
+  const isChatOnScreen = () =>
+    chatScreenRef.current.isActive &&
+    document.visibilityState !== 'hidden' &&
+    (chatScreenRef.current.mobileShowChat || window.innerWidth >= 768);
+  const chatOnScreen = isPageVisible && isChatOnScreen();
+
+  useEffect(() => {
+    const onVisibilityChange = () => setIsPageVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
+
+  // Cài đặt bật/tắt thông báo tin nhắn, cuộc gọi và âm thanh
+  const [notifyPrefs, setNotifyPrefs] = useState(() => readNotifyPrefs(currentUser.settings));
+  const [messageToast, setMessageToast] = useState(null);
+  const messageNotificationRef = useRef(null);
+
+  useEffect(() => {
+    setNotifyPrefs(prev => readNotifyPrefs(currentUser.settings, prev));
+  }, [currentUser.settings]);
+
+  useEffect(() => {
+    let isSubscribed = true;
+    Promise.resolve()
+      .then(() => settingsService.getSettings(currentUser))
+      .then(settings => {
+        if (isSubscribed) setNotifyPrefs(prev => readNotifyPrefs(settings, prev));
+      })
+      .catch(() => { });
+    return () => { isSubscribed = false; };
+  }, [currentUser.id]);
 
   // Cuộc trò chuyện nháp khi bấm 'Nhắn tin' từ profile mà chưa gửi gì (không kẹt trong list chat)
   const [draftConversation, setDraftConversation] = useState(null);
@@ -523,6 +573,8 @@ function SignedInMessages({
   const [groupActiveFilterId, setGroupActiveFilterId] = useState('none');
   const [activeGroupCallsStatus, setActiveGroupCallsStatus] = useState({});
   const [incomingGroupCall, setIncomingGroupCall] = useState(null);
+  const [isAnsweringCall, setIsAnsweringCall] = useState(false);
+  const answeredElsewhereRef = useRef(null);
 
   // The socket stays connected across renders; its handler must read current
   // call state rather than the state captured when the connection was opened.
@@ -739,7 +791,9 @@ function SignedInMessages({
           });
         });
 
-        if (targetInitialUserId) {
+        // Chỉ tự mở hội thoại được yêu cầu khi người dùng chưa chuyển sang hội thoại khác
+        const currentId = selectedConversationIdRef.current;
+        if (targetInitialUserId && (!currentId || currentId === `draft_${targetInitialUserId}`)) {
           const targetIdStr = String(targetInitialUserId);
           const found = data.find(c => String(c.user?.id) === targetIdStr);
           if (found) {
@@ -831,12 +885,15 @@ function SignedInMessages({
     setReplyingTo(null);
     setReactionPickerId(null);
     setActiveMessageId(null);
-    if (selectedConversationId) {
-      loadMessages(selectedConversationId);
-    } else {
-      setActiveMessages([]);
-    }
+    if (!selectedConversationId) setActiveMessages([]);
   }, [selectedConversationId]);
+
+  // Nạp tin nhắn đồng thời đánh dấu đã xem, nên chỉ nạp khi khung chat thật sự hiện trên màn hình
+  useEffect(() => {
+    if (!selectedConversationId || !chatOnScreen) return;
+    loadMessages(selectedConversationId);
+    setMessageToast(prev => (prev?.conversationId === String(selectedConversationId) ? null : prev));
+  }, [selectedConversationId, chatOnScreen]);
 
   // Đồng bộ trạng thái cuộc gọi nhóm khi mở hội thoại nhóm hoặc định kỳ
   useEffect(() => {
@@ -923,6 +980,8 @@ function SignedInMessages({
             if (data.type === 'NEW_MESSAGE') {
               const msg = data.message;
               const convIdStr = String(data.conversation_id);
+              const isReading = String(selectedConversationIdRef.current) === convIdStr && isChatOnScreen();
+              if (!isReading) notifyNewMessageRef.current?.(msg, convIdStr);
 
               // Cập nhật tin nhắn trong khung chat đang mở ngay lập tức
               if (String(selectedConversationIdRef.current) === convIdStr) {
@@ -972,7 +1031,7 @@ function SignedInMessages({
                   ];
                 });
 
-                if (msg.receiver_id === currentUser.id || msg.sender_id !== currentUser.id) {
+                if (isReading && (msg.receiver_id === currentUser.id || msg.sender_id !== currentUser.id)) {
                   messageService.markRead(convIdStr);
                 }
               }
@@ -1000,12 +1059,11 @@ function SignedInMessages({
                             : formatConversationPreviewText(msg.content)))));
                 return prev.map((c) => {
                   if (String(c.id) === convIdStr) {
-                    const isCurrentChat = String(selectedConversationIdRef.current) === convIdStr;
                     return {
                       ...c,
                       lastMessage: displayMsg,
                       lastTime: new Date(msg.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-                      unreadCount: isCurrentChat ? 0 : (c.unreadCount || 0) + 1,
+                      unreadCount: isReading ? 0 : (c.unreadCount || 0) + 1,
                     };
                   }
                   return c;
@@ -1044,6 +1102,8 @@ function SignedInMessages({
               }
             } else if (data.type === 'MESSAGE_RECALLED') {
               const msgId = data.message_id;
+              setMessageToast((prev) => (prev?.id === String(msgId) ? null : prev));
+              if (messageNotificationRef.current?.messageId === String(msgId)) messageNotificationRef.current.notification.close();
               const convIdStr = String(data.conversation_id);
               if (String(selectedConversationIdRef.current) === convIdStr) {
                 setActiveMessages((prev) => applyRecallToMessages(prev, msgId));
@@ -1084,7 +1144,8 @@ function SignedInMessages({
               );
             } else if (data.type === 'CALL_REQUEST') {
               // Nhận lời mời gọi từ người dùng khác
-              if (callStateRef.current.status !== CALL_STATUS.IDLE) {
+              answeredElsewhereRef.current = null;
+              if (callStateRef.current.status !== CALL_STATUS.IDLE || callStateRef.current.groupOpen) {
                 if (ws && ws.readyState === WebSocket.OPEN) {
                   ws.send(JSON.stringify({
                     type: 'CALL_RESPONSE',
@@ -1104,6 +1165,8 @@ function SignedInMessages({
                 activeCallPartnerIdRef.current = String(data.caller_id);
               }
             } else if (data.type === 'CALL_RESPONSE') {
+              // Máy chủ gửi phản hồi tới mọi tab của người gọi; chỉ tab đang gọi mới xử lý
+              if (callStateRef.current.status === CALL_STATUS.IDLE) return;
               // Phản hồi từ phía người nhận cuộc gọi
               if (data.accepted) {
                 setCallStatus(CALL_STATUS.CONNECTED);
@@ -1152,6 +1215,8 @@ function SignedInMessages({
               }
             } else if (data.type === 'WEBRTC_SIGNAL') {
               const partnerId = activeCallPartnerIdRef.current || data.from_user_id || data.caller_id;
+              // Cuộc gọi đang diễn ra ở tab khác, tab này không tham gia kết nối
+              if (answeredElsewhereRef.current === String(partnerId)) return;
               if (data.signal_type === 'offer') {
                 let pc = peerConnectionRef.current;
                 if (!pc) {
@@ -1222,6 +1287,13 @@ function SignedInMessages({
                   }
                 }
               }
+            } else if (data.type === 'CALL_HANDLED_ELSEWHERE') {
+              if (data.conversation_id) {
+                setIncomingGroupCall((prev) => (String(prev?.conversation_id) === String(data.conversation_id) ? null : prev));
+              } else if (callStateRef.current.status === CALL_STATUS.INCOMING && activeCallPartnerIdRef.current === String(data.caller_id)) {
+                answeredElsewhereRef.current = String(data.caller_id);
+                cleanupCall();
+              }
             } else if (data.type === 'CALL_ENDED') {
               if (callTimeoutRef.current) {
                 clearTimeout(callTimeoutRef.current);
@@ -1242,6 +1314,9 @@ function SignedInMessages({
                   [cId]: statusObj,
                   [String(cId)]: statusObj
                 }));
+                if (!statusObj.is_active) {
+                  setIncomingGroupCall((prev) => (String(prev?.conversation_id) === String(cId) ? null : prev));
+                }
               }
             } else if (data.type === 'GROUP_CALL_INVITE') {
               if (!callStateRef.current.groupOpen && String(data.initiator_id) !== String(currentUser?.id)) {
@@ -1524,6 +1599,7 @@ function SignedInMessages({
 
     pendingCandidatesRef.current = [];
     setCallStatus(CALL_STATUS.IDLE);
+    setIsAnsweringCall(false);
     setCallDuration(0);
     setIsMuted(false);
     setIsVideoOff(false);
@@ -1668,7 +1744,8 @@ function SignedInMessages({
   // Trả lời cuộc gọi đến
   const handleAcceptCall = async () => {
     const partnerId = activeCallPartnerIdRef.current || callPartnerUser?.id;
-    if (!partnerId) return;
+    if (!partnerId || isAnsweringCall) return;
+    setIsAnsweringCall(true);
 
     try {
       let stream = null;
@@ -1677,14 +1754,21 @@ function SignedInMessages({
           video: callType === 'video',
           audio: true
         });
+        // Cuộc gọi có thể đã kết thúc trong lúc chờ cấp quyền camera/mic
+        if (activeCallPartnerIdRef.current !== String(partnerId)) {
+          stopMediaStream(stream);
+          return;
+        }
         rawCameraStreamRef.current = stream;
         localStreamRef.current = stream;
         setLocalStream(stream);
       }
     } catch (err) {
       console.warn('Không thể truy cập camera/mic khi nhận cuộc gọi:', err);
+      if (activeCallPartnerIdRef.current !== String(partnerId)) return;
     }
 
+    setIsAnsweringCall(false);
     setCallStatus(CALL_STATUS.CONNECTED);
     setCallDuration(0);
     callTimerRef.current = setInterval(() => {
@@ -2293,7 +2377,7 @@ function SignedInMessages({
     if (!currentUser) return;
     const interval = setInterval(() => {
       loadServerConversations(false);
-      if (selectedConversationIdRef.current && !String(selectedConversationIdRef.current).startsWith('draft_')) {
+      if (isChatOnScreen() && selectedConversationIdRef.current && !String(selectedConversationIdRef.current).startsWith('draft_')) {
         loadMessages(selectedConversationIdRef.current);
       }
       // Định kỳ cập nhật trạng thái cuộc gọi của các nhóm
@@ -2471,6 +2555,95 @@ function SignedInMessages({
       messageService.markRead(convId);
     }
   };
+
+  // Mở đúng cuộc trò chuyện khi bấm vào thông báo, kể cả khi đang ở trang khác
+  const openConversationFromNotification = (convId) => {
+    setMessageToast(null);
+    const conv = conversationsRef.current.find(c => String(c.id) === String(convId));
+    setInboxTab(conv?.status === 'pending' && conv.initiatedBy !== currentUser.id ? 'requests' : 'main');
+    handleSelectConversation(convId);
+    if (!chatScreenRef.current.isActive) onOpenMessages?.();
+  };
+
+  // Trình xử lý WebSocket được tạo một lần khi kết nối, nên gọi qua ref để luôn dùng dữ liệu mới nhất
+  const openConversationRef = useRef(null);
+  openConversationRef.current = openConversationFromNotification;
+  const notifyNewMessageRef = useRef(null);
+  notifyNewMessageRef.current = (msg, convId) => {
+    const notification = buildMessageNotification({
+      message: msg,
+      conversationId: convId,
+      conversation: conversationsRef.current.find(c => String(c.id) === convId),
+      currentUserId: currentUser.id,
+      formatPreview: formatConversationPreviewText,
+      isEn
+    });
+    if (!notification || !(notification.kind === 'call' ? notifyPrefs.calls : notifyPrefs.messages)) return;
+
+    setMessageToast(notification);
+    // Đang trong cuộc gọi thì không phát tiếng đè lên cuộc trò chuyện
+    if (notifyPrefs.sound && callStatus === CALL_STATUS.IDLE && !groupCallModalOpen) playNotificationSound();
+    if (isPageInBackground()) {
+      const shown = showBrowserNotification({
+        title: notification.title,
+        body: notification.body,
+        icon: notification.avatar || DEFAULT_AVATAR,
+        tag: `wings-message-${convId}`,
+        onClick: () => openConversationRef.current(convId)
+      });
+      messageNotificationRef.current = shown && { messageId: notification.id, notification: shown };
+    }
+  };
+
+  useEffect(() => {
+    if (!messageToast) return;
+    const timer = setTimeout(() => setMessageToast(null), MESSAGE_TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [messageToast]);
+
+  // Cuộc gọi đang chờ người dùng trả lời (1-1 hoặc nhóm)
+  let ringingCallKey = null;
+  if (callStatus === CALL_STATUS.INCOMING) {
+    if (!isAnsweringCall) ringingCallKey = `direct-${callPartnerUser?.id}`;
+  } else if (incomingGroupCall && callStatus === CALL_STATUS.IDLE && !groupCallModalOpen) {
+    ringingCallKey = `group-${incomingGroupCall.conversation_id}`;
+  }
+
+  // Đổ chuông và báo ra ngoài trình duyệt cho tới khi trả lời, từ chối, bên gọi hủy hoặc hết giờ
+  useEffect(() => {
+    if (!ringingCallKey || !notifyPrefs.calls) return;
+    const stopRingtone = notifyPrefs.sound ? startRingtone() : null;
+    const isGroupCall = ringingCallKey.startsWith('group-');
+    const type = isGroupCall ? incomingGroupCall.call_type : callType;
+    const callLabel = isEn
+      ? `Incoming ${isGroupCall ? 'group ' : ''}${type === 'video' ? 'video' : 'voice'} call`
+      : `Cuộc gọi ${type === 'video' ? 'video' : 'thoại'} ${isGroupCall ? 'nhóm ' : ''}đến`;
+    const shown = isPageInBackground()
+      ? showBrowserNotification({
+        title: isGroupCall ? incomingGroupCall.caller_name : callPartnerUser?.name,
+        body: `📞 ${callLabel}`,
+        icon: (isGroupCall ? incomingGroupCall.caller_avatar : callPartnerUser?.avatar) || DEFAULT_AVATAR,
+        tag: `wings-call-${ringingCallKey}`,
+        requireInteraction: true
+      })
+      : null;
+    return () => {
+      stopRingtone?.();
+      shown?.close();
+    };
+  }, [ringingCallKey, notifyPrefs.calls, notifyPrefs.sound]);
+
+  useEffect(() => {
+    if (callStatus !== CALL_STATUS.INCOMING) return;
+    const timer = setTimeout(cleanupCall, INCOMING_CALL_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [callStatus]);
+
+  useEffect(() => {
+    if (!incomingGroupCall) return;
+    const timer = setTimeout(() => setIncomingGroupCall(null), INCOMING_CALL_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [incomingGroupCall]);
 
   // HÀNH ĐỘNG 1: Chấp nhận cuộc trò chuyện từ người lạ -> Chuyển sang hộp thư chính
   const handleAcceptRequest = (convId) => {
@@ -5277,89 +5450,103 @@ function SignedInMessages({
           </div>
         )}
 
-        {/* Modal Cuộc gọi thoại & Video Call WebRTC */}
-        <VideoCallModal
-          callStatus={callStatus}
-          callType={callType}
-          partnerUser={callPartnerUser}
-          localStream={localStream}
-          remoteStream={remoteStream}
-          callDuration={callDuration}
-          isMuted={isMuted}
-          isVideoOff={isVideoOff}
-          activeFilterId={activeCallFilterId}
-          onAccept={handleAcceptCall}
-          onDecline={handleDeclineCall}
-          onEndCall={handleEndCall}
-          onToggleMic={handleToggleMic}
-          onToggleCamera={handleToggleCamera}
-          onSelectFilter={handleSelectCallFilter}
-        />
-
-        {/* Modal Cuộc gọi Video Nhóm WebRTC (Group Video Call) */}
-        <GroupVideoCallModal
-          isOpen={groupCallModalOpen}
-          groupName={groupCallGroupName}
-          groupAvatar={groupCallGroupAvatar}
-          currentUser={currentUser}
-          localStream={groupLocalStream}
-          rawCameraStream={groupRawCameraStreamRef.current}
-          participants={groupCallParticipants}
-          remoteStreams={groupCallRemoteStreams}
-          callDuration={groupCallDuration}
-          isMuted={isGroupMuted}
-          isVideoOff={isGroupVideoOff}
-          isScreenSharing={isGroupScreenSharing}
-          screenSharingUsers={groupScreenSharingUsers}
-          activeFilterId={groupActiveFilterId}
-          onLeaveCall={handleLeaveGroupCall}
-          onToggleMic={handleToggleGroupMic}
-          onToggleCamera={handleToggleGroupCamera}
-          onToggleScreenShare={handleToggleGroupScreenShare}
-          onSelectFilter={handleSelectGroupFilter}
-        />
-
-        {/* Thông báo cuộc gọi nhóm đến dạng Popup Toast */}
-        {incomingGroupCall && !groupCallModalOpen && (
-          <div className="fixed top-5 right-5 sm:top-6 sm:right-6 z-[9999] bg-slate-900/98 backdrop-blur-2xl text-white border-2 border-emerald-500/60 p-4 rounded-3xl shadow-2xl flex items-center gap-4 max-w-sm animate-fadeIn ring-4 ring-emerald-500/20">
-            <img
-              src={incomingGroupCall.caller_avatar || DEFAULT_AVATAR}
-              alt={incomingGroupCall.caller_name}
-              className="w-12 h-12 rounded-full object-cover border-2 border-emerald-400 shadow-md shrink-0"
+        {/* Cuộc gọi và thông báo tin nhắn gắn vào body để hiện được trên mọi trang, kể cả khi khung chat đang ẩn */}
+        {createPortal(
+          <div className="relative z-[9998]">
+            {/* Modal Cuộc gọi thoại & Video Call WebRTC */}
+            <VideoCallModal
+              callStatus={callStatus}
+              callType={callType}
+              partnerUser={callPartnerUser}
+              localStream={localStream}
+              remoteStream={remoteStream}
+              callDuration={callDuration}
+              isMuted={isMuted}
+              isVideoOff={isVideoOff}
+              activeFilterId={activeCallFilterId}
+              onAccept={handleAcceptCall}
+              onDecline={handleDeclineCall}
+              onEndCall={handleEndCall}
+              onToggleMic={handleToggleMic}
+              onToggleCamera={handleToggleCamera}
+              onSelectFilter={handleSelectCallFilter}
             />
-            <div className="flex-1 min-w-0">
-              <p className="text-xs text-emerald-400 font-semibold flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
-                <span>Cuộc gọi video nhóm</span>
-              </p>
-              <h4 className="text-sm font-bold truncate text-white">{incomingGroupCall.caller_name} đang gọi...</h4>
-              <p className="text-[11px] text-slate-400 truncate">
-                {incomingGroupCall.participants_count || 1} người đang trong cuộc gọi
-              </p>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setIncomingGroupCall(null)}
-                className="p-2 text-slate-400 hover:text-white rounded-full hover:bg-slate-800 transition cursor-pointer"
-                title="Bỏ qua"
-              >
-                <X className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const cId = incomingGroupCall.conversation_id;
-                  setIncomingGroupCall(null);
-                  joinGroupCall(cId);
-                }}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-lg shadow-emerald-600/40 hover:scale-105 cursor-pointer"
-              >
-                <Video className="w-4 h-4" />
-                <span>Tham gia</span>
-              </button>
-            </div>
-          </div>
+
+            {/* Modal Cuộc gọi Video Nhóm WebRTC (Group Video Call) */}
+            <GroupVideoCallModal
+              isOpen={groupCallModalOpen}
+              groupName={groupCallGroupName}
+              groupAvatar={groupCallGroupAvatar}
+              currentUser={currentUser}
+              localStream={groupLocalStream}
+              rawCameraStream={groupRawCameraStreamRef.current}
+              participants={groupCallParticipants}
+              remoteStreams={groupCallRemoteStreams}
+              callDuration={groupCallDuration}
+              isMuted={isGroupMuted}
+              isVideoOff={isGroupVideoOff}
+              isScreenSharing={isGroupScreenSharing}
+              screenSharingUsers={groupScreenSharingUsers}
+              activeFilterId={groupActiveFilterId}
+              onLeaveCall={handleLeaveGroupCall}
+              onToggleMic={handleToggleGroupMic}
+              onToggleCamera={handleToggleGroupCamera}
+              onToggleScreenShare={handleToggleGroupScreenShare}
+              onSelectFilter={handleSelectGroupFilter}
+            />
+
+            {/* Thông báo cuộc gọi nhóm đến dạng Popup Toast */}
+            {incomingGroupCall && !groupCallModalOpen && (
+              <div className="fixed top-5 right-5 sm:top-6 sm:right-6 z-[9999] bg-slate-900/98 backdrop-blur-2xl text-white border-2 border-emerald-500/60 p-4 rounded-3xl shadow-2xl flex items-center gap-4 w-[28rem] max-w-[calc(100vw-2.5rem)] animate-fadeIn ring-4 ring-emerald-500/20">
+                <img
+                  src={incomingGroupCall.caller_avatar || DEFAULT_AVATAR}
+                  alt={incomingGroupCall.caller_name}
+                  className="w-12 h-12 rounded-full object-cover border-2 border-emerald-400 shadow-md shrink-0"
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs text-emerald-400 font-semibold flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+                    <span>Cuộc gọi video nhóm</span>
+                  </p>
+                  <h4 className="text-sm font-bold truncate text-white">{incomingGroupCall.caller_name} đang gọi...</h4>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {incomingGroupCall.participants_count || 1} người đang trong cuộc gọi
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIncomingGroupCall(null)}
+                    className="p-2 text-slate-400 hover:text-white rounded-full hover:bg-slate-800 transition cursor-pointer"
+                    title="Bỏ qua"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const cId = incomingGroupCall.conversation_id;
+                      setIncomingGroupCall(null);
+                      joinGroupCall(cId);
+                    }}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 transition shadow-lg shadow-emerald-600/40 hover:scale-105 cursor-pointer"
+                  >
+                    <Video className="w-4 h-4" />
+                    <span>Tham gia</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {!ringingCallKey && (
+              <MessageToast
+                toast={messageToast}
+                onOpen={() => openConversationFromNotification(messageToast.conversationId)}
+                onClose={() => setMessageToast(null)}
+              />
+            )}
+          </div>,
+          document.body
         )}
 
         {/* Modal Xác nhận Thu hồi Tin nhắn chuyên nghiệp */}
