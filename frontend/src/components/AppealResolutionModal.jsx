@@ -169,7 +169,7 @@ function OpenAppealResolution({
                       {currentLabel}
                     </span>
                     <span className="text-slate-400 font-mono">
-                      ({Math.round((appeal.aiConfidence || 0.9) * 100)}%)
+                      {appeal.aiConfidence != null && <>({Math.round(appeal.aiConfidence * 100)}%)</>}
                     </span>
                   </div>
                 </div>
@@ -282,7 +282,7 @@ function OpenAppealResolution({
                   >
                     <span className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
-                      <span>Bình thường (Normal)</span>
+                      <span>Normal</span>
                     </span>
                     <span className="text-[10px] text-emerald-700 font-medium mt-1">Khôi phục hiển thị & gỡ phạt</span>
                   </button>
@@ -298,7 +298,7 @@ function OpenAppealResolution({
                   >
                     <span className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-amber-500"></span>
-                      <span>Độc hại (Toxic)</span>
+                      <span>Toxic</span>
                     </span>
                     <span className="text-[10px] text-slate-500 font-normal mt-1">Ẩn nội dung xúc phạm</span>
                   </button>
@@ -314,7 +314,7 @@ function OpenAppealResolution({
                   >
                     <span className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-orange-500"></span>
-                      <span>Thù địch (Hate Speech)</span>
+                      <span>Hate Speech</span>
                     </span>
                     <span className="text-[10px] text-slate-500 font-normal mt-1">Ẩn nội dung thù ghét</span>
                   </button>
@@ -330,7 +330,7 @@ function OpenAppealResolution({
                   >
                     <span className="flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-rose-500"></span>
-                      <span>Bạo lực (Violence)</span>
+                      <span>Violence</span>
                     </span>
                     <span className="text-[10px] text-rose-700 font-medium mt-1">Ẩn & phạt Cooldown 10p</span>
                   </button>

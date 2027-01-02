@@ -1,8 +1,9 @@
+import SystemOverview from './SystemOverview';
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import { 
   Users, LayoutDashboard, Shield, Search, RefreshCw, 
   ChevronLeft, ChevronRight, AlertCircle, CheckCircle, 
-  ExternalLink, UserCheck, ArrowRight, X,
+  ExternalLink, UserCheck, X,
   Lock, Unlock, ShieldAlert, Timer, RotateCcw, AlertTriangle, SlidersHorizontal
 } from 'lucide-react';
 import { fetchUsersList, updateUserRoleApi, updateUserVerificationApi, updateUserSanctionApi, updateUserTrustScoreApi } from '../api/client';
@@ -788,74 +789,8 @@ export default function AdminDashboardView({
         </div>
       )}
 
-      {/* TAB 2: TỔNG QUAN HỆ THỐNG (DASHBOARD - DỰNG KHUNG UI TRUNG THỰC) */}
       {activeTab === 'dashboard' && (
-        <div className="mt-6 space-y-6">
-          {/* Khung số liệu thật từ danh sách người dùng */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4">
-              <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">{isEn ? 'Total Accounts' : 'Tổng số tài khoản'}</div>
-              <div className="text-2xl font-bold text-slate-900 dark:text-slate-100 mt-1">{pagination.total}</div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{isEn ? 'Registered in the system' : 'Đã đăng ký trong hệ thống'}</div>
-            </div>
-
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4">
-              <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">{isEn ? 'Administrators (Admin)' : 'Quản trị viên (Admin)'}</div>
-              <div className="text-2xl font-bold text-blue-600 dark:text-blue-400 mt-1">
-                {users.filter(u => normalizeRole(u.role) === ROLES.ADMIN).length || 1}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{isEn ? 'Full system authority' : 'Nắm toàn quyền hệ thống'}</div>
-            </div>
-
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4">
-              <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">{isEn ? 'Moderators' : 'Điều hành viên (Moderator)'}</div>
-              <div className="text-2xl font-bold text-teal-600 dark:text-teal-400 mt-1 tabular-nums">
-                {users.filter(u => normalizeRole(u.role) === ROLES.MODERATOR).length}
-              </div>
-              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">{isEn ? 'Responsible for content moderation' : 'Chịu trách nhiệm kiểm duyệt'}</div>
-            </div>
-          </div>
-
-          {/* Khung UI Placeholder trung thực theo quy chuẩn Prompt 1 & Prompt 2 */}
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6">
-            <div className="pb-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {isEn ? 'Reports & Content Moderation' : 'Báo cáo & Kiểm duyệt nội dung'}
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  {isEn ? 'Interface framework for monitoring moderation progress.' : 'Khung giao diện theo dõi tiến trình kiểm duyệt.'}
-                </p>
-              </div>
-              {onNavigateToModeration && (
-                <button
-                  onClick={onNavigateToModeration}
-                  className="h-8 px-3 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
-                >
-                  <span>{isEn ? 'Open moderation page' : 'Mở trang kiểm duyệt'}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
-
-            <div className="py-12 text-center">
-              <Shield className="w-10 h-10 text-slate-400 mx-auto mb-2" />
-              <h4 className="text-sm font-medium text-slate-800 dark:text-slate-200">
-                {isEn ? 'No automated statistics available yet' : 'Chưa có số liệu thống kê tự động'}
-              </h4>
-              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
-                {isEn 
-                  ? 'KPI dashboard will automatically update once PhoBERT moderation model and report ingestion pipelines are fully running.'
-                  : 'Bảng điều khiển KPI sẽ cập nhật số liệu tự động khi kích hoạt đầy đủ mô hình kiểm duyệt PhoBERT và luồng tiếp nhận báo cáo.'}
-              </p>
-              <div className="mt-4">
-                <span className="inline-block text-[11px] font-mono text-slate-400 bg-slate-50 px-2.5 py-1 rounded border border-slate-200">
-                  {isEn ? 'TODO: Render violation charts when AI module is fully configured' : 'TODO: Dựng biểu đồ thống kê vi phạm khi hoàn thiện module AI'}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <SystemOverview key={currentUser?.id} userId={currentUser?.id} isEn={isEn} onOpen={onNavigateToModeration} />
       )}
 
       {/* MODAL XÁC NHẬN ĐỔI VAI TRÒ (Có nêu rõ đối tượng và hệ quả theo Prompt 1 & Prompt 2) */}

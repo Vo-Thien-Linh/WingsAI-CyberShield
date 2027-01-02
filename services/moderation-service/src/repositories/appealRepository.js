@@ -1,3 +1,9 @@
+function confidenceOrNull(value) {
+  if (value == null || String(value).trim() === '') return null;
+  const score = Number(value);
+  return Number.isFinite(score) && score >= 0 && score <= 1 ? score : null;
+}
+
 import { refundTrustPoints } from '../../../../backend/src/services/trustScoreService.js';
 import { appealsStore, aiOverrideLogsStore } from '../../../../backend/src/repositories/memoryStore.js';
 
@@ -34,7 +40,7 @@ export function createAppealRepository({ pool }) {
             originalText: row.original_text,
             imageUrl: row.image_url || null,
             aiPredictedLabel: row.ai_predicted_label,
-            aiConfidence: Number(row.ai_confidence) || 0.90,
+            aiConfidence: confidenceOrNull(row.ai_confidence),
             aiActionTaken: row.ai_action_taken,
             appealReason: row.appeal_reason,
             status: row.status,
@@ -87,7 +93,7 @@ export function createAppealRepository({ pool }) {
                 originalText: row.post_content || '[Bài viết hình ảnh trong nhóm]',
                 imageUrl: row.post_image_url || null,
                 aiPredictedLabel: effectiveLabel,
-                aiConfidence: Number(row.ai_confidence) || Number(row.image_moderation?.confidence) || 0.90,
+                aiConfidence: confidenceOrNull(row.ai_confidence) ?? confidenceOrNull(row.image_moderation?.confidence),
                 aiActionTaken: row.ai_action || 'hide',
                 appealReason: row.appeal_reason,
                 status: row.status,
@@ -141,7 +147,7 @@ export function createAppealRepository({ pool }) {
               numContentId,
               originalText || 'Nội dung khiếu nại',
               aiPredictedLabel || 'Toxic',
-              Number(aiConfidence) || 0.90,
+              confidenceOrNull(aiConfidence),
               aiActionTaken || 'warn_user',
               appealReason || 'Tôi khiếu nại phán quyết AI.'
             ]);
@@ -155,7 +161,7 @@ export function createAppealRepository({ pool }) {
                 contentId: String(dbAppeal.content_id),
                 originalText: dbAppeal.original_text,
                 aiPredictedLabel: dbAppeal.ai_predicted_label,
-                aiConfidence: Number(dbAppeal.ai_confidence),
+                aiConfidence: confidenceOrNull(dbAppeal.ai_confidence),
                 aiActionTaken: dbAppeal.ai_action_taken,
                 appealReason: dbAppeal.appeal_reason,
                 status: dbAppeal.status,
@@ -176,7 +182,7 @@ export function createAppealRepository({ pool }) {
         contentId: contentId || 'item-id',
         originalText: originalText || '',
         aiPredictedLabel: aiPredictedLabel || 'Toxic',
-        aiConfidence: aiConfidence || 0.90,
+        aiConfidence: aiConfidence ?? null,
         aiActionTaken: aiActionTaken || 'warn_user',
         appealReason: appealReason || 'Tôi khiếu nại phán quyết AI.',
         status: 'pending',
@@ -265,15 +271,8 @@ export function createAppealRepository({ pool }) {
 
                 if (updatedRow.user_id) {
                   await client.query(
-                    `UPDATE users
-                     SET status = 'active', cooldown_until = NULL, cooldown_reason = NULL,
-                         cooldown_violation_text = NULL, updated_at = CURRENT_TIMESTAMP
-                     WHERE id = $1`,
-                    [updatedRow.user_id]
-                  );
-                  await client.query(
                     `INSERT INTO notifications (recipient_id, actor_id, type, content, is_read)
-                     VALUES ($1, $2, 'system', 'Khiếu nại bài viết trong nhóm đã được Admin hệ thống chấp thuận! Bài viết đã được khôi phục và toàn bộ án phạt đã được gỡ bỏ.', FALSE)`,
+                     VALUES ($1, $2, 'system', 'Khiếu nại bài viết trong nhóm đã được Admin hệ thống chấp thuận! Bài viết đã được khôi phục và', FALSE)`,
                     [updatedRow.user_id, reviewerId]
                   );
                   try {
@@ -305,7 +304,7 @@ export function createAppealRepository({ pool }) {
                          cooldown_reason = 'Vi phạm bạo lực trong bài viết nhóm (Thẩm định lại khiếu nại)',
                          cooldown_violation_text = $1,
                          updated_at = CURRENT_TIMESTAMP
-                     WHERE id = $2`,
+                     WHERE id = $2 AND status = 'active'`,
                     [dbApp.post_content || '[Hình ảnh bạo lực]', updatedRow.user_id]
                   );
                   await client.query(
@@ -326,13 +325,6 @@ export function createAppealRepository({ pool }) {
                   [nextStatus, finalNewLabel, updatedRow.post_id, nextStatus === 'rejected']
                 );
                 if (updatedRow.user_id) {
-                  await client.query(
-                    `UPDATE users
-                     SET status = 'active', cooldown_until = NULL, cooldown_reason = NULL,
-                         cooldown_violation_text = NULL, updated_at = CURRENT_TIMESTAMP
-                     WHERE id = $1 AND status = 'cooldown'`,
-                    [updatedRow.user_id]
-                  );
                   const notifMsg = finalNewLabel === 'Hate Speech'
                     ? 'Bài viết trong nhóm của bạn sau khi xem xét lại được phân loại là Ngôn từ thù ghét (Hate Speech) và bị ẩn.'
                     : 'Bài viết trong nhóm của bạn sau khi xem xét lại được phân loại là Độc hại (Toxic) và bị giới hạn hiển thị.';
@@ -352,6 +344,26 @@ export function createAppealRepository({ pool }) {
               [updatedRow.group_id, reviewerId, updatedRow.post_id, updatedRow.user_id, status, adminNotes || '']
             );
 
+            let groupLog = null;
+            if (status === 'approved' && oldLabel !== finalNewLabel) {
+              const { rows: [entry] } = await client.query(
+                `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label,
+                   original_confidence, corrected_label, override_reason, override_source)
+                 VALUES ($1, 'group_post', $2, $3, $4, $5, $6, $7, 'appeal') RETURNING *`,
+                [reviewerId, updatedRow.post_id, dbApp.post_content ?? '', oldLabel,
+                  confidenceOrNull(dbApp.post_ai_confidence), finalNewLabel, adminNotes || 'Khiếu nại bài viết nhóm']
+              );
+              if (entry) {
+                groupLog = {
+                  id: String(entry.id), source: 'appeal', contentType: 'group_post',
+                  contentId: String(entry.content_id), rawText: entry.raw_text,
+                  originalAiLabel: entry.original_ai_label, correctedLabel: entry.corrected_label,
+                  originalConfidence: confidenceOrNull(entry.original_confidence),
+                  overrideReason: entry.override_reason, adminName: reviewerName,
+                  createdAt: new Date(entry.created_at).toLocaleString('vi-VN'),
+                };
+              }
+            }
             await client.query('COMMIT');
             return {
               appeal: {
@@ -362,13 +374,13 @@ export function createAppealRepository({ pool }) {
                 groupId: String(updatedRow.group_id),
                 originalText: dbApp.post_content || '',
                 aiPredictedLabel: oldLabel,
-                aiConfidence: Number(dbApp.post_ai_confidence) || 0.90,
+                aiConfidence: confidenceOrNull(dbApp.post_ai_confidence),
                 status: updatedRow.status,
                 adminNotes: updatedRow.admin_notes || '',
                 newLabel: finalNewLabel,
                 oldLabel,
               },
-              createdOverrideLog: null,
+              createdOverrideLog: groupLog,
             };
           } catch (err) {
             await client.query('ROLLBACK').catch(() => {});
@@ -433,7 +445,7 @@ export function createAppealRepository({ pool }) {
             contentId: String(updatedRow.content_id),
             originalText: updatedRow.original_text,
             aiPredictedLabel: updatedRow.ai_predicted_label,
-            aiConfidence: Number(updatedRow.ai_confidence),
+            aiConfidence: confidenceOrNull(updatedRow.ai_confidence),
             status: updatedRow.status,
             adminNotes: updatedRow.admin_notes,
             newLabel: finalNewLabel,
@@ -462,7 +474,7 @@ export function createAppealRepository({ pool }) {
               } else if (updatedRow.content_type === 'comment') {
                 await client.query(
                   `UPDATE comments 
-                   SET is_hidden = FALSE, ai_label = 'Normal',
+                   SET is_hidden = FALSE, is_soft_hidden = FALSE, ai_status = 'approved', ai_label = 'Normal',
                        image_moderation_status = CASE WHEN image_url IS NOT NULL THEN 'safe' ELSE NULL END,
                        image_moderation_label = CASE WHEN image_url IS NOT NULL THEN 'safe' ELSE NULL END
                    WHERE id = $1`,
@@ -471,20 +483,10 @@ export function createAppealRepository({ pool }) {
               }
 
               if (updatedRow.user_id) {
-                await client.query(
-                  `UPDATE users 
-                   SET status = 'active', 
-                       cooldown_until = NULL, 
-                       cooldown_reason = NULL, 
-                       cooldown_violation_text = NULL,
-                       updated_at = CURRENT_TIMESTAMP
-                   WHERE id = $1`,
-                  [updatedRow.user_id]
-                );
 
                 await client.query(
                   `INSERT INTO notifications (recipient_id, actor_id, type, content, is_read, target_post_id)
-                   VALUES ($1, $2, 'system', 'Khiếu nại được chấp thuận! Nội dung của bạn đã được xác nhận an toàn (Normal). Toàn bộ án phạt (cooldown/hạn chế) đã được gỡ bỏ.', FALSE, $3)`,
+                   VALUES ($1, $2, 'system', 'Khiếu nại được chấp thuận! Nội dung của bạn đã được xác nhận an toàn (Normal).', FALSE, $3)`,
                   [updatedRow.user_id, reviewerId, notificationPostId]
                 );
 
@@ -541,7 +543,7 @@ export function createAppealRepository({ pool }) {
                        cooldown_reason = 'Vi phạm bạo lực trong nội dung (Khiếu nại được thẩm định lại)',
                        cooldown_violation_text = $1,
                        updated_at = CURRENT_TIMESTAMP
-                   WHERE id = $2`,
+                   WHERE id = $2 AND status = 'active'`,
                   [updatedRow.original_text, updatedRow.user_id]
                 );
 
@@ -568,16 +570,6 @@ export function createAppealRepository({ pool }) {
               }
 
               if (updatedRow.user_id) {
-                await client.query(
-                  `UPDATE users 
-                   SET status = 'active', 
-                       cooldown_until = NULL, 
-                       cooldown_reason = NULL, 
-                       cooldown_violation_text = NULL,
-                       updated_at = CURRENT_TIMESTAMP
-                   WHERE id = $1 AND status = 'cooldown'`,
-                  [updatedRow.user_id]
-                );
 
                 const notifMsg = finalNewLabel === 'Hate Speech'
                   ? 'Nội dung của bạn sau khi xem xét lại được phân loại là Ngôn từ thù ghét (Hate Speech) và đã bị ẩn.'
@@ -591,8 +583,8 @@ export function createAppealRepository({ pool }) {
             }
 
             const overrideRes = await client.query(
-              `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason)
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+              `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason, override_source)
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'appeal')
                RETURNING *`,
               [
                 reviewerId,
@@ -600,7 +592,7 @@ export function createAppealRepository({ pool }) {
                 updatedRow.content_id,
                 updatedRow.original_text,
                 updatedRow.ai_predicted_label,
-                Number(updatedRow.ai_confidence) || 0.90,
+                confidenceOrNull(updatedRow.ai_confidence),
                 finalNewLabel,
                 adminNotes || (finalNewLabel === 'Normal'
                   ? `Chấp thuận khiếu nại: Minh oan và khôi phục nội dung: ${updatedRow.appeal_reason}`
@@ -615,8 +607,9 @@ export function createAppealRepository({ pool }) {
                 contentType: oRow.content_type,
                 contentId: String(oRow.content_id),
                 rawText: oRow.raw_text,
+                source: 'appeal',
                 originalAiLabel: oRow.original_ai_label,
-                originalConfidence: Number(oRow.original_confidence) || 0.90,
+                originalConfidence: confidenceOrNull(oRow.original_confidence),
                 correctedLabel: oRow.corrected_label,
                 overrideReason: oRow.override_reason,
                 isExportedForRetraining: oRow.is_exported_for_retraining,
@@ -651,15 +644,16 @@ export function createAppealRepository({ pool }) {
         appeal.newLabel = finalNewLabel;
       }
 
-      if (status === 'approved' && !createdOverrideLog) {
+      if (!pool && status === 'approved' && !createdOverrideLog) {
         createdOverrideLog = {
           id: `ovr-${Date.now()}`,
           adminName: reviewerName || 'Điều Hành Viên Hệ Thống',
           contentType: appeal?.contentType || updatedAppeal?.contentType || 'post',
           contentId: appeal?.contentId || updatedAppeal?.contentId || id,
           rawText: appeal?.originalText || updatedAppeal?.originalText || '',
+          source: 'appeal',
           originalAiLabel: appeal?.aiPredictedLabel || updatedAppeal?.aiPredictedLabel || 'Toxic',
-          originalConfidence: appeal?.aiConfidence || 0.90,
+          originalConfidence: appeal?.aiConfidence ?? updatedAppeal?.aiConfidence ?? null,
           correctedLabel: finalNewLabel,
           overrideReason: adminNotes || (finalNewLabel === 'Normal' ? 'Chấp thuận khiếu nại: Minh oan và khôi phục nội dung' : `Chấp thuận khiếu nại: Gán lại nhãn ${finalNewLabel}`),
           isExportedForRetraining: false,
@@ -667,7 +661,7 @@ export function createAppealRepository({ pool }) {
         };
       }
 
-      if (createdOverrideLog) {
+      if (!pool && createdOverrideLog) {
         aiOverrideLogsStore.unshift(createdOverrideLog);
       }
 

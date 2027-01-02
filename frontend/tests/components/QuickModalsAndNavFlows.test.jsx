@@ -351,9 +351,10 @@ describe('Quick UI Modals, Navigation & StoryBar coverage flows', () => {
 
     // Filter search/label/type then reset
     fireEvent.change(screen.getByPlaceholderText('Tìm từ khóa câu văn, lý do, người sửa...'), { target: { value: 'Bình luận' } });
-    fireEvent.click(screen.getByText('Bỏ chọn tất cả'));
     fireEvent.click(screen.getByText('Xuất 1 mục (CSV)'));
-    expect(exportUtils.exportOverrideLogsToCSV).toHaveBeenCalled();
+    expect(exportUtils.exportOverrideLogsToCSV.mock.lastCall[0].map(row => row.id)).toEqual(['l2']);
+    fireEvent.click(screen.getByText('Bỏ chọn tất cả'));
+    expect(screen.getByText('Xuất 0 mục (CSV)').closest('button').disabled).toBe(true);
 
     fireEvent.click(screen.getByText('Chọn tất cả'));
     fireEvent.click(screen.getByText('Đặt lại mặc định'));

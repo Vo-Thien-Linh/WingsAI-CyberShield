@@ -418,7 +418,7 @@ test('App forwards its account, admin, notification, live and modal actions to o
   await invoke('CreateLiveStreamModal', 'onClose');
 });
 
-test('App resolves a clean comment report and restores the matching author account', async () => {
+test('App resolves a clean comment report without blindly overriding the author account sanction', async () => {
   const commentReport = {
     id: 'report-comment-clean', targetType: 'comment', targetId: '201', parentPostId: '101',
     status: 'pending', targetAuthor: { id: viewer.id }, contentExcerpt: 'Comment to restore',
@@ -430,7 +430,7 @@ test('App resolves a clean comment report and restores the matching author accou
     status: 'resolved_violation', newLabel: 'Normal', oldLabel: 'Toxic',
   });
   expect(api.resolveReportApi).toHaveBeenCalledWith(expect.objectContaining({ reportId: commentReport.id, status: 'resolved_violation' }));
-  expect(captured.Navbar.currentUser.status).toBe('active');
+  expect(captured.Navbar.currentUser.status).toBe('cooldown');
 });
 
 test('main.jsx mounts App into #root inside React.StrictMode via createRoot', async () => {

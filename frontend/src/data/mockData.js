@@ -515,34 +515,7 @@ export const initialAppeals = [
 ];
 
 // Dữ liệu mẫu các trường hợp Admin hiệu chỉnh nhãn AI sai (Active Learning / Retraining Loop)
-export const initialAiOverrides = [
-  {
-    id: "ovr-1",
-    adminName: "Võ Thiện Linh (Admin)",
-    contentType: "comment",
-    contentId: "cmt-sample-2",
-    rawText: "Thằng bạn thân chí cốt của tôi điên thật rồi, dám bỏ việc lương 30 củ để khởi nghiệp AI!",
-    originalAiLabel: "Toxic",
-    originalConfidence: 0.884,
-    correctedLabel: "Normal",
-    overrideReason: "False Positive: Ngữ cảnh tán thưởng bạn thân, mô hình hiểu sai nghĩa bóng của từ 'điên'.",
-    isExportedForRetraining: false,
-    createdAt: "2 giờ trước"
-  },
-  {
-    id: "ovr-2",
-    adminName: "Võ Thiện Linh (Admin)",
-    contentType: "post",
-    contentId: "post-old-demo",
-    rawText: "Bác hàng xóm bảo nhà tao có con chó ngoan dã man, gặp ai cũng vẫy đuôi mừng tíu tít.",
-    originalAiLabel: "Toxic",
-    originalConfidence: 0.941,
-    correctedLabel: "Normal",
-    overrideReason: "False Positive: Từ 'chó' chỉ thú cưng thực tế, không dùng để chửi bới.",
-    isExportedForRetraining: true,
-    createdAt: "Hôm qua"
-  }
-];
+export const initialAiOverrides = [];
 
 // Danh sách người dùng hệ thống phục vụ phân hệ Quản Lý Người Dùng (Admin User Management)
 export const initialUsersList = [

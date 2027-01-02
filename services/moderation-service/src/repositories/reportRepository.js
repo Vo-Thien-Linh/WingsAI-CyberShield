@@ -426,20 +426,10 @@ export function createReportRepository({ pool }) {
 
                   // Gỡ phạt người dùng
                   if (targetAuthorId) {
-                    await pool.query(
-                      `UPDATE users 
-                       SET status = 'active', 
-                           cooldown_until = NULL, 
-                           cooldown_reason = NULL, 
-                           cooldown_violation_text = NULL,
-                           updated_at = CURRENT_TIMESTAMP
-                       WHERE id = $1`,
-                      [targetAuthorId]
-                    );
 
                     await pool.query(
                       `INSERT INTO notifications (recipient_id, actor_id, type, content, is_read, target_post_id)
-                       VALUES ($1, $2, 'system', 'Nội dung của bạn đã được thẩm định an toàn (Normal). Toàn bộ giới hạn và án phạt đã được gỡ bỏ.', FALSE, $3)`,
+                       VALUES ($1, $2, 'system', 'Nội dung của bạn đã được thẩm định an toàn (Normal).', FALSE, $3)`,
                       [targetAuthorId, reviewerId, notificationPostId]
                     );
 
@@ -530,7 +520,7 @@ export function createReportRepository({ pool }) {
                            cooldown_reason = 'Vi phạm bạo lực trong nội dung (Báo cáo vi phạm đã được xác minh)',
                            cooldown_violation_text = $1,
                            updated_at = CURRENT_TIMESTAMP
-                       WHERE id = $2`,
+                       WHERE id = $2 AND status = 'active'`,
                       [rawText || dbRep.details || 'Nội dung bạo lực', targetAuthorId]
                     );
 
@@ -540,16 +530,6 @@ export function createReportRepository({ pool }) {
                       [targetAuthorId, reviewerId, notificationPostId]
                     );
                   } else if (targetAuthorId) {
-                    await pool.query(
-                      `UPDATE users 
-                       SET status = 'active', 
-                           cooldown_until = NULL, 
-                           cooldown_reason = NULL, 
-                           cooldown_violation_text = NULL,
-                           updated_at = CURRENT_TIMESTAMP
-                       WHERE id = $1 AND status = 'cooldown'`,
-                      [targetAuthorId]
-                    );
 
                     const notifMsg = dbRep.target_type === 'message'
                       ? `Tin nhắn của bạn bị báo cáo vi phạm tiêu chuẩn cộng đồng (${finalNewLabel}) và đã bị thu hồi.`
@@ -587,15 +567,15 @@ export function createReportRepository({ pool }) {
                 // Quy tắc 2: Chỉ ghi cho phần nào có nhãn thay đổi
                 if (isTextChanged) {
                   await pool.query(
-                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason, override_source)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'report')`,
                     [
                       reviewerId,
                       dbRep.target_type,
                       dbRep.target_id,
                       rawText || dbRep.details || 'Nội dung văn bản từ báo cáo',
                       finalOldLabel,
-                      0.95,
+                      null,
                       finalNewLabel,
                       adminNotes || `Xác nhận vi phạm văn bản từ báo cáo #${dbRep.id}: ${finalOldLabel} → ${finalNewLabel}`
                     ]
@@ -613,15 +593,15 @@ export function createReportRepository({ pool }) {
                   }
 
                   await pool.query(
-                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason, override_source)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'report')`,
                     [
                       reviewerId,
                       dbRep.target_type,
                       dbRep.target_id,
                       targetImageUrl || 'Hình ảnh vi phạm từ báo cáo',
                       finalOldImageLabel || 'Clean',
-                      0.95,
+                      null,
                       finalNewImageLabel,
                       adminNotes || `Xác nhận vi phạm hình ảnh từ báo cáo #${dbRep.id}: ${finalOldImageLabel || 'Clean'} → ${finalNewImageLabel}`
                     ]
@@ -631,15 +611,15 @@ export function createReportRepository({ pool }) {
                 // Fallback nếu không có cờ changed cụ thể (legacy callers)
                 if (!isTextChanged && !isImageChanged && finalNewLabel) {
                   await pool.query(
-                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                    `INSERT INTO ai_override_logs (admin_id, content_type, content_id, raw_text, original_ai_label, original_confidence, corrected_label, override_reason, override_source)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'report')`,
                     [
                       reviewerId,
                       dbRep.target_type,
                       dbRep.target_id,
                       rawText || dbRep.details || 'Nội dung vi phạm từ báo cáo',
                       finalOldLabel,
-                      0.95,
+                      null,
                       finalNewLabel,
                       adminNotes || `Xác nhận vi phạm từ báo cáo #${dbRep.id}: Gán lại nhãn ${finalNewLabel}`
                     ]
@@ -690,8 +670,9 @@ export function createReportRepository({ pool }) {
             contentId: storeReport?.targetId || report?.targetId || id,
             rawText: rawText || storeReport?.contentExcerpt || storeReport?.targetExcerpt || 'Nội dung văn bản vi phạm',
             imageUrl: null,
+            source: 'report',
             originalAiLabel: finalOldLabel,
-            originalConfidence: 0.95,
+            originalConfidence: null,
             correctedLabel: finalNewLabel,
             overrideReason: adminNotes || `Xác nhận vi phạm văn bản: ${finalOldLabel} → ${finalNewLabel}`,
             isExportedForRetraining: false,
@@ -709,8 +690,9 @@ export function createReportRepository({ pool }) {
             contentId: storeReport?.targetId || report?.targetId || id,
             rawText: storeReport?.imageUrl || 'Hình ảnh vi phạm',
             imageUrl: storeReport?.imageUrl || null,
+            source: 'report',
             originalAiLabel: finalOldImageLabel || 'Clean',
-            originalConfidence: 0.95,
+            originalConfidence: null,
             correctedLabel: finalNewImageLabel,
             overrideReason: adminNotes || `Xác nhận vi phạm hình ảnh: ${finalOldImageLabel || 'Clean'} → ${finalNewImageLabel}`,
             isExportedForRetraining: false,
@@ -728,8 +710,9 @@ export function createReportRepository({ pool }) {
             contentId: storeReport?.targetId || report?.targetId || id,
             rawText: rawText || storeReport?.contentExcerpt || storeReport?.imageUrl || 'Nội dung vi phạm',
             imageUrl: storeReport?.imageUrl || null,
+            source: 'report',
             originalAiLabel: finalOldLabel,
-            originalConfidence: 0.95,
+            originalConfidence: null,
             correctedLabel: finalNewLabel,
             overrideReason: adminNotes || `Xác nhận vi phạm: Gán lại nhãn ${finalNewLabel}`,
             isExportedForRetraining: false,

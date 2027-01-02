@@ -13,6 +13,44 @@ except ImportError as err:
     AutoModelForSequenceClassification = None
     HAS_TORCH_TRANSFORMERS = False
 
+try:
+    from pyvi import ViTokenizer
+    HAS_PYVI = True
+except ImportError:
+    ViTokenizer = None
+    HAS_PYVI = False
+
+DEFAULT_ID2LABEL = {0: "Normal", 1: "Toxic", 2: "Hate Speech", 3: "Violence"}
+
+
+def _normalize_id2label(raw_id2label) -> dict:
+    if not isinstance(raw_id2label, dict):
+        return dict(DEFAULT_ID2LABEL)
+    normalized = {}
+    for k, v in raw_id2label.items():
+        try:
+            idx = int(k)
+        except (TypeError, ValueError):
+            continue
+        label_str = str(v or "").strip()
+        if not label_str or label_str.upper().startswith("LABEL_"):
+            label_str = DEFAULT_ID2LABEL.get(idx, "Normal")
+        normalized[idx] = label_str
+    return normalized or dict(DEFAULT_ID2LABEL)
+
+
+def segment_vi_text(text: str) -> str:
+    cleaned = str(text or "").strip()
+    if not cleaned:
+        return ""
+    if HAS_PYVI and ViTokenizer is not None:
+        try:
+            return ViTokenizer.tokenize(cleaned)
+        except Exception:
+            return cleaned
+    return cleaned
+
+
 MODEL_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "../ai_model"))
 MODEL_SOURCE = "fallback"
 
@@ -22,18 +60,18 @@ if HAS_TORCH_TRANSFORMERS and os.path.exists(MODEL_DIR):
         tokenizer = AutoTokenizer.from_pretrained(MODEL_DIR)
         model = AutoModelForSequenceClassification.from_pretrained(MODEL_DIR)
         model.eval()
-        ID2LABEL = model.config.id2label
+        ID2LABEL = _normalize_id2label(getattr(model.config, "id2label", None))
         MODEL_SOURCE = "phobert"
-        print(f"[AI PhoBERT] Nap mo hinh thanh cong! Danh sach nhan: {ID2LABEL}")
+        print(f"[AI PhoBERT] Nap mo hinh thanh cong! Danh sach nhan: {ID2LABEL} (PyVi={HAS_PYVI})")
     except Exception as e:
         print(f"[AI PhoBERT] Loi nap mo hinh: {e}")
         tokenizer = None
         model = None
-        ID2LABEL = {0: "Normal", 1: "Toxic", 2: "Hate Speech", 3: "Violence"}
+        ID2LABEL = dict(DEFAULT_ID2LABEL)
 else:
     tokenizer = None
     model = None
-    ID2LABEL = {0: "Normal", 1: "Toxic", 2: "Hate Speech", 3: "Violence"}
+    ID2LABEL = dict(DEFAULT_ID2LABEL)
 
 def predict_vi_content(text: str) -> dict:
     if not text or not str(text).strip():
@@ -85,8 +123,9 @@ def predict_vi_content(text: str) -> dict:
             "model_source": MODEL_SOURCE,
         }
 
+    prepared_text = segment_vi_text(text)
     inputs = tokenizer(
-        str(text).strip(),
+        prepared_text,
         return_tensors="pt",
         truncation=True,
         max_length=128,

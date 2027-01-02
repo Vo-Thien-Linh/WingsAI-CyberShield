@@ -42,8 +42,8 @@ describe('ReportRepository, AdminRepository and AdminController unit tests', () 
   test('moderation routers construct with injected and default repository dependencies', () => {
     const pool = makeMockPool(() => ({ rows: [] }));
     const injectedUserRepository = { findById: async () => null };
-    assert.equal(createAdminRouter({ pool, userRepository: injectedUserRepository }).stack.length, 6);
-    assert.equal(createAdminRouter({ pool }).stack.length, 6);
+    assert.equal(createAdminRouter({ pool, userRepository: injectedUserRepository }).stack.length, 8);
+    assert.equal(createAdminRouter({ pool }).stack.length, 8);
     assert.equal(createAppealsRouter({ pool, userRepository: injectedUserRepository }).stack.length, 3);
     assert.equal(createAppealsRouter({ pool }).stack.length, 3);
     assert.equal(createReportsRouter({ pool, userRepository: injectedUserRepository, postRepository: {} }).stack.length, 3);
@@ -140,7 +140,7 @@ describe('ReportRepository, AdminRepository and AdminController unit tests', () 
     assert.equal((await admRepo.findUncertainImages()).length, 1);
 
     const admMemRepo = createAdminRepository({ pool: null });
-    assert.ok(await admMemRepo.getStats());
+    await assert.rejects(() => admMemRepo.getStats(), (err) => err.statusCode === 503);
     assert.ok(await admMemRepo.createAiOverride({ adminId: ADMIN, contentType: 'post', contentId: '1', correctedLabel: 'Toxic', rawText: 'hello' }));
     assert.ok(Array.isArray(await admMemRepo.findAiOverridesForExport({ label: 'Toxic', contentType: 'post', search: 'hello' })));
     assert.deepEqual(await admMemRepo.findUncertainImages(), []);

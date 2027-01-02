@@ -1,8 +1,9 @@
+import { overrideSourceName } from './overrideFilters';
 import * as XLSX from 'xlsx';
 
 /**
  * Utility hỗ trợ xuất dữ liệu báo cáo & nhật ký hiệu chỉnh nhãn AI
- * Định dạng chuẩn theo bảng chữ cái A -> H theo quy định:
+ * Định dạng chuẩn theo bảng chữ cái A -> I theo quy định:
  * Cột A: STT
  * Cột B: Nội dung câu / Hình ảnh gắn nhãn sai
  * Cột C: Nhãn cũ
@@ -13,7 +14,7 @@ import * as XLSX from 'xlsx';
  * Cột H: Thời gian ghi nhận
  */
 
-// Danh sách tiêu đề cột chuẩn bảng chữ cái A -> H
+// Danh sách tiêu đề cột chuẩn bảng chữ cái A -> I
 export const EXCEL_OVERRIDE_COLUMNS = [
   'A: STT',
   'B: Nội dung câu / Hình ảnh gắn nhãn sai',
@@ -22,7 +23,8 @@ export const EXCEL_OVERRIDE_COLUMNS = [
   'E: Loại nội dung',
   'F: Lý do hiệu chỉnh / Ghi chú',
   'G: Người thực hiện',
-  'H: Thời gian ghi nhận'
+  'H: Thời gian ghi nhận',
+  'I: Nguồn'
 ];
 
 export const COLUMN_WIDTH_MAP = {
@@ -34,10 +36,11 @@ export const COLUMN_WIDTH_MAP = {
   'F: Lý do hiệu chỉnh / Ghi chú': 35,
   'G: Người thực hiện': 24,
   'H: Thời gian ghi nhận': 22,
+  'I: Nguồn': 18,
 };
 
 /**
- * Chuyển đổi dữ liệu nhật ký sang mảng đối tượng theo các cột A -> H
+ * Chuyển đổi dữ liệu nhật ký sang mảng đối tượng theo các cột A -> I
  * Hỗ trợ chọn lọc cột hiển thị nếu có selectedColumns
  */
 export function formatOverrideLogsForExport(logs = [], selectedColumns = null) {
@@ -52,12 +55,13 @@ export function formatOverrideLogsForExport(logs = [], selectedColumns = null) {
     const newLabel = log.correctedLabel || log.newLabel || 'Normal';
     
     let typeName = 'Nội dung khác';
-    if (log.contentType === 'post') typeName = 'Bài viết';
+    if (log.contentType === 'group_post') typeName = 'Bài viết nhóm';
+    else if (log.contentType === 'post') typeName = 'Bài viết';
     else if (log.contentType === 'comment') typeName = 'Bình luận';
     else if (log.contentType === 'message') typeName = 'Tin nhắn';
     else if (log.imageUrl) typeName = 'Hình ảnh';
 
-    const reason = log.overrideReason || log.adminNotes || 'Xử lý báo cáo vi phạm';
+    const reason = log.overrideReason || log.adminNotes || '';
     const admin = log.adminName || log.reviewedBy || 'Điều Hành Viên Hệ Thống';
     const time = log.createdAt || new Date().toLocaleString('vi-VN');
 
@@ -69,10 +73,11 @@ export function formatOverrideLogsForExport(logs = [], selectedColumns = null) {
       'E: Loại nội dung': typeName,
       'F: Lý do hiệu chỉnh / Ghi chú': reason,
       'G: Người thực hiện': admin,
-      'H: Thời gian ghi nhận': time
+      'H: Thời gian ghi nhận': time,
+      'I: Nguồn': overrideSourceName(log)
     };
 
-    if (activeCols.length === EXCEL_OVERRIDE_COLUMNS.length) {
+    if (activeCols === EXCEL_OVERRIDE_COLUMNS) {
       return fullRow;
     }
 
@@ -159,12 +164,13 @@ export function exportOverrideLogsToCSV(logs = [], customFileName, selectedColum
     const newLabel = log.correctedLabel || log.newLabel || 'Normal';
     
     let typeName = 'Nội dung khác';
-    if (log.contentType === 'post') typeName = 'Bài viết';
+    if (log.contentType === 'group_post') typeName = 'Bài viết nhóm';
+    else if (log.contentType === 'post') typeName = 'Bài viết';
     else if (log.contentType === 'comment') typeName = 'Bình luận';
     else if (log.contentType === 'message') typeName = 'Tin nhắn';
     else if (log.imageUrl) typeName = 'Hình ảnh';
 
-    const reason = log.overrideReason || log.adminNotes || 'Xử lý báo cáo vi phạm';
+    const reason = log.overrideReason || log.adminNotes || '';
     const admin = log.adminName || log.reviewedBy || 'Điều Hành Viên Hệ Thống';
     const time = log.createdAt || new Date().toLocaleString('vi-VN');
 

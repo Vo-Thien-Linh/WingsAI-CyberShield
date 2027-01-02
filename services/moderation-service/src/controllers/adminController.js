@@ -15,6 +15,20 @@ export function createAdminController({ adminRepository }) {
       }
     },
 
+    async deleteAiOverride(req, res, next) {
+      try {
+        const { id } = req.params;
+        if (!/^[1-9][0-9]{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n) {
+          return res.status(400).json({ success: false, message: 'Mã bản ghi không hợp lệ.' });
+        }
+        const deleted = await adminRepository.deleteAiOverride(id);
+        if (!deleted) return res.status(404).json({ success: false, message: 'Bản ghi không còn tồn tại.' });
+        res.json({ success: true, data: { id } });
+      } catch (err) {
+        next(err);
+      }
+    },
+
     /**
      * POST /api/admin/override-ai-label
      * Hiệu chỉnh nhãn AI thủ công
@@ -41,6 +55,19 @@ export function createAdminController({ adminRepository }) {
           message: 'Đã hiệu chỉnh nhãn AI và ghi nhật ký huấn luyện lại vào CSDL!',
           data,
         });
+      } catch (err) {
+        next(err);
+      }
+    },
+
+    /**
+     * GET /api/admin/hidden-content
+     * Lấy danh sách bài viết & bình luận đang bị ẩn cho Moderator/Admin
+     */
+    async listHiddenContent(req, res, next) {
+      try {
+        const data = await adminRepository.findHiddenContent();
+        res.json({ success: true, data });
       } catch (err) {
         next(err);
       }

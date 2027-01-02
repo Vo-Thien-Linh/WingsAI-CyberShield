@@ -24,10 +24,17 @@ export function createAdminRouter({ pool, userRepository }) {
   router.post('/override-ai-label', requireRole('moderator'), adminController.createAiOverride);
 
   /**
+   * GET /api/admin/hidden-content
+   * Lấy danh sách bài viết và bình luận đang bị ẩn để Moderator/Admin xem xét khôi phục
+   */
+  router.get('/hidden-content', requireRole('moderator'), adminController.listHiddenContent);
+
+  /**
    * GET /api/admin/ai-overrides
    * Lấy danh sách nhật ký hiệu chỉnh nhãn AI
    */
   router.get('/ai-overrides', requireRole('moderator'), adminController.listAiOverrides);
+  router.delete('/ai-overrides/:id', requireRole('admin'), adminController.deleteAiOverride);
 
   /**
    * GET /api/admin/ai-overrides/export
